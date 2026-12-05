@@ -23,7 +23,7 @@ werden beim Betrachten aus dem Internet geladen, es braucht also eine Verbindung
 | --- | --- |
 | `src/` | Seite (`index.html`), Gestaltung (`app.css`), Kartenlogik (`app.js`), GAFOR-Auswertung (`gafor.js`), erzeugte Daten (`data.js`, `glyphs.js`) |
 | `data-src/` | Quelldaten: Namen, Koordinaten, Flugplätze, Routen, Tallinien, Seeumrisse |
-| `tools/` | Skripte zum Aufbereiten der Daten und zum Bauen der einen Datei |
+| `tools/` | Skripte zum Aufbereiten der Daten, zum Bauen der einen Datei und der Artefakt-Fassung |
 | `vendor/` | MapLibre GL JS 5.24.1, Schrift-Glyphen (Noto Sans), Lizenztexte |
 | `tests/` | Tests für die GAFOR-Auswertung und Durchläufe im Browser |
 | `dist/` | die fertige Datei `AlpiNav.html` |
@@ -41,6 +41,17 @@ scikit-image) und danach die Daten nochmals bauen:
 ```
 python3 -I tools/build_data.py . && python3 -I tools/trace_routes.py . && python3 -I tools/build_data.py .
 python3 -I tools/qa_routes.py .      # höchster Geländepunkt unter jeder Linie gegen die Referenzhöhe
+```
+
+## Artefakt-Fassung
+
+Im Claude-Artefakt sind fremde Kartendienste gesperrt. Die Artefakt-Fassung bringt darum ihr Gelände als eigene Dateien
+mit und zeigt die Schweiz als Relief. MapLibre GL JS lädt sie von cdnjs, gesichert mit einer Prüfsumme.
+
+```
+python3 -I tools/build_dem_tiles.py .    # einmalig: 265 Geländekacheln nach artifact/dem (rund 38 MB, braucht numpy und Pillow)
+python3 -I tools/build_artifact.py .     # src/ -> artifact/ mit der Liste files.json zum Veröffentlichen
+node tests/artifact.js                   # Durchlauf unter einer Inhaltsrichtlinie wie im Artefakt
 ```
 
 ## Testen

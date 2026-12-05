@@ -22,11 +22,21 @@ async function open(opts = {}) {
   const context = await browser.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, deviceScaleFactor: opts.dpr || 1,
     colorScheme: opts.dark ? 'dark' : 'light', hasTouch: !!opts.touch });
   const page = await context.newPage();
-  const log = { errors: [], warnings: [], requests: {} };
+  const log = { errors: [], warnings: [], requests: {}, external: [] };
   page.on('console', m => { const t = m.type(); if (t === 'error') log.errors.push(m.text()); else if (t === 'warning') log.warnings.push(m.text()); });
   page.on('pageerror', e => log.errors.push('PAGEERROR ' + e.message));
   const count = h => { log.requests[h] = (log.requests[h] || 0) + 1; };
 
+  // opts.url: Seite von einem lokalen Server (Artefakt-Fassung). Dort ist alles Fremde gesperrt; jeder Versuch wird notiert.
+  if (opts.url) {
+    await page.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); });
+    await context.route(u => !u.href.startsWith(opts.url) && !/^(data|blob):/.test(u.href), route => {
+      // MapLibre GL JS kommt im Artefakt von cdnjs: hier aus vendor/ beantwortet, die Prüfsumme muss also stimmen
+      const lib = route.request().url().match(/^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/maplibre-gl\/[\d.]+\/(maplibre-gl\.(js|css))$/);
+      if (lib) return route.fulfill({ status: 200, contentType: lib[2] === 'js' ? 'text/javascript' : 'text/css', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync(path.join(ROOT, 'vendor', lib[1])) });
+      log.external.push(route.request().url()); return route.abort('blockedbyclient');
+    });
+  }
   // swisstopo: echte Kacheln sind von hier nicht erreichbar -> Testkacheln oder Abbruch
   await context.route(/https:\/\/wmts\.geo\.admin\.ch\/.*/, route => {
     count('wmts');
@@ -56,7 +66,7 @@ async function open(opts = {}) {
 
   // ALPINAV_FILE=dist/AlpiNav.html prüft die gebaute Einzeldatei statt der Entwicklungsseite
   const file = opts.file || (process.env.ALPINAV_FILE ? path.resolve(ROOT, process.env.ALPINAV_FILE) : path.join(ROOT, 'src', 'index.html'));
-  await page.goto('file://' + file + (opts.hash || ''));
+  await page.goto(opts.url ? opts.url + (opts.hash || '') : 'file://' + file + (opts.hash || ''));
   await page.waitForFunction(() => window.AlpiNavApp && window.AlpiNavApp.map, null, { timeout: 30000 });
   await page.waitForFunction(() => window.AlpiNavApp.map.loaded() && document.getElementById('splash').hidden, null, { timeout: 90000 }).catch(() => log.errors.push('TIMEOUT map.loaded'));
   return { browser, context, page, log };

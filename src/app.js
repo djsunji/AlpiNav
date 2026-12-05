@@ -1304,9 +1304,15 @@
       maplibregl.addProtocol('alpinav-dem', function (params, abortController) {
         var key = params.url.replace('alpinav-dem://', ''), p = key.split('/');
         var r = OWN_DEM.ranges[p[0]], x = +p[1], y = +p[2];
-        if (!r || x < r[0] || x > r[2] || y < r[1] || y > r[3]) return Promise.reject(new Error('tile nicht vorhanden'));
+        if (!r || x < r[0] || x > r[2] || y < r[1] || y > r[3]) {
+          var miss = new Error('Kachel nicht vorhanden'); miss.status = 404;      // 404: die Karte meldet keinen Fehler und lädt die Stufe darüber
+          return Promise.reject(miss);
+        }
         return fetch(demBase + key + '.' + (OWN_DEM.ext || 'webp'), { signal: abortController ? abortController.signal : undefined })
-          .then(function (res) { if (!res.ok) throw new Error('tile ' + res.status); return res.arrayBuffer(); })
+          .then(function (res) {
+            if (!res.ok) { var bad = new Error('Kachel ' + key + ': ' + res.status); bad.status = res.status; throw bad; }
+            return res.arrayBuffer();
+          })
           .then(function (buf) { return { data: buf }; });
       });
     }
