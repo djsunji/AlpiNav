@@ -1,0 +1,941 @@
+[
+{
+"icao": "EDNY",
+"name": "Friedrichshafen",
+"lat": 47.6713,
+"lon": 9.51149,
+"elev_ft": 1367,
+"cls": "regional",
+"cc": "DE",
+"rwy": {
+"id": "06/24",
+"len_m": 2356,
+"surface": "ASP",
+"hdg": 60
+}
+},
+{
+"icao": "LFLI",
+"name": "Annemasse",
+"lat": 46.192,
+"lon": 6.26839,
+"elev_ft": 1620,
+"cls": "field",
+"cc": "FR",
+"rwy": {
+"id": "12/30",
+"len_m": 1300,
+"surface": "ASP",
+"hdg": 117
+}
+},
+{
+"icao": "LFSB",
+"name": "Basel-Mulhouse",
+"lat": 47.60068,
+"lon": 7.52112,
+"elev_ft": 885,
+"cls": "intl",
+"cc": "FR",
+"rwy": {
+"id": "15/33",
+"len_m": 3900,
+"surface": "CON",
+"hdg": 155
+}
+},
+{
+"icao": "LIMW",
+"name": "Aosta",
+"lat": 45.73855,
+"lon": 7.3683,
+"elev_ft": 1791,
+"cls": "field",
+"cc": "IT",
+"rwy": {
+"id": "09/27",
+"len_m": 1246,
+"surface": "ASP",
+"hdg": 85
+}
+},
+{
+"icao": "LOIH",
+"name": "Hohenems-Dornbirn",
+"lat": 47.38448,
+"lon": 9.69978,
+"elev_ft": 1352,
+"cls": "field",
+"cc": "AT",
+"rwy": {
+"id": "04/22",
+"len_m": 630,
+"surface": "ASPHALT",
+"hdg": null
+}
+},
+{
+"icao": "LSGB",
+"name": "Bex",
+"lat": 46.2583,
+"lon": 6.98639,
+"elev_ft": 1312,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "15/33",
+"len_m": 700,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSGC",
+"name": "Les Eplatures",
+"lat": 47.0839,
+"lon": 6.79284,
+"elev_ft": 3368,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "05/23",
+"len_m": 1130,
+"surface": "ASP",
+"hdg": 54
+}
+},
+{
+"icao": "LSGE",
+"name": "Ecuvillens",
+"lat": 46.75528,
+"lon": 7.07575,
+"elev_ft": 2293,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "09/27",
+"len_m": 800,
+"surface": "ASPH",
+"hdg": 95
+}
+},
+{
+"icao": "LSGG",
+"name": "Genève",
+"lat": 46.2381,
+"lon": 6.10895,
+"elev_ft": 1411,
+"cls": "intl",
+"cc": "CH",
+"rwy": {
+"id": "04/22",
+"len_m": 3900,
+"surface": "CON",
+"hdg": 46
+}
+},
+{
+"icao": "LSGK",
+"name": "Saanen",
+"lat": 46.48653,
+"lon": 7.24836,
+"elev_ft": 3307,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "08/26",
+"len_m": 1466,
+"surface": "ASP",
+"hdg": 81
+}
+},
+{
+"icao": "LSGL",
+"name": "Lausanne-La Blécherette",
+"lat": 46.54509,
+"lon": 6.61663,
+"elev_ft": 2041,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "18/36",
+"len_m": 875,
+"surface": "CONC",
+"hdg": null
+}
+},
+{
+"icao": "LSGN",
+"name": "Neuchâtel",
+"lat": 46.95737,
+"lon": 6.86457,
+"elev_ft": 1427,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "05/23",
+"len_m": 700,
+"surface": "CONCRETE",
+"hdg": null
+}
+},
+{
+"icao": "LSGP",
+"name": "La Côte",
+"lat": 46.4064,
+"lon": 6.25806,
+"elev_ft": 1352,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "04/22",
+"len_m": 560,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSGR",
+"name": "Reichenbach",
+"lat": 46.6136,
+"lon": 7.67778,
+"elev_ft": 2385,
+"cls": "mil",
+"cc": "CH",
+"rwy": {
+"id": "04/22",
+"len_m": 805,
+"surface": "Asphalt",
+"hdg": 38
+}
+},
+{
+"icao": "LSGS",
+"name": "Sion",
+"lat": 46.21917,
+"lon": 7.32694,
+"elev_ft": 1582,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "07/25",
+"len_m": 2000,
+"surface": "ASPH",
+"hdg": 73
+}
+},
+{
+"icao": "LSGT",
+"name": "Gruyères",
+"lat": 46.5942,
+"lon": 7.09444,
+"elev_ft": 2257,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "17/35",
+"len_m": 884,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSGY",
+"name": "Yverdon-les-Bains",
+"lat": 46.76187,
+"lon": 6.61318,
+"elev_ft": 1421,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "05/23",
+"len_m": 872,
+"surface": "ASPH",
+"hdg": null
+}
+},
+{
+"icao": "LSMA",
+"name": "Alpnach",
+"lat": 46.9439,
+"lon": 8.28417,
+"elev_ft": 1460,
+"cls": "mil",
+"cc": "CH",
+"rwy": {
+"id": "01/19",
+"len_m": 1498,
+"surface": "ASP",
+"hdg": 11
+}
+},
+{
+"icao": "LSMD",
+"name": "Dübendorf",
+"lat": 47.3986,
+"lon": 8.64823,
+"elev_ft": 1470,
+"cls": "mil",
+"cc": "CH",
+"rwy": {
+"id": "11/29",
+"len_m": 2355,
+"surface": "ASP",
+"hdg": 108
+}
+},
+{
+"icao": "LSME",
+"name": "Emmen",
+"lat": 47.09244,
+"lon": 8.30518,
+"elev_ft": 1400,
+"cls": "mil",
+"cc": "CH",
+"rwy": {
+"id": "04/22",
+"len_m": 2502,
+"surface": "ASP",
+"hdg": 38
+}
+},
+{
+"icao": "LSML",
+"name": "Lodrino",
+"lat": 46.2959,
+"lon": 8.99213,
+"elev_ft": 850,
+"cls": "mil",
+"cc": "CH",
+"rwy": {
+"id": "16/34",
+"len_m": 878,
+"surface": "",
+"hdg": null
+}
+},
+{
+"icao": "LSMM",
+"name": "Meiringen",
+"lat": 46.74232,
+"lon": 8.10892,
+"elev_ft": 1895,
+"cls": "mil",
+"cc": "CH",
+"rwy": {
+"id": "10/28",
+"len_m": 2003,
+"surface": "ASP",
+"hdg": 95
+}
+},
+{
+"icao": "LSMP",
+"name": "Payerne",
+"lat": 46.8432,
+"lon": 6.91506,
+"elev_ft": 1465,
+"cls": "mil",
+"cc": "CH",
+"rwy": {
+"id": "05/23",
+"len_m": 2858,
+"surface": "ASP",
+"hdg": 48
+}
+},
+{
+"icao": "LSPA",
+"name": "Amlikon",
+"lat": 47.57398,
+"lon": 9.04778,
+"elev_ft": 1371,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "09/27",
+"len_m": 780,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSPD",
+"name": "Dittingen",
+"lat": 47.4386,
+"lon": 7.49139,
+"elev_ft": 1758,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "11/29",
+"len_m": 620,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSPF",
+"name": "Schaffhausen",
+"lat": 47.6902,
+"lon": 8.52618,
+"elev_ft": 1519,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "07/25",
+"len_m": 540,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSPG",
+"name": "Kägiswil",
+"lat": 46.9083,
+"lon": 8.25417,
+"elev_ft": 1525,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "03/21",
+"len_m": 900,
+"surface": "ASPH",
+"hdg": null
+}
+},
+{
+"icao": "LSPH",
+"name": "Winterthur",
+"lat": 47.515,
+"lon": 8.77194,
+"elev_ft": 1506,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "01/19",
+"len_m": 695,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSPL",
+"name": "Langenthal",
+"lat": 47.18281,
+"lon": 7.74119,
+"elev_ft": 1575,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "05/23",
+"len_m": 585,
+"surface": "CON",
+"hdg": null
+}
+},
+{
+"icao": "LSPM",
+"name": "Ambrì",
+"lat": 46.5125,
+"lon": 8.68978,
+"elev_ft": 3241,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "11/29",
+"len_m": 1237,
+"surface": "concrete",
+"hdg": null
+}
+},
+{
+"icao": "LSPN",
+"name": "Triengen",
+"lat": 47.2267,
+"lon": 8.07806,
+"elev_ft": 1594,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "15/33",
+"len_m": 570,
+"surface": "ASPH",
+"hdg": null
+}
+},
+{
+"icao": "LSPO",
+"name": "Olten",
+"lat": 47.34131,
+"lon": 7.88494,
+"elev_ft": 1368,
+"cls": "field",
+"cc": "CH"
+},
+{
+"icao": "LSPU",
+"name": "Münster",
+"lat": 46.4803,
+"lon": 8.26333,
+"elev_ft": 4380,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "05/23",
+"len_m": 870,
+"surface": "",
+"hdg": null
+}
+},
+{
+"icao": "LSPV",
+"name": "Wangen-Lachen",
+"lat": 47.20484,
+"lon": 8.86735,
+"elev_ft": 1335,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "08/26",
+"len_m": 500,
+"surface": "ASPH",
+"hdg": 74
+}
+},
+{
+"icao": "LSTA",
+"name": "Raron",
+"lat": 46.30449,
+"lon": 7.81909,
+"elev_ft": 2029,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "10/28",
+"len_m": 839,
+"surface": "ASPH",
+"hdg": 91
+}
+},
+{
+"icao": "LSTB",
+"name": "Bellechasse",
+"lat": 46.97931,
+"lon": 7.13253,
+"elev_ft": 1421,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "08/26",
+"len_m": 490,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSTO",
+"name": "Môtiers",
+"lat": 46.9167,
+"lon": 6.615,
+"elev_ft": 2402,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "05/23",
+"len_m": 566,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSTR",
+"name": "Montricher",
+"lat": 46.59026,
+"lon": 6.40059,
+"elev_ft": 2178,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "03/21",
+"len_m": 610,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSTS",
+"name": "St. Stephan",
+"lat": 46.4974,
+"lon": 7.41257,
+"elev_ft": 3304,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "14/32",
+"len_m": 1740,
+"surface": "ASP",
+"hdg": 135
+}
+},
+{
+"icao": "LSTZ",
+"name": "Zweisimmen",
+"lat": 46.55171,
+"lon": 7.38101,
+"elev_ft": 3068,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "17/35",
+"len_m": 587,
+"surface": "asphalt",
+"hdg": 172
+}
+},
+{
+"icao": "LSZA",
+"name": "Lugano-Agno",
+"lat": 46.0043,
+"lon": 8.91058,
+"elev_ft": 915,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "01/19",
+"len_m": 1415,
+"surface": "ASP",
+"hdg": 19
+}
+},
+{
+"icao": "LSZB",
+"name": "Bern-Belp",
+"lat": 46.91274,
+"lon": 7.49882,
+"elev_ft": 1671,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "14/32",
+"len_m": 1730,
+"surface": "ASP",
+"hdg": 140
+}
+},
+{
+"icao": "LSZC",
+"name": "Buochs",
+"lat": 46.97444,
+"lon": 8.39694,
+"elev_ft": 1475,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "06/24",
+"len_m": 2000,
+"surface": "ASP",
+"hdg": 62
+}
+},
+{
+"icao": "LSZE",
+"name": "Bad Ragaz",
+"lat": 47.0149,
+"lon": 9.48181,
+"elev_ft": 1617,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "12/30",
+"len_m": 495,
+"surface": "ASPH",
+"hdg": null
+}
+},
+{
+"icao": "LSZF",
+"name": "Birrfeld",
+"lat": 47.4436,
+"lon": 8.23361,
+"elev_ft": 1300,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "08/26",
+"len_m": 718,
+"surface": "asphalt",
+"hdg": null
+}
+},
+{
+"icao": "LSZG",
+"name": "Grenchen",
+"lat": 47.1816,
+"lon": 7.41719,
+"elev_ft": 1411,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "06/24",
+"len_m": 1000,
+"surface": "ASP",
+"hdg": 64
+}
+},
+{
+"icao": "LSZH",
+"name": "Zürich",
+"lat": 47.45806,
+"lon": 8.54806,
+"elev_ft": 1417,
+"cls": "intl",
+"cc": "CH",
+"rwy": {
+"id": "16/34",
+"len_m": 3700,
+"surface": "CON",
+"hdg": 155
+}
+},
+{
+"icao": "LSZI",
+"name": "Fricktal-Schupfart",
+"lat": 47.5089,
+"lon": 7.95,
+"elev_ft": 1788,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "07/25",
+"len_m": 530,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZJ",
+"name": "Courtelary",
+"lat": 47.18337,
+"lon": 7.09085,
+"elev_ft": 2247,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "06/24",
+"len_m": 560,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZK",
+"name": "Speck-Fehraltorf",
+"lat": 47.3764,
+"lon": 8.7575,
+"elev_ft": 1748,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "12/30",
+"len_m": 625,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZL",
+"name": "Locarno",
+"lat": 46.16253,
+"lon": 8.87891,
+"elev_ft": 650,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "08L/26R",
+"len_m": 800,
+"surface": "ASPH",
+"hdg": 78
+}
+},
+{
+"icao": "LSZM",
+"name": "Mollis",
+"lat": 47.07835,
+"lon": 9.06466,
+"elev_ft": 1485,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "01/19",
+"len_m": 1800,
+"surface": "ASP",
+"hdg": 13
+}
+},
+{
+"icao": "LSZN",
+"name": "Hausen am Albis",
+"lat": 47.2386,
+"lon": 8.51556,
+"elev_ft": 1928,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "09/27",
+"len_m": 700,
+"surface": "ASPH",
+"hdg": 91
+}
+},
+{
+"icao": "LSZO",
+"name": "Luzern-Beromünster",
+"lat": 47.18899,
+"lon": 8.20456,
+"elev_ft": 2146,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "15L/33R",
+"len_m": 510,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZP",
+"name": "Biel-Kappelen",
+"lat": 47.08824,
+"lon": 7.28906,
+"elev_ft": 1437,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "04/22",
+"len_m": 690,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZQ",
+"name": "Bressaucourt",
+"lat": 47.39241,
+"lon": 7.02896,
+"elev_ft": 1866,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "07/25",
+"len_m": 800,
+"surface": "ASP",
+"hdg": null
+}
+},
+{
+"icao": "LSZR",
+"name": "St. Gallen-Altenrhein",
+"lat": 47.485,
+"lon": 9.56077,
+"elev_ft": 1306,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "10/28",
+"len_m": 1455,
+"surface": "ASPH",
+"hdg": 99
+}
+},
+{
+"icao": "LSZS",
+"name": "Samedan",
+"lat": 46.5341,
+"lon": 9.88411,
+"elev_ft": 5600,
+"cls": "regional",
+"cc": "CH",
+"rwy": {
+"id": "03/21",
+"len_m": 1800,
+"surface": "ASP",
+"hdg": 29
+}
+},
+{
+"icao": "LSZT",
+"name": "Lommis",
+"lat": 47.5244,
+"lon": 9.00306,
+"elev_ft": 1539,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "06/24",
+"len_m": 549,
+"surface": "GRASS",
+"hdg": 63
+}
+},
+{
+"icao": "LSZU",
+"name": "Buttwil",
+"lat": 47.2647,
+"lon": 8.3025,
+"elev_ft": 2372,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "16/34",
+"len_m": 675,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZV",
+"name": "Sitterdorf",
+"lat": 47.5089,
+"lon": 9.26278,
+"elev_ft": 1660,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "08/26",
+"len_m": 480,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZW",
+"name": "Thun",
+"lat": 46.7564,
+"lon": 7.60056,
+"elev_ft": 1837,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "14/32",
+"len_m": 800,
+"surface": "GRASS",
+"hdg": null
+}
+},
+{
+"icao": "LSZX",
+"name": "Schänis",
+"lat": 47.1717,
+"lon": 9.03944,
+"elev_ft": 1365,
+"cls": "field",
+"cc": "CH",
+"rwy": {
+"id": "16/34",
+"len_m": 520,
+"surface": "CONC",
+"hdg": null
+}
+}
+]

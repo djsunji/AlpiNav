@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AlpiNav – VFR-Karte Schweiz in 3D</title>
+<!-- build:css -->
+<link rel="stylesheet" href="../vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+<!-- endbuild:css -->
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 48 48">
+    <rect width="48" height="48" rx="11" fill="#12305c"/>
+    <path d="M0 39 13 21l6 8 8-15 21 26v8H0z" fill="#fff"/>
+    <path d="m27 14-3.6 6.8 3.2 1.6 2.3-2.6 2.8 3.4 1.9-1.4z" fill="#c9dcf3"/>
+    <path d="M6 15C16 5 31 4 41 11" fill="none" stroke="#ff6a5c" stroke-width="2.4" stroke-dasharray="3.4 3.6" stroke-linecap="round"/>
+    <circle cx="41.5" cy="11.5" r="2.8" fill="#ff6a5c"/>
+  </symbol>
+</svg>
+
+<div id="map" aria-label="3D-Karte der Schweiz"></div>
+
+<aside id="panel" class="panel" aria-label="Bedienfeld">
+  <header class="brand">
+    <svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
+    <div class="brand-text">
+      <h1>AlpiNav</h1>
+      <p>VFR-Karte Schweiz in 3D</p>
+    </div>
+    <button id="panel-close" class="icon-btn" type="button" aria-label="Bedienfeld einklappen" title="Einklappen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>
+    </button>
+  </header>
+
+  <div class="search">
+    <input id="search" type="search" placeholder="Ort, Gipfel, Pass, Flugplatz oder Route" autocomplete="off" spellcheck="false"
+           role="combobox" aria-label="Suche" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list">
+    <ul id="search-results" class="results" role="listbox" hidden></ul>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Bereiche">
+    <button type="button" role="tab" id="tabbtn-gafor" data-tab="gafor" aria-selected="true" aria-controls="tab-gafor">Routen</button>
+    <button type="button" role="tab" id="tabbtn-karte" data-tab="karte" aria-selected="false" aria-controls="tab-karte">Karte</button>
+    <button type="button" role="tab" id="tabbtn-info" data-tab="info" aria-selected="false" aria-controls="tab-info">Info</button>
+  </nav>
+
+  <section id="tab-gafor" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-gafor">
+    <div class="gafor-box">
+      <div class="gafor-head"><strong>GAFOR Schweiz</strong><span id="g-badge" class="badge">keine Daten</span></div>
+      <p id="g-line" class="gafor-line"></p>
+      <div id="g-periods" class="seg" role="group" aria-label="Zeitfenster wählen"></div>
+      <div class="row">
+        <button id="g-paste-btn" class="btn primary" type="button">Bulletin einfügen</button>
+        <button id="g-example" class="btn" type="button">Beispiel</button>
+        <button id="g-clear" class="btn ghost" type="button">Leeren</button>
+      </div>
+      <div id="g-paste" class="paste" hidden>
+        <textarea id="g-text" aria-label="GAFOR-Text" spellcheck="false"
+                  placeholder="GAFOR-Text hier einfügen, zum Beispiel:&#10;GAFOR VALID 06-12 UTC&#10;01 O O D&#10;02 O D D&#10;72 X M M"></textarea>
+        <label>Gültig ab (UTC)
+          <select id="g-valid" aria-label="Beginn der Gültigkeit in UTC"></select>
+        </label>
+        <div class="row">
+          <button id="g-apply" class="btn primary" type="button">Übernehmen</button>
+          <button id="g-cancel" class="btn ghost" type="button">Abbrechen</button>
+        </div>
+      </div>
+      <div id="g-feedback" class="feedback" role="status" hidden></div>
+    </div>
+
+    <div id="g-legend" class="legend" aria-label="Legende der GAFOR-Kategorien"></div>
+    <p class="small muted" style="margin-top:6px">Wolkenuntergrenze über der Referenzhöhe der Route. Ein Klick auf ein Feld in der Liste setzt die Kategorie von Hand.</p>
+
+    <div id="route-list"></div>
+
+    <p class="note">Der GAFOR wird von MeteoSchweiz herausgegeben und ist über
+      <a href="https://www.skybriefing.com/" target="_blank" rel="noopener">skybriefing.com</a> abrufbar.
+      Eine frei zugängliche Datenschnittstelle gibt es nicht, darum wird der Text hier eingefügt oder von Hand gesetzt.</p>
+  </section>
+
+  <section id="tab-karte" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-karte" hidden>
+    <div class="only-file">
+      <h2>Grundkarte</h2>
+      <div id="basemaps" class="basemaps" role="radiogroup" aria-label="Grundkarte"></div>
+
+      <h2>Luftfahrt-Ebenen</h2>
+      <div id="overlays" class="checks"></div>
+      <div class="slider"><span>Deckkraft</span>
+        <input id="ov-opacity" type="range" min="20" max="100" step="5" value="75" aria-label="Deckkraft der Luftfahrt-Ebenen">
+        <output id="ov-opacity-out">75 %</output>
+      </div>
+    </div>
+    <div class="only-artifact">
+      <h2>Grundkarte</h2>
+      <p class="note" style="margin-top:0">Im Artefakt gibt es nur das Relief mit mitgeliefertem Gelände, weil hier fremde Kartendienste gesperrt sind.
+        Landeskarte, Luftbild, ICAO-Karte und die Luftraum-Ebenen von swisstopo und BAZL zeigt die Datei <b>AlpiNav.html</b>.</p>
+    </div>
+
+    <h2>Markierungen</h2>
+    <div id="poi-toggles" class="checks"></div>
+
+    <h2>Gelände</h2>
+    <div class="slider"><span>Überhöhung</span>
+      <input id="exag" type="range" min="1" max="2.5" step="0.1" value="1.3" aria-label="Überhöhung des Geländes">
+      <output id="exag-out">1,3×</output>
+    </div>
+    <div class="slider"><span>Höhenangaben</span>
+      <div id="unit-seg" class="seg compact" role="group" aria-label="Einheit der Höhenangaben" style="flex:1">
+        <button type="button" data-unit="m" aria-pressed="true">Meter</button>
+        <button type="button" data-unit="ft" aria-pressed="false">Fuss</button>
+      </div>
+    </div>
+    <p id="dem-info" class="small muted" style="margin-top:8px"></p>
+
+    <h2>Ansicht</h2>
+    <div class="row" style="margin-top:0">
+      <button id="view-home" class="btn" type="button">Ganze Schweiz</button>
+      <button id="view-top" class="btn" type="button">Von oben</button>
+      <button id="view-tilt" class="btn" type="button">Schräg</button>
+    </div>
+  </section>
+
+  <section id="tab-info" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-info" hidden>
+    <div class="note warn"><strong>Nicht für die Navigation.</strong> AlpiNav ist eine Planungs- und Orientierungshilfe.
+      Massgebend sind die amtlichen Unterlagen (ICAO-Karte, VFR Manual, DABS, NOTAM) und das aktuelle Flugwetter.</div>
+
+    <h2>Bedienung</h2>
+    <p class="small">Ziehen verschiebt die Karte, das Mausrad zoomt. Mit der rechten Maustaste oder <kbd>Ctrl</kbd> + Ziehen
+      wird die Karte gedreht und geneigt, auf dem Touchscreen mit zwei Fingern. Ein Klick auf eine Markierung oder Route zeigt
+      die Details, ein Klick ins Gelände die Koordinaten und die Höhe.</p>
+
+    <h2>Routen</h2>
+    <p class="small">Die 27 nummerierten Routen entsprechen dem GAFOR-Routennetz der Schweiz mit den amtlichen Referenzhöhen.
+      Der Verlauf ist dem Talboden nachgeführt und dient der Übersicht, er ist kein vorgeschriebener Flugweg.
+      Die gestrichelten Passrouten mit Buchstaben sind eine inoffizielle Ergänzung.</p>
+
+    <h2>Datenquellen</h2>
+    <ul class="sources">
+      <li class="only-file">Karten, Luftbild, Namen und Höhen: <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">Bundesamt für Landestopografie swisstopo</a> (geo.admin.ch)</li>
+      <li class="only-file">ICAO-Karte, Segelflugkarte, Lufträume und Landeplätze: Bundesamt für Zivilluftfahrt BAZL, Sperr- und Gefahrenzonenkarte: VBS (geo.admin.ch)</li>
+      <li class="only-artifact">Namen, Koordinaten und Höhen der Markierungen: <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">Bundesamt für Landestopografie swisstopo</a> (geo.admin.ch)</li>
+      <li>Seeumrisse in der Relief-Ansicht: swisstopo und Bundesamt für Umwelt BAFU (VECTOR25 und swissTLMRegio, vereinfacht)</li>
+      <li id="src-dem">Gelände in 3D: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a>, in der Schweiz aus swissALTI3D</li>
+      <li>Flugplätze: <a href="https://ourairports.com/" target="_blank" rel="noopener">OurAirports</a> (Public Domain)</li>
+      <li>GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz</li>
+      <li>Kartendarstellung: <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a>, Schrift Noto Sans</li>
+    </ul>
+    <p id="about-version" class="small muted" style="margin-top:12px"></p>
+    <!-- build:licenses -->
+  </section>
+</aside>
+
+<button id="panel-open" class="fab" type="button" aria-label="Bedienfeld öffnen" hidden>
+  <svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span>AlpiNav</span>
+</button>
+
+<div id="route-card" class="route-card" role="region" aria-label="Gewählte Route" hidden></div>
+
+<div id="readout" class="readout" aria-live="off">
+  <span class="warn">Nicht für die Navigation</span>
+  <span class="sep"></span>
+  <span id="ro-pos" class="opt">Zeiger über die Karte bewegen</span>
+  <span class="sep opt"></span>
+  <span id="ro-elev"><b>–</b></span>
+  <span id="ro-gafor-sep" class="sep" hidden></span>
+  <span id="ro-gafor" hidden></span>
+</div>
+
+<div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="Hinweis schliessen">×</button></div>
+
+<div id="splash" class="splash">
+  <div>
+    <svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
+    <h1>AlpiNav</h1>
+    <p id="splash-text">Karte wird geladen …</p>
+  </div>
+</div>
+
+<!-- build:js -->
+<script src="../vendor/maplibre-gl.js"></script>
+<script src="data.js"></script>
+<script src="glyphs.js"></script>
+<script src="gafor.js"></script>
+<script src="app.js"></script>
+<!-- endbuild:js -->
+</body>
+</html>

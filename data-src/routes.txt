@@ -1,0 +1,52 @@
+# id|art|Name|Referenzhöhe ft (nur GAFOR, offiziell)|Wegpunkte (;-getrennt)
+# Wegpunkt: Anzeigename aus names.txt, ICAO-Code, "@lat,lon" (Hilfspunkt) oder "Name@lat,lon"
+# art: gafor = offizielle GAFOR-Route (MeteoSchweiz), pass = weitere Alpen-/Passroute (inoffiziell, nur zur Orientierung)
+#
+# ---- GAFOR Schweiz (Routennummern, Namen und Referenzhöhen gemäss skybriefing/MeteoSchweiz) ----
+01|gafor|Basel – Schaffhausen|1600|LFSB;Basel;Rheinfelden;Stein AG;Laufenburg;Koblenz;Bad Zurzach;Kaiserstuhl;Eglisau;Rheinau;Schaffhausen
+02|gafor|Schaffhausen – Altenrhein|1600|Schaffhausen;Diessenhofen;Stein am Rhein;Steckborn;Kreuzlingen;Romanshorn;Arbon;Rorschach;LSZR
+11|gafor|Genève – Morges – Grenchen|1900|LSGG;Nyon;Rolle;Morges;Cossonay;La Sarraz;Orbe;Yverdon-les-Bains;Grandson;@46.905,6.790;Neuchâtel;Le Landeron;@47.095,7.165;Biel/Bienne;LSZG
+12|gafor|Grenchen – Bremgarten – Zürich|1900|LSZG;Solothurn;Wiedlisbach;Oensingen;Olten;Aarau;Lenzburg;Wohlen;Bremgarten;Mutschellen@47.36052,8.36559;Dietikon;LSZH
+13|gafor|Zürich – Attikon – Altenrhein|1900|LSZH;Winterthur;Attikon;Frauenfeld;Weinfelden;Sulgen;Amriswil;Arbon;Rorschach;LSZR
+21|gafor|Montreux – Romont – Fribourg – Neuenegg – Bern|2900|Montreux;Vevey;Châtel-St-Denis;@46.573,6.930;@46.622,6.988;@46.652,6.935;Romont;Fribourg;Neuenegg;LSZB
+22|gafor|Bern – Sursee – Bremgarten – Zürich|2900|LSZB;@47.020,7.500;Burgdorf;Hasle b. B.;Sumiswald;Huttwil;Willisau;Sursee;Beromünster;Beinwil am See;Sarmenstorf;Bremgarten;Mutschellen@47.36052,8.36559;Dietikon;LSZH
+32|gafor|Spiez – Meiringen|1900|Spiez;@46.682,7.755;Interlaken;@46.722,7.965;Brienz;LSMM
+33|gafor|Meiringen – Brünig – Küssnacht – Goldau|3600|LSMM;Brünigpass;Lungern;Giswil;Sarnen;Alpnach;Stansstad;@47.015,8.392;@47.055,8.430;Küssnacht;Immensee;Arth;Goldau
+41|gafor|Genève – Montreux|1600|LSGG;Nyon;Rolle;Morges;@46.507,6.627;Cully;Vevey;Montreux
+42|gafor|Montreux – Sion|1600|Montreux;Villeneuve;Aigle;Bex;St-Maurice;Martigny;Saxon;Riddes;LSGS
+43|gafor|Sion – Brig|2300|LSGS;Sierre;Susten@46.30417,7.65166;Gampel;Raron;Visp;Brig
+44|gafor|Brig – Simplonpass – Domodossola|6800|Brig;Simplonpass;Simplon Dorf;Gondo;@46.207,8.200;@46.207,8.253;@46.158,8.300;Domodossola@46.1160,8.2925
+45|gafor|Domodossola – Luino – Lugano|1600|Domodossola@46.1160,8.2925;@46.071,8.266;@46.010,8.295;@45.969,8.414;@45.930,8.435;@45.925,8.500;@45.935,8.580;@45.975,8.670;Luino@46.0020,8.7450;@45.985,8.800;Ponte Tresa;LSZA
+51|gafor|Basel – Langenbruck – Grenchen|2600|LFSB;Basel;Liestal;Hölstein;Waldenburg;Langenbruck;Balsthal;Oensingen;Wiedlisbach;Solothurn;LSZG
+52|gafor|Grenchen – Bern – Spiez|1900|LSZG;Büren an der Aare;Lyss;Schüpfen;Münchenbuchsee;LSZB;Münsingen;Thun;Spiez
+53|gafor|Spiez – Gemmipass – Sion|7700|Spiez;Reichenbach;Frutigen;Kandergrund;Kandersteg;Sunnbüel@46.45805,7.65051;Schwarenbach;Daubensee@46.41159,7.61856;Gemmipass;Leukerbad;@46.345,7.622;Susten@46.30417,7.65166;Sierre;LSGS
+61|gafor|Meiringen – Grimselpass – Brig|7200|LSMM;Meiringen;Innertkirchen;Guttannen;Handegg;@46.5722,8.3330;Grimselpass;Gletsch;Oberwald;Ulrichen;Münster VS;Reckingen;Niederwald;Fiesch;Mörel;Brig
+71|gafor|Zürich – Bremgarten – Goldau|1900|LSZH;Dietikon;Mutschellen@47.36052,8.36559;Bremgarten;@47.313,8.362;@47.260,8.375;Sins;Cham;@47.130,8.485;Arth;Goldau
+72|gafor|Goldau – Gotthardpass – Biasca|7200|Goldau;@47.034,8.598;@47.022,8.628;Brunnen;@46.955,8.607;Flüelen;Altdorf;Erstfeld;Amsteg;Gurtnellen;Wassen;Göschenen;Andermatt;Hospental;Gotthardpass;Airolo;Ambrì;Rodi-Fiesso;Faido;Lavorgo;Giornico;Bodio;Biasca
+73|gafor|Biasca – Lugano|1900|Biasca;Claro;Arbedo;Bellinzona;Cadenazzo;Monte Ceneri;Rivera;Taverne;LSZA
+81|gafor|Zürich – Horgen – Weesen|1600|LSZH;Zürich;@47.320,8.570;Horgen;Wädenswil;Pfäffikon SZ;Lachen;Reichenburg;Ziegelbrücke;Weesen
+82|gafor|Weesen – Ragaz|1600|Weesen;@47.123,9.200;Walenstadt;Flums;Sargans;LSZE
+83|gafor|Ragaz – Lukmanierpass – Biasca|6500|LSZE;Landquart;Zizers;Chur;Domat/Ems;Reichenau;@46.807,9.345;@46.793,9.290;Ilanz;@46.754,9.065;Trun;Disentis;Curaglia;@46.57643,8.79355;Lukmanierpass;Acquacalda;Olivone;@46.497,8.948;Acquarossa;Malvaglia;Biasca
+91|gafor|Altenrhein – Ragaz|1600|LSZR;St. Margrethen;Diepoldsau;Oberriet;Buchs;Sevelen;Trübbach;Sargans;LSZE
+92|gafor|Ragaz – Lenzerheide – Julierpass – Samedan|7500|LSZE;Landquart;Zizers;Chur;Churwalden;Parpan;Lenzerheide;Lantsch/Lenz;Tiefencastel;Savognin;Tinizong;Marmorera;Bivio;Julierpass;Silvaplana;Champfèr;St. Moritz;Celerina;LSZS
+93|gafor|Samedan – Malojapass – Menaggio – Lugano|6200|LSZS;Celerina;St. Moritz;Champfèr;Silvaplana;Sils Maria;Malojapass;Casaccia;Vicosoprano;Promontogno;Castasegna;Chiavenna@46.3211,9.3983;@46.265,9.405;@46.215,9.435;@46.172,9.385;@46.140,9.320;@46.090,9.280;Menaggio@46.0205,9.2390;@46.030,9.190;Porlezza@46.0370,9.1290;@46.020,9.060;Gandria;Lugano;LSZA
+#
+# ---- Weitere Alpen- und Passrouten (inoffiziell) ----
+FU|pass|Furkapass: Gletsch – Hospental||Gletsch;Furkapass;Realp;Hospental
+OA|pass|Oberalppass: Andermatt – Disentis||Andermatt;Oberalppass;Tschamut@46.65525,8.70929;Sedrun;Disentis
+NU|pass|Nufenenpass: Ulrichen – Airolo||Ulrichen;Nufenenpass;All'Acqua;Bedretto;Airolo
+SU|pass|Sustenpass: Innertkirchen – Wassen||Innertkirchen;Gadmen;Sustenpass;Färnigen;Wassen
+SB|pass|San Bernardino: Reichenau – Bellinzona||Reichenau;Bonaduz;Thusis;Andeer;Splügen;Nufenen;Hinterrhein;San-Bernardino-Pass;San Bernardino;Mesocco;Soazza;Lostallo;Roveredo;Arbedo;Bellinzona
+SP|pass|Splügenpass: Splügen – Chiavenna||Splügen;Splügenpass;@46.470,9.345;@46.403,9.352;@46.345,9.372;Chiavenna@46.3211,9.3983
+GB|pass|Grosser St. Bernhard: Martigny – Aosta||Martigny;Sembrancher;Orsières;Liddes;Bourg-St-Pierre;Grosser St. Bernhard;@45.835,7.185;@45.820,7.232;Aosta@45.7370,7.3150
+BE|pass|Berninapass: Samedan – Tirano||LSZS;Pontresina;Bernina Suot@46.44517,9.97030;Berninapass;La Rösa;Poschiavo;Le Prese;Campocologno;Tirano@46.2160,10.1690
+FL|pass|Flüelapass: Davos – Susch||Davos Dorf;Flüelapass;Susch
+AL|pass|Albulapass: Tiefencastel – La Punt||Tiefencastel;Filisur;Bergün;Preda;Albulapass;La Punt
+KL|pass|Klausenpass: Altdorf – Ziegelbrücke||Altdorf;Bürglen;Unterschächen;Klausenpass;Urnerboden;Linthal;Schwanden;Glarus;Näfels;Ziegelbrücke
+JA|pass|Jaunpass: Bulle – Spiez||Bulle;Broc;Charmey;Jaun;Jaunpass;Boltigen;Erlenbach i. S.;Wimmis;Spiez
+MO|pass|Saanenmöser – Col des Mosses: Boltigen – Aigle||Boltigen;Zweisimmen;Saanenmöser;Saanen;Château-d'Oex;Col des Mosses;Le Sépey;Aigle
+EN|pass|Engadin: Samedan – Scuol||LSZS;Zuoz;Zernez;Susch;Ardez;Scuol
+OF|pass|Ofenpass: Zernez – Müstair||Zernez;Il Fuorn;Ofenpass;Müstair
+PR|pass|Prättigau – Wolfgang: Landquart – Davos||Landquart;Schiers;Küblis;Klosters;Wolfgangpass;Davos Dorf;Davos
+CV|pass|Centovalli: Locarno – Domodossola||Locarno;Intragna@46.17724,8.69973;Camedo@46.15528,8.60801;@46.136,8.466;@46.130,8.400;@46.140,8.325;Domodossola@46.1160,8.2925
+MA|pass|Magadinoebene: Bellinzona – Locarno||Bellinzona;Cadenazzo;LSZL;Locarno

@@ -1,0 +1,8 @@
+# Erzeugte Ordner und Zwischenstände
+build/
+artifact/
+tests/out/
+node_modules/
+__pycache__/
+*.part
+.DS_Store
