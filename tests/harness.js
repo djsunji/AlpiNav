@@ -379,6 +379,8 @@ async function mockWeather(context, opts, count) {
   await context.route(/https:\/\/api\.open-meteo\.com\/.*/, route => {
     count('openmeteo');
     if (off || opts.model === false) return route.abort('failed');
+    // opts.model429: Open-Meteo weist ab wie bei überschrittener Grenze, mit diesem Grund im Text
+    if (opts.model429) return route.fulfill({ status: 429, contentType: 'application/json', headers: head, body: JSON.stringify({ error: true, reason: opts.model429 }) });
     return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: openMeteo(route.request().url(), Date.now(), opts) });
   });
   await context.route(/https:\/\/api\.rainviewer\.com\/.*/, route => {

@@ -14,7 +14,7 @@
   var L = window.AlpiLib, W = window.AlpiWx, M = window.AlpiMesh3D, F = window.AlpiFog;
   var el = L.el, store = L.store, clamp = L.clamp, int = L.int;
   var GRID = { x0: 5.7, x1: 10.7, nx: 21, y0: 45.7, y1: 47.9, ny: 12 };
-  var HOURS = 7, KEEP_MS = 25 * 60000, KX = 111.32 * Math.cos(46.8 * Math.PI / 180), KY = 111.32;
+  var HOURS = 7, KEEP_MS = 55 * 60000, SHOW_MS = 6 * 3600000, KX = 111.32 * Math.cos(46.8 * Math.PI / 180), KY = 111.32;
   var LOW = { shells: 5, opacity: 0.5, cell: 9, color: [255, 255, 255] };
   var MID = { shells: 2, opacity: 0.42, cell: 16, color: [240, 243, 248], alt: 4300, thick: 260 };
   var HIGH = { opacity: 0.26, cell: 34, color: [255, 255, 255], alt: 8600 };
@@ -36,10 +36,35 @@
   function num(v) { return v === null || v === undefined || !isFinite(v) ? NaN : +v; }
   var PTS = points();
 
-  /* ---------- Daten ---------- */
+  /* ---------- Daten ----------
+   * Die Modelldaten bleiben im Browser liegen: beim nächsten Laden der Seite gelten sie bis KEEP_MS weiter, ohne neuen Abruf.
+   * Kann Open-Meteo gerade nicht abgefragt werden, zeigt die Karte ältere Daten (bis SHOW_MS), mit ihrer Uhrzeit. */
+  var FIELDS = ['base', 'low', 'mid', 'high', 'rain', 'snow', 'zero'];
+  function keep() {
+    var o = { v: 1, at: data.at, times: data.times };
+    FIELDS.forEach(function (f) { o[f] = data[f].map(function (a) { return a.map(function (x) { return isFinite(x) ? Math.round(x * 1000) / 1000 : null; }); }); });
+    store.set('wx3d-data', o);
+  }
+  function fromStore() {          // gespeicherte Daten ab der laufenden Stunde, null wenn nichts mehr gilt
+    var o = store.get('wx3d-data', null), now = Date.now();
+    if (!o || o.v !== 1 || !o.at || now - o.at > SHOW_MS || !Array.isArray(o.times) || !FIELDS.every(function (f) { return Array.isArray(o[f]) && o[f].length === GRID.nx * GRID.ny; })) return null;
+    var k0 = 0;
+    while (k0 < o.times.length - 1 && o.times[k0 + 1] <= now) k0++;
+    var n = Math.min(HOURS, o.times.length - k0);
+    if (n < 1 || o.times[k0] > now + 3600000) return null;
+    var d = { at: o.at, pts: points(), n: n, times: o.times.slice(k0, k0 + n), stored: true };
+    FIELDS.forEach(function (f) { d[f] = o[f].map(function (a) { return a.slice(k0, k0 + n).map(num); }); });
+    d.low0 = Float32Array.from(d.low.map(function (a) { return isFinite(a[0]) ? clamp(a[0], 0, 1) : 0; }));
+    return d;
+  }
   function load(force) {
     if (!usable() || state === 'loading') return Promise.resolve(false);
     if (!force && data && Date.now() - data.at < KEEP_MS) { sync(); return Promise.resolve(true); }
+    var pause = W.modelPause && W.modelPause();
+    if (pause) {          // Open-Meteo hat abgewiesen: bis zum nächsten Versuch nichts abfragen
+      state = data ? 'ready' : 'error'; error = W.limitText({ status: 429, until: pause.until, kind: pause.kind }) + (data ? ' Die Karte zeigt die Modelldaten von ' + L.localClock(data.at) + ' Uhr.' : '');
+      sync(); return Promise.resolve(false);
+    }
     state = 'loading'; error = ''; renderUi();
     var pts = points();
     return W.openMeteo(pts, 'hourly=cloud_base,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,snowfall,freezing_level_height&models=meteoswiss_icon_ch1&forecast_hours=' + HOURS)
@@ -55,10 +80,12 @@
           rain: take('precipitation'), snow: take('snowfall', 10 / 7), zero: take('freezing_level_height') };
         data.low0 = Float32Array.from(data.low.map(function (a) { return isFinite(a[0]) ? clamp(a[0], 0, 1) : 0; }));      // tiefe Wolken jetzt: Gegenprobe für den Hochnebel
         if (hour >= n) hour = 0;
+        keep();
         state = 'ready'; refreshFog(); sync(); return true;
       }).catch(function (e) {
         state = data ? 'ready' : 'error';
-        error = 'Die Modelldaten für das Wetter in 3D sind im Moment nicht abrufbar' + (e && e.message ? ' (' + e.message + ')' : '') + '.';
+        error = (W.limitText(e) || 'Die Modelldaten für das Wetter in 3D sind im Moment nicht abrufbar' + (e && e.message ? ' (' + e.message + ')' : '') + '.') +
+          (data ? ' Die Karte zeigt die Modelldaten von ' + L.localClock(data.at) + ' Uhr.' : '');
         sync(); return false;
       });
   }
@@ -350,9 +377,12 @@
     buildUi();
     if (!usable()) { renderUi(); return; }
     clearInterval(timer);
-    timer = setInterval(function () { if (prefs.on && !document.hidden && data && Date.now() - data.at > KEEP_MS) load(true); }, 5 * 60000);
-    document.addEventListener('visibilitychange', function () { if (!document.hidden && prefs.on && data && Date.now() - data.at > KEEP_MS) load(true); });
+    var stale = function () { return !data || Date.now() - data.at > KEEP_MS; };
+    timer = setInterval(function () { if (prefs.on && !document.hidden && stale()) load(true); }, 5 * 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && prefs.on && stale()) load(true); });
     L.on('wx-obs', fogLater); L.on('wx-metar', fogLater);
+    data = fromStore();          // Daten vom letzten Laden der Seite
+    if (data) state = 'ready';
     refreshFog();
     if (prefs.on) load(false); else renderUi();
   }

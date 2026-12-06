@@ -112,7 +112,7 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 | `gafor.js` | GAFOR-Bulletin lesen und auswerten |
 | `metar.js` | METAR und TAF entschlüsseln |
 | `aero.js` | Flugrechnungen: Dichtehöhe, Winddreieck, Missweisung, Tageslicht |
-| `wx.js`, `wxui.js` | Wetterdaten holen und anzeigen |
+| `wx.js`, `wxui.js` | Wetterdaten holen und anzeigen; Modelldaten von Open-Meteo sparsam: aufbewahrt, gezählt, Pause nach einer Abweisung |
 | `dem.js` | Geländehöhen aus den Höhenkacheln lesen |
 | `route3d.js` | Routen in 3D: Bänder auf ihrer Höhe mit Vorhang bis zum Boden, als eigene Ebene der Karte (WebGL) |
 | `mesh3d.js` | Körper in 3D: Flächen aus Dreiecken über dem Gelände (WebGL), für Lufträume, Wolken und Niederschlag |
@@ -210,7 +210,11 @@ ersetzt, damit sie auch ohne Zugang zu diesen Diensten laufen.
 - METAR und TAF: MET Norway (api.met.no), Ersatzquelle VATSIM
 - Messwerte der Wetterstationen: MeteoSchweiz (Open Data), auch für die Obergrenze des Hochnebels und den Bergwind der
   Turbulenz-Schätzung
-- Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: Open-Meteo (CC BY 4.0)
+- Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: Open-Meteo (CC BY 4.0). Open-Meteo ist
+  ohne Schlüssel frei, begrenzt aber die Abfragen je Internetanschluss (600 je Minute, 5000 je Stunde, 10 000 je Tag, wobei
+  jeder Ort eines Abrufs einzeln zählt). Die App holt die Modelldaten darum höchstens etwa einmal pro Stunde, bewahrt sie im
+  Browser auf (auch über ein Neuladen der Seite), fragt nacheinander ab, zählt ihre Abfragen mit und bleibt knapp unter den
+  Grenzen. Weist Open-Meteo trotzdem ab, pausiert sie und sagt, wann der nächste Versuch kommt.
 - Webcams: Standorte und Adressen aus OpenStreetMap (© OpenStreetMap-Mitwirkende, ODbL), abgefragt über die Overpass API;
   dazu die Wetterkameras von MeteoSchweiz, soweit deren Liste auf geo.admin.ch abrufbar ist. Die Bilder gehören den
   Betreibern der Kameras und werden von deren Seite geladen.

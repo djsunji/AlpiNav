@@ -1,5 +1,5 @@
 /* Bedienung, Suchfenster, Wandern und Klettern, Hochnebel und Turbulenz im Browser prüfen:
- *   node tests/bedienung.js [seite|suche|handy|wetter]
+ *   node tests/bedienung.js [seite|suche|handy|wetter|modell]
  * Alle Dienste sind durch feste Antworten ersetzt (siehe harness.js): die Ortssuche und die Wanderrouten von geo.admin.ch,
  * die Klettersteige und Webcams aus OpenStreetMap, die Messwerte der Stationen, die METAR und das Wettermodell.
  * Die Geländehöhen kommen von den offenen AWS-Kacheln. */
@@ -33,6 +33,43 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     return page.evaluate(() => { const s = window.AlpiSearch.state(); s.heads = Array.from(document.querySelectorAll('#search-results .r-head')).map(n => n.textContent); return s; });
   };
   const pick = (page, name) => page.click('#search-results li[role="option"]:has(.r-name:text-is("' + name + '"))');
+
+  /* ================= Modelldaten von Open-Meteo: sparsam abfragen, Abweisung (HTTP 429) ================= */
+  if (want('modell')) {
+    {
+      const { browser, page, log } = await open({ mapterhorn: 'aws', store: { wx3d: null }, model429: 'Daily API request limit exceeded. Please try again tomorrow.' });
+      await still(page);
+      await page.waitForFunction(() => window.AlpiWx3D.state().state === 'error' && window.AlpiWx.state.estErr, null, { timeout: 30000 }).catch(() => {});
+      let st = await page.evaluate(() => ({ err: window.AlpiWx3D.state().error, est: window.AlpiWx.state.estErr, pause: JSON.parse(localStorage.getItem('alpinav.om-pause') || 'null') }));
+      check('Open-Meteo weist ab (Tagesgrenze): eine einzige Anfrage, danach drei Stunden Pause', log.requests.openmeteo === 1 && st.pause && st.pause.kind === 'day' && st.pause.until - Date.now() > 2.9 * 3600000, [log.requests.openmeteo, st.pause]);
+      check('Der Hinweis sagt, was los ist und wann der nächste Versuch kommt', /^Open-Meteo, der kostenlose Dienst für die Modelldaten, nimmt von diesem Internetanschluss im Moment keine Abfragen an \(zu viele Abfragen heute\)\. Neuer Versuch um \d\d:\d\d Uhr\.$/.test(st.err) && st.est === st.err, st);
+      await page.evaluate(() => window.AlpiNavApp.setTab('wetter'));
+      const note = await page.evaluate(() => document.getElementById('wx3d-box').innerText);
+      check('Im Reiter «Wetter» steht derselbe Hinweis', /zu viele Abfragen heute/.test(note), note.slice(0, 300));
+      await page.reload(); await reloaded(page); await still(page);
+      await page.waitForTimeout(1500);
+      st = await page.evaluate(() => ({ err: window.AlpiWx3D.state().error, est: window.AlpiWx.state.estErr }));
+      check('Auch nach dem Neuladen fragt die App bis zum nächsten Versuch nicht mehr', log.requests.openmeteo === 1 && /zu viele Abfragen heute/.test(st.err) && /zu viele Abfragen heute/.test(st.est), [log.requests.openmeteo, st]);
+      noErrors(log, 'Abweisung durch Open-Meteo: keine Fehler in der Konsole');
+      await browser.close();
+    }
+    {
+      const { browser, page, log } = await open({ mapterhorn: 'aws', store: { wx3d: null } });
+      await still(page);
+      await page.waitForFunction(() => window.AlpiWx3D.state().state === 'ready' && window.AlpiWx.state.est, null, { timeout: 60000 }).catch(() => {});
+      const n0 = log.requests.openmeteo, book = await stored(page, 'om-book'), w = (book || []).reduce((a, x) => a + x[1], 0);
+      const seq = (book || []).every((x, i, a) => i === 0 || x[0] >= a[i - 1][0]);
+      check('Erstes Laden: Schätzung und Wetter in 3D zusammen unter der Minutengrenze, Abfragen nacheinander', n0 >= 4 && w > 300 && w <= 540 && seq, [n0, w, (book || []).length]);
+      const est = await page.evaluate(() => window.AlpiWx.state.est && Object.keys(window.AlpiWx.state.est.routes).length);
+      check('Die Schätzung der GAFOR-Routen ist da', est >= 20, est);
+      await page.reload(); await reloaded(page); await still(page);
+      await page.waitForTimeout(1500);
+      const st = await page.evaluate(() => ({ wx: window.AlpiWx3D.state(), est: !!window.AlpiWx.state.est, gafor: window.AlpiNavApp.gafor.state().source }));
+      check('Nach dem Neuladen kommen Wetter in 3D und Schätzung aus dem Browser, ohne neue Abfrage', log.requests.openmeteo === n0 && st.wx.state === 'ready' && st.wx.hours >= 1 && st.est && st.gafor === 'modell', [log.requests.openmeteo, n0, st.wx.state, st.wx.hours, st.est, st.gafor]);
+      noErrors(log, 'Aufbewahrte Modelldaten: keine Fehler in der Konsole');
+      await browser.close();
+    }
+  }
 
   /* ================= Abschnitte, Menüs, Maustasten, Schrift der Lufträume ================= */
   if (want('seite')) {

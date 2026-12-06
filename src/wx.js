@@ -10,7 +10,7 @@
 (function () {
   'use strict';
   var L = window.AlpiLib, M = window.AlpiMetar, A = window.AlpiAero;
-  var M2FT = L.M2FT;
+  var M2FT = L.M2FT, store = L.store;
   var METAR_STATIONS = ['LSZH', 'LSGG', 'LSZB', 'LSZA', 'LSZR', 'LSGS', 'LSZG', 'LSZS', 'LSGC', 'LSZC', 'LSZL', 'LSME', 'LSMP', 'LSMM', 'LSMA', 'LSMD', 'LFSB', 'EDNY', 'LIMW'];
   var METAR_OLD = 100 * 60000, METAR_DEAD = 4 * 3600000;       // ab 100 Minuten als alt markiert, ab 4 Stunden nicht mehr verwendet
   var app = null;
@@ -113,32 +113,103 @@
       level: Math.abs(d) >= 8 ? 'bad' : Math.abs(d) >= 4 ? 'warn' : '' };
   }
 
-  /* ---------- Modelldaten (Open-Meteo) ---------- */
+  /* ---------- Modelldaten (Open-Meteo) ----------
+   * Open-Meteo ist ohne Schlüssel frei, begrenzt aber die Abfragen je Internetanschluss: 600 je Minute, 5000 je Stunde, 10 000 je Tag.
+   * Gezählt wird gewichtet: jeder Ort eines Abrufs zählt einzeln, mehr als zehn Grössen zählen anteilig mehr. Ein Abruf für die
+   * ganze Schweiz zählt darum einige hundert Mal. Damit die App nicht an diese Grenzen stösst:
+   *  - die Abrufe laufen nacheinander, nie gleichzeitig;
+   *  - ein Buch im Browser zählt die gewichteten Abfragen der letzten 24 Stunden mit (über alle Fenster der App auf diesem Gerät)
+   *    und hält knapp unter den Grenzen: notfalls wartet ein Abruf, bis wieder Platz ist;
+   *  - die Ergebnisse bleiben im Browser liegen und werden erst nach rund einer Stunde neu geholt, auch über ein Neuladen hinweg;
+   *  - weist Open-Meteo trotzdem ab (HTTP 429), ruht die Abfrage eine Weile, und auch das übersteht ein Neuladen der Seite. */
   var OM = 'https://api.open-meteo.com/v1/forecast';
+  var OM_CAP = [[60000, 540], [3600000, 4500], [86400000, 9000]];          // Zeitfenster und Obergrenze, knapp unter den Grenzen von Open-Meteo
+  var omChain = Promise.resolve();
+  function omBook() {
+    var now = Date.now(), b = store.get('om-book', []);
+    return (Array.isArray(b) ? b : []).filter(function (x) { return Array.isArray(x) && now - x[0] < 86400000 && x[0] <= now + 60000; });
+  }
+  function omWeight(n, params) {          // wie Open-Meteo zählt: Orte mal Anteil der Grössen über zehn
+    var m = /hourly=([^&]*)/.exec(params), v = m ? m[1].split(',').length : 1;
+    return Math.round(n * Math.max(1, v / 10) * 10) / 10;
+  }
+  /* Wie lange warten, bis im Buch wieder Platz für das Gewicht w ist (0: sofort) */
+  function omWait(book, w) {
+    var now = Date.now(), until = 0;
+    OM_CAP.forEach(function (c) {
+      var win = book.filter(function (x) { return now - x[0] < c[0]; }).sort(function (a, b) { return a[0] - b[0]; }), used = 0;
+      win.forEach(function (x) { used += x[1]; });
+      var over = used + w - c[1];
+      for (var i = 0; i < win.length && over > 0; i++) { over -= win[i][1]; until = Math.max(until, win[i][0] + c[0]); }
+      if (over > 0) until = Math.max(until, now + c[0]);          // mehr als die ganze Grenze: ein Fenster abwarten
+    });
+    return until ? until - now + 1000 : 0;
+  }
+  function omPause() { var p = store.get('om-pause', null); return p && p.until > Date.now() ? p : null; }
+  function omPauseAfter(reason) {          // Pause nach einer Abweisung: so lange, wie die Grenze gilt, die Open-Meteo nennt
+    var kind = /daily/i.test(reason) ? 'day' : /hourly/i.test(reason) ? 'hour' : /minutely/i.test(reason) ? 'minute' : '';
+    var prev = store.get('om-pause', null), now = Date.now();
+    var ms = kind === 'minute' ? 90000 : kind === 'hour' ? 20 * 60000 : kind === 'day' ? 3 * 3600000 :
+      Math.min(3600000, prev && now - prev.at < 4 * 3600000 ? (prev.ms || 300000) * 2 : 10 * 60000);
+    var p = { at: now, until: now + ms, ms: ms, kind: kind };
+    store.set('om-pause', p);
+    return p;
+  }
+  function omLimit(p) { var e = new Error('HTTP 429'); e.status = 429; e.until = p.until; e.kind = p.kind; return e; }
   function openMeteo(points, params) {
     // Mehrere Orte in einem Abruf, in Paketen zu höchstens 90 Orten
     var chunks = [];
     for (var i = 0; i < points.length; i += 90) chunks.push(points.slice(i, i + 90));
-    return Promise.all(chunks.map(function (c) {
-      var url = OM + '?latitude=' + c.map(function (p) { return p[1].toFixed(3); }).join(',') + '&longitude=' + c.map(function (p) { return p[0].toFixed(3); }).join(',') + '&' + params + '&timezone=GMT';
-      return L.fetchJson(url, 25000).then(function (j) { return Array.isArray(j) ? j : [j]; });
-    })).then(function (parts) { return [].concat.apply([], parts); });
+    var run = function () {
+      var out = [];
+      return chunks.reduce(function (prev, c) {
+        return prev.then(function () {
+          var p = omPause(); if (p) throw omLimit(p);
+          var w = omWeight(c.length, params), wait = omWait(omBook(), w);
+          if (wait > 75000) throw omLimit({ until: Date.now() + wait, kind: 'book' });          // erst später wieder Platz: dann wieder versuchen
+          return new Promise(function (ok) { setTimeout(ok, wait); }).then(function () {
+            var book = omBook(); book.push([Date.now(), w]); store.set('om-book', book);
+            var url = OM + '?latitude=' + c.map(function (p) { return p[1].toFixed(3); }).join(',') + '&longitude=' + c.map(function (p) { return p[0].toFixed(3); }).join(',') + '&' + params + '&timezone=GMT';
+            return L.fetchJson(url, 25000).then(function (j) { out.push.apply(out, Array.isArray(j) ? j : [j]); }, function (e) {
+              if (!e || e.status !== 429) throw e;
+              var body = e.response && e.response.json ? e.response.json().catch(function () { return null; }) : Promise.resolve(null);
+              return body.then(function (j) { throw omLimit(omPauseAfter(j && j.reason ? String(j.reason) : '')); });
+            });
+          });
+        });
+      }, Promise.resolve()).then(function () { return out; });
+    };
+    var job = omChain.then(run, run);
+    omChain = job.then(null, function () {});
+    return job;
   }
+  /* Hinweis, wenn Open-Meteo gerade nicht abgefragt werden kann, sonst '' */
+  function limitText(e) {
+    if (!e || e.status !== 429) return '';
+    var t = e.until ? ' Neuer Versuch um ' + L.localClock(e.until) + ' Uhr.' : '';
+    if (e.kind === 'book') return 'Damit Open-Meteo nicht abweist, wartet die App mit dem nächsten Abruf der Modelldaten.' + t;
+    return 'Open-Meteo, der kostenlose Dienst für die Modelldaten, nimmt von diesem Internetanschluss im Moment keine Abfragen an' +
+      (e.kind === 'day' ? ' (zu viele Abfragen heute)' : e.kind === 'hour' ? ' (zu viele Abfragen in der letzten Stunde)' : ' (zu viele Abfragen)') + '.' + t;
+  }
+  function h0Now() { return Math.floor(new Date().getUTCHours() / 2) * 2; }
+  var EST_KEEP = 50 * 60000, WIND_KEEP = 55 * 60000;
+  function estFresh() { return !!S.est && Date.now() - S.estAt < EST_KEEP && S.est.h0 === h0Now() && Date.now() - S.estAt < 2 * 3600000; }
   function hourIndex(times, ms) {
     var want = new Date(ms).toISOString().slice(0, 13) + ':00';
     return times.indexOf(want);
   }
-  /* Messpunkte: je GAFOR-Route vier bis sechs Punkte entlang der Linie, dazu die Flugplätze ohne METAR */
+  /* Messpunkte: je GAFOR-Route drei bis sechs Punkte entlang der Linie, dazu die Flugplätze. Punkte, die näher als rund 4 km
+   * beisammen liegen, zählen einmal: Open-Meteo zählt jeden Ort als eigene Abfrage. */
   function estimatePoints() {
     var pts = [], key = {}, routes = {}, airports = {};
     var add = function (lon, lat) {
-      var k = lon.toFixed(2) + ',' + lat.toFixed(2);
+      var k = Math.round(lon / 0.04) + ',' + Math.round(lat / 0.04);
       if (key[k] === undefined) { key[k] = pts.length; pts.push([lon, lat]); }
       return key[k];
     };
     app.data.routes.forEach(function (r) {
       if (r.kind !== 'gafor') return;
-      var line = app.routeLine(r), n = Math.max(4, Math.min(7, Math.round(line.len / 22) + 1)), idx = [];
+      var line = app.routeLine(r), n = Math.max(3, Math.min(6, Math.round(line.len / 25) + 1)), idx = [];
       for (var i = 0; i < n; i++) { var p = L.lineAt(line, line.len * i / (n - 1)).p; idx.push(add(p[0], p[1])); }
       routes[r.id] = idx;
     });
@@ -190,9 +261,10 @@
       });
       S.est = { at: now, h0: h0, routes: routes, airports: airports, note: 'ICON-CH1 von MeteoSchweiz und ICON, über Open-Meteo' };
       S.estAt = now; S.estErr = '';
+      store.set('wx-est', S.est);          // bleibt für das nächste Laden der Seite liegen
       L.emit('wx-est'); return true;
     }).catch(function (e) {
-      S.estErr = 'Die Modelldaten sind nicht erreichbar' + (e && e.message ? ' (' + e.message + ')' : '') + '.';
+      S.estErr = limitText(e) || 'Die Modelldaten sind nicht erreichbar' + (e && e.message ? ' (' + e.message + ')' : '') + '.';
       L.emit('wx-est'); return false;
     });
   }
@@ -222,8 +294,9 @@
   }
   /* Raster über der Schweiz für die Windebene auf der Karte: alle wählbaren Höhen in einem Abruf */
   var WIND_LEVELS = [{ hPa: 900, ft: 3000 }, { hPa: 850, ft: 5000 }, { hPa: 800, ft: 6500 }, { hPa: 700, ft: 10000 }, { hPa: 600, ft: 14000 }];
-  function fetchWinds() {
+  function fetchWinds(force) {
     if (!S.live) return Promise.resolve(false);
+    if (!force && S.winds && Date.now() - S.windsAt < WIND_KEEP) { L.emit('wx-winds'); return Promise.resolve(true); }
     var pts = [];
     for (var lat = 45.8; lat <= 47.85; lat += 0.4) for (var lon = 5.9; lon <= 10.6; lon += 0.55) pts.push([+lon.toFixed(2), +lat.toFixed(2)]);
     var vars = WIND_LEVELS.map(function (l) { return 'wind_speed_' + l.hPa + 'hPa,wind_direction_' + l.hPa + 'hPa,temperature_' + l.hPa + 'hPa'; }).join(',');
@@ -239,8 +312,8 @@
         out.push(p);
       });
       if (!out.length) throw new Error('leer');
-      S.winds = out; S.windsAt = now; L.emit('wx-winds'); return true;
-    }).catch(function () { L.emit('wx-winds'); return false; });
+      S.winds = out; S.windsAt = now; S.windsErr = ''; store.set('wx-winds', { at: now, list: out }); L.emit('wx-winds'); return true;
+    }).catch(function (e) { S.windsErr = limitText(e); L.emit('wx-winds'); return false; });
   }
 
   /* ---------- Regenradar ---------- */
@@ -261,22 +334,30 @@
   function every(ms, fn) { timers.push(setInterval(function () { if (!document.hidden) fn(); }, ms)); }
   function refresh(all) {
     var jobs = [fetchMetar(), fetchObs()];
-    if (all || !S.est || Date.now() - S.estAt > 50 * 60000) jobs.push(fetchEstimate().then(function (ok) { if (ok) applyEstimate(false); return ok; }));
+    // Modelldaten nur, wenn sie älter als rund eine Stunde sind: neu rechnet das Modell ohnehin nur alle drei Stunden
+    if (!estFresh()) jobs.push(fetchEstimate().then(function (ok) { if (ok) applyEstimate(false); return ok; }));
     if (want.radar) jobs.push(fetchRadar());
-    if (want.winds) jobs.push(fetchWinds());
+    if (want.winds) jobs.push(fetchWinds(false));
     return Promise.all(jobs);
+  }
+  function restore() {          // Modelldaten vom letzten Laden der Seite, solange sie gelten
+    var e = store.get('wx-est', null);
+    if (e && e.at && e.routes && e.airports && Date.now() - e.at < EST_KEEP && e.h0 === h0Now()) { S.est = e; S.estAt = e.at; L.emit('wx-est'); applyEstimate(false); }
+    var w = store.get('wx-winds', null);
+    if (w && w.at && Array.isArray(w.list) && w.list.length && Date.now() - w.at < WIND_KEEP) { S.winds = w.list; S.windsAt = w.at; }
   }
   function start(a) {
     app = a; S.live = !a.artifact;
     if (!S.live) { L.emit('wx-metar'); return; }
+    restore();
     refresh(true);
     every(5 * 60000, function () {
       var now = Date.now();
       if (now - S.metarAt > 9 * 60000) fetchMetar();
       if (now - S.obsAt > 9 * 60000) fetchObs();
-      if (now - S.estAt > 55 * 60000) fetchEstimate().then(function (ok) { if (ok) applyEstimate(false); });
+      if (!estFresh()) fetchEstimate().then(function (ok) { if (ok) applyEstimate(false); });
       if (want.radar && now - S.radarAt > 4 * 60000) fetchRadar();
-      if (want.winds && now - S.windsAt > 55 * 60000) fetchWinds();
+      if (want.winds && now - S.windsAt > WIND_KEEP) fetchWinds(true);
     });
     document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - S.metarAt > 12 * 60000) refresh(false); });
     window.addEventListener('online', function () { refresh(false); });
@@ -292,6 +373,6 @@
   window.AlpiWx = { state: S, METAR_STATIONS: METAR_STATIONS, WIND_LEVELS: WIND_LEVELS, start: start, refresh: refresh, want: want,
     fetchMetar: fetchMetar, fetchObs: fetchObs, fetchEstimate: fetchEstimate, fetchRadar: fetchRadar, fetchWinds: fetchWinds,
     metarOf: metarOf, nearestMetar: nearestMetar, foehn: foehn, windsAt: windsAt, radarTiles: radarTiles, applyEstimate: applyEstimate, parseObs: parseObs, ingest: ingest,
-    openMeteo: openMeteo, hourIndex: hourIndex };
+    openMeteo: openMeteo, hourIndex: hourIndex, modelPause: omPause, limitText: limitText };
   L.onApp(start);
 })();

@@ -783,6 +783,8 @@
     var want = map.queryTerrainElevation(map.getCenter()), have = map.getCenterElevation();
     if (want === null || !isFinite(want) || !isFinite(have) || Math.abs(want - have) < 3) return;
     var t0 = 0, ms = Math.abs(want - have) > 60 ? camMs(450) : 0;
+    // ein offenes Fenster, das gerade im Bild steht, soll es auch nach dem Anheben noch ganz sein; eines abseits bleibt, wo es ist
+    var follow = !!popup && !popupUser && popupInView();
     var step = function (now) {
       if (!t0) t0 = now;
       if (!map || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
@@ -790,20 +792,26 @@
       map.setCenterElevation(have + (want - have) * easeInOut(k));
       if (k < 1) { lifting = requestAnimationFrame(step); return; }
       lifting = 0; groundSoon();          // inzwischen könnten feinere Kacheln da sein
+      if (follow && popup && !popupUser) fitPopup();          // das Fenster ist mit der Kamera gewandert
     };
     lifting = requestAnimationFrame(step);
   }
 
   /* ---------- Popups ---------- */
-  var fitTimer = 0, popupWatch = null, popupUser = false;          // ob die Karte seit dem Öffnen des Fensters von Hand bewegt wurde
+  var fitTimer = 0, popupWatch = null, popupUser = false;          // ob die Karte seit dem Öffnen des Fensters von Hand oder anderswohin bewegt wurde
   function closePopup() { if (popup) { popup.remove(); popup = null; } }
+  function popupInView() {          // steht die Spitze des Fensters im Bild?
+    if (!popup || !map) return false;
+    var q = map.project(popup.getLngLat()), c = map.getContainer();
+    return q.x >= 0 && q.y >= 0 && q.x <= c.clientWidth && q.y <= c.clientHeight;
+  }
   /* Die Karte so weit schieben, dass das Fenster ganz zu sehen ist (neben dem Bedienfeld, unter dem Lagebild) */
   function fitPopup() {
     clearTimeout(fitTimer);
     fitTimer = setTimeout(function () {
       if (!popup || !map || document.body.classList.contains('flying') || popupUser) return;          // nachdem die Karte von Hand bewegt wurde, nicht mehr eingreifen
-      // erst wenn die Karte steht und das Gelände geladen ist: vorher steht die Kamera noch nicht auf ihrer Höhe
-      if (map.isMoving() || !map.loaded()) { map.once('idle', fitPopup); return; }
+      // erst wenn die Karte steht und die Kamera auf der Höhe des Geländes ist (siehe groundCenter)
+      if (map.isMoving() || lifting) { map.once('moveend', fitPopup); return; }
       var node = popup.getElement(); if (!node) return;
       var r = node.getBoundingClientRect(), box = map.getContainer().getBoundingClientRect(), pad = panelPadding();
       var left = box.left + pad.left + 8, right = box.right - (wide() ? 54 : 8);
@@ -1795,6 +1803,8 @@
      * Darum folgt es bei jedem Bild, solange die Karte still steht. */
     map.on('render', function () { if (popup && popup.isOpen() && !map.isMoving()) popup.setLngLat(popup.getLngLat()); });
     map.on('movestart', function (e) { if (e && e.originalEvent) popupUser = true; });
+    // ist die Karte anderswohin gefahren (Suche, Sprung, Route einpassen), bleibt das Fenster zurück und holt die Karte nicht wieder zu sich
+    map.on('moveend', function () { if (popup && !popupUser && !lifting && !popupInView()) popupUser = true; });
     map.on('moveend', groundSoon);
     map.on('sourcedata', function (e) { if (e && e.sourceId === 'dem' && e.tile) groundSoon(); });
     map.on('error', function (e) {
