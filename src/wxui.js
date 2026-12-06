@@ -242,7 +242,8 @@
   function addLayers() {
     makeIcons();
     map.addSource('wx-ap', { type: 'geojson', data: apData() });
-    map.addLayer({ id: 'wx-ap', type: 'circle', source: 'wx-ap', filter: ['any', ['==', ['get', 'major'], 1], ['>=', ['zoom'], 7]], layout: { visibility: 'none' },
+    // Ganz herausgezoomt zeigen nur die grossen Plätze mit eigenem METAR ihre Farbe: die geschätzten Ringe kommen ab Zoom 6.3, die kleinen Plätze ab 7
+    map.addLayer({ id: 'wx-ap', type: 'circle', source: 'wx-ap', filter: ['any', ['all', ['==', ['get', 'major'], 1], ['any', ['>=', ['zoom'], 6.3], ['!=', ['get', 'est'], 1]]], ['>=', ['zoom'], 7]], layout: { visibility: 'none' },
       paint: {
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 5.4, ['case', ['==', ['get', 'major'], 1], 6, 4.6], 6.4, ['case', ['==', ['get', 'major'], 1], 7.6, 6], 7.5, ['case', ['==', ['get', 'major'], 1], 11, 9],
           10, ['case', ['==', ['get', 'major'], 1], 16, 13]],

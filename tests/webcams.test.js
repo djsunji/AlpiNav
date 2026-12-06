@@ -33,7 +33,7 @@ t('Blickrichtung: Grad und Himmelsrichtungen', () => {
 t('Overpass: brauchbare Einträge bleiben, doppelte, fremde und unbrauchbare fallen weg', () => {
   if (!H.webcamElements) return;
   const list = C.normalize(H.webcamElements()), by = id => list.find(c => c.id === id);
-  assert.deepStrictEqual(list.map(c => c.id), ['osm/node/101', 'osm/node/102', 'osm/way/103', 'osm/node/104', 'osm/node/105', 'osm/node/110', 'osm/relation/111']);
+  assert.deepStrictEqual(list.map(c => c.id).sort(), ['osm/node/101', 'osm/node/102', 'osm/node/104', 'osm/node/105', 'osm/node/110', 'osm/node/112', 'osm/relation/111', 'osm/way/103']);
   const belp = by('osm/node/101');
   assert.strictEqual(belp.kind, 'Flugplatz'); assert.strictEqual(belp.img, 'https://cams.example.org/belp/aktuell.jpg'); assert.strictEqual(belp.ele, 510); assert.strictEqual(belp.pri, 0);
   const furka = by('osm/node/102');
@@ -44,6 +44,23 @@ t('Overpass: brauchbare Einträge bleiben, doppelte, fremde und unbrauchbare fal
   assert.strictEqual(by('osm/node/110').name, 'Webcam cams.example.org', 'ohne Namen: die Adresse');
   assert.strictEqual(by('osm/node/110').url, 'https://www.cams.example.org/lugano');
   assert.strictEqual(by('osm/relation/111').url, 'https://cams.example.org/corviglia/live.jpg', 'die erste von zwei Adressen');
+  const first = by('osm/node/112');
+  assert.strictEqual(first.rs, 1, 'Roundshot: an der Adresse der Website erkannt'); assert.strictEqual(first.url, 'https://first.roundshot.com/'); assert.strictEqual(first.name, 'Grindelwald First');
+  assert.deepStrictEqual(list.filter(c => c.rs).map(c => c.id), ['osm/node/112'], 'alle anderen sind keine Roundshot-Kameras');
+});
+
+t('Roundshot: an der Adresse erkannt, auch wenn sie nur als Website oder Bild des Orts eingetragen ist', () => {
+  ['https://first.roundshot.com/', 'http://lustdorf.roundshot.com/cams/1', 'https://www.roundshot.com/xml_1/internet/de/', 'https://backend.roundshot.co/x', 'HTTPS://ABC.ROUNDSHOT.COM'].forEach(u => assert.strictEqual(C.isRoundshot(u), true, u));
+  ['https://roundshot.com.example.org/', 'https://example.org/roundshot.com', 'https://notroundshot.com/', 'ftp://a.roundshot.com/', '', null, undefined, 'roundshot'].forEach(u => assert.strictEqual(C.isRoundshot(u), false, String(u)));
+  const el = (id, tags) => ({ type: 'node', id, lat: 46.5 + id / 10, lon: 8, tags });
+  const a = C.normalize([el(1, { name: 'A', 'contact:webcam': 'https://cams.example.org/a.jpg', website: 'https://a.roundshot.com/' })])[0];
+  assert.strictEqual(a.rs, 1); assert.strictEqual(a.url, 'https://a.roundshot.com/', 'die Roundshot-Adresse geht vor'); assert.strictEqual(a.img, null, 'das Panorama hat keine feste Bildadresse');
+  const b = C.normalize([el(2, { name: 'B', tourism: 'hotel', image: 'https://b.roundshot.com/cam/' })])[0];
+  assert.strictEqual(b.rs, 1); assert.strictEqual(b.url, 'https://b.roundshot.com/cam/');
+  assert.deepStrictEqual(C.normalize([el(3, { name: 'C', tourism: 'hotel', website: 'https://hotel.example.org/' })]), [], 'eine gewöhnliche Website macht noch keine Webcam');
+  const plain = C.normalize([el(4, { name: 'D', 'contact:webcam': 'https://cams.example.org/d/' })])[0], rs = C.normalize([el(5, { name: 'E', 'contact:webcam': 'https://e.roundshot.com/' })])[0];
+  assert.strictEqual(plain.rs, 0); assert.strictEqual(rs.pri, plain.pri - 1, 'Roundshot-Kameras haben auf der Karte Vorrang');
+  assert.ok(/roundshot\[\.\]com/.test(C.QUERY) && /nwr\["website"~/.test(C.QUERY) && /nwr\["image"~/.test(C.QUERY), 'die Abfrage sucht auch nach Websites und Bildern bei roundshot.com');
 });
 
 t('Overpass: dieselbe Adresse an fernen Orten bleibt, aber höchstens dreimal', () => {

@@ -1,8 +1,8 @@
 /* AlpiNav – Kartenmenü (window.AlpiMapMenu).
  *
  * Ein Knopf oben rechts auf der Karte öffnet die Auswahl, wie man sie von Kartendiensten kennt: zuoberst der Kartentyp mit
- * Vorschaubildern, darunter Kacheln für alles, was sich ein- und ausblenden lässt (Lufträume, Routen und Wetter in 3D, Regenradar,
- * Webcams, eigene Position, Markierungen). Am Rechner klappt die Auswahl neben dem Knopf auf, am Handy fährt sie von unten herein.
+ * Vorschaubildern, darunter Kacheln für alles, was sich ein- und ausblenden lässt (Lufträume, Routen und Wetter in 3D, Hochnebel,
+ * Regenradar, Turbulenz, Webcams, eigene Position, Wanderwege, Klettersteige, Markierungen). Am Rechner klappt die Auswahl neben dem Knopf auf, am Handy fährt sie von unten herein.
  * Das Menü schaltet nichts selber: es ruft die Schalter der zuständigen Teile auf und zeigt deren Zustand. */
 (function () {
   'use strict';
@@ -24,6 +24,10 @@
     peaks: ['M12 5l8 14H4z'],
     passes: ['M5.500 5c3 3 3 11 0 14', 'M18.500 5c-3 3-3 11 0 14'],
     places: ['M12 17.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11z', 'M12 13.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z'],
+    fog: ['M3 8c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 12.500c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 17c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0'],
+    turb: ['M12 12.200a1.400 1.400 0 1 1 1.400-1.400 3.400 3.400 0 1 1-3.400 3.400 5.600 5.600 0 1 1 5.600 5.600', 'M3 20h7'],
+    hike: ['M12 3.500l8.500 8.500-8.500 8.500-8.500-8.500z', 'M8.500 12h7'],
+    ferrata: ['M8 20.500l2.200-17', 'M14 20.500l2.200-17', 'M8.500 16.500h6', 'M9 12.500h6', 'M9.500 8.500h6'],
     gafor: ['M3 16c4 0 4.500-8 9-8s5 8 9 8'],
     passroutes: ['M3 16c4 0 4.500-8 9-8s5 8 9 8']
   };
@@ -36,23 +40,32 @@
   /* ---------- was es zu schalten gibt ---------- */
   function sections() {
     var file = !app.artifact, A3 = window.AlpiAirspace3D, X3 = window.AlpiWx3D, WU = window.AlpiWxUi, WX = window.AlpiWx, WC = window.AlpiWebcams, GP = window.AlpiGps, s = app.settings;
-    var live = file && WU && WX && WX.state.live, out = [], in3d = [], now = [], marks = [];
+    var WL = window.AlpiWxLive, TR = window.AlpiTrails;
+    var live = file && WU && WX && WX.state.live, out = [], in3d = [], now = [], marks = [], walk = [];
     if (file && A3) in3d.push({ id: 'as3d', icon: 'airspace', label: 'Lufträume', hint: 'CTR, TMA und FIZ als Körper zwischen Unter- und Obergrenze', get: function () { return A3.state().on; }, set: function (on) { A3.set(on); } });
     in3d.push({ id: 'routes3d', icon: 'routes', label: 'Routen', hint: 'GAFOR-Routen und die eigene Route auf ihrer Höhe', get: function () { return s.routes3d !== false; }, set: function (on) { app.setRoutes3d(on); } });
-    if (file && X3) in3d.push({ id: 'wx3d', icon: 'cloud', label: 'Wetter', hint: 'Wolken und Niederschlag aus dem Modell ICON-CH1', get: function () { return X3.state().on; }, set: function (on) { X3.set(on); } });
+    if (file && X3) in3d.push({ id: 'wx3d', icon: 'cloud', label: 'Wetter', hint: 'Wolken und Niederschlag aus dem Modell ICON-CH1, dazu der gemessene Hochnebel', get: function () { return X3.state().on; }, set: function (on) { X3.set(on); } });
+    if (file && X3 && X3.setFog) in3d.push({ id: 'fog', icon: 'fog', label: 'Hochnebel', hint: 'Nebelmeer auf der Höhe, die aus den Messwerten der Stationen und den METAR folgt',
+      get: function () { var st = X3.state(); return st.on && st.fog; }, set: function (on) { if (on && !X3.state().on) X3.set(true); X3.setFog(on); } });
     if (live) {
       [['radar', 'rain', 'Regenradar', 'Gemessener Niederschlag der letzten zwei Stunden'], ['wind', 'wind', 'Höhenwind', 'Wind aus dem Modell auf der gewählten Höhe'], ['obs', 'obs', 'Messwerte', 'Wetterstationen von MeteoSchweiz']].forEach(function (d) {
         now.push({ id: 'wx-' + d[0], icon: d[1], label: d[2], hint: d[3], get: function () { return !!WU.ui.layers[d[0]]; }, set: function (on) { WU.setLayer(d[0], on); } });
       });
     }
+    if (live && WL && WL.state) now.push({ id: 'turb', icon: 'turb', label: 'Turbulenz', hint: 'Mögliche Leeturbulenz und Rotoren, geschätzt aus dem Wind der Bergstationen und dem Gelände', get: function () { return WL.state().turb; }, set: function (on) { WL.set('turb', on); } });
     if (file && WC && WC.state) now.push({ id: 'webcams', icon: 'webcam', label: 'Webcams', hint: 'Kamerasymbole auf der Karte: ein Klick öffnet die Webcam', get: function () { return WC.state().on; }, set: function (on) { WC.set(on); } });
     if (file && GP && GP.state) now.push({ id: 'gps', icon: 'gps', label: 'Position', hint: 'Eigene Position vom Gerät oder von einem GPS-Empfänger', get: function () { return GP.state().on; }, set: function (on) { if (on) GP.start(true); else GP.stop(); } });
     app.layers.poi.forEach(function (t) {
       marks.push({ id: 'poi-' + t.id, icon: t.id, label: t.label.replace(' (inoffiziell)', ''), hint: t.label, get: function () { return s.show[t.id] !== false; }, set: function (on) { app.setShow(t.id, on); } });
     });
     if (app.hasBorder) marks.push({ id: 'veil', icon: 'veil', label: 'Ausland hell', hint: 'Ab der Landesgrenze liegt ein weisslicher Schleier über der Karte', get: function () { return s.veil !== false; }, set: function (on) { app.setVeil(on); } });
+    if (file && TR && TR.state) {
+      walk.push({ id: 'hike', icon: 'hike', label: 'Wanderwege', hint: 'Wanderwegnetz von swisstopo: gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg', get: function () { return TR.state().hike; }, set: function (on) { TR.set('hike', on); } });
+      walk.push({ id: 'ferrata', icon: 'ferrata', label: 'Klettersteige', hint: 'Klettersteige aus OpenStreetMap mit Name und Schwierigkeit', get: function () { return TR.state().ferrata; }, set: function (on) { TR.set('ferrata', on); } });
+    }
     if (in3d.length) out.push({ title: 'In 3D', items: in3d });
     if (now.length) out.push({ title: 'Wetter und live', items: now });
+    if (walk.length) out.push({ title: 'Wandern und Klettern', items: walk });
     out.push({ title: 'Auf der Karte', items: marks });
     return out;
   }
@@ -131,10 +144,11 @@
       setOpen(false);
     }, true);
     document.addEventListener('keydown', function (e) { if (isOpen && e.key === 'Escape') setOpen(false, true); });
-    ['basemap', 'overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil'].forEach(function (n) { L.on(n, function () { if (isOpen) refresh(); }); });
+    ['basemap', 'overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil', 'trails', 'wxlive'].forEach(function (n) { L.on(n, function () { if (isOpen) refresh(); }); });
     L.on('flying', function () { setOpen(false); });
   }
   L.onApp(init);
 
-  window.AlpiMapMenu = { open: function () { setOpen(true); }, close: function () { setOpen(false); }, isOpen: function () { return isOpen; }, refresh: refresh };
+  window.AlpiMapMenu = { open: function () { setOpen(true); }, close: function () { setOpen(false); }, isOpen: function () { return isOpen; }, refresh: refresh,
+    items: function () { var out = []; if (app) sections().forEach(function (sec) { out = out.concat(sec.items); }); return out; } };          // dieselben Schalter für das Suchfenster
 })();

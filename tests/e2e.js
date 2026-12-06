@@ -7,6 +7,8 @@ const OUT = path.join(__dirname, 'out');
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 const only = process.argv[2] || '';
 const want = n => !only || only.split(',').includes(n);
+// Ein Eintrag in einem aufklappenden Menü: zuerst der Knopf, dann der Eintrag
+const menu = async (page, btn, item) => { await page.click(btn); await page.click(item); };
 
 (async () => {
   const fails = [];
@@ -79,7 +81,7 @@ const want = n => !only || only.split(',').includes(n);
     await page.mouse.move(box.x - 50, box.y - 200);
 
     // GAFOR-Beispiel
-    await page.click('#g-example');
+    await menu(page, '#g-more', '#g-example');
     await settle(page);
     const g = await page.evaluate(() => window.AlpiNavApp.state());
     check('Beispiel: 27 Routen', Object.keys(g.gafor.cats).length === 27);
@@ -105,11 +107,11 @@ const want = n => !only || only.split(',').includes(n);
     const man = await page.evaluate(() => window.AlpiNavApp.state().gafor.cats['01']);
     check('Feld von Hand weitergeschaltet (O -> D)', man[2] === 'D', JSON.stringify(man));
     // Leeren
-    await page.click('#g-clear');
+    await menu(page, '#g-more', '#g-clear');
     await page.waitForTimeout(300);
     check('Leeren entfernt alle Angaben', Object.keys((await page.evaluate(() => window.AlpiNavApp.state())).gafor.cats).length === 0);
     // Einfügen
-    await page.click('#g-paste-btn');
+    await menu(page, '#g-more', '#g-paste-btn');
     await page.fill('#g-text', 'GAFOR SWITZERLAND VALID 12-18 UTC\n01 OOO 02 OOD\n72 Goldau-Gotthardpass-Biasca X M D\n99 quatsch');
     await page.click('#g-apply');
     await page.waitForTimeout(400);
@@ -288,7 +290,7 @@ const want = n => !only || only.split(',').includes(n);
   if (want('dark')) {
     const { browser, page } = await open({ mapterhorn: 'aws', dark: true });
     await settle(page);
-    await page.click('#g-example');
+    await menu(page, '#g-more', '#g-example');
     await page.click('.route-row[data-id="92"] .pick');
     await settle(page);
     await shot(page, '35-dunkel');

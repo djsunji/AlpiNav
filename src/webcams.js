@@ -3,6 +3,8 @@
  * Standorte aus OpenStreetMap (Abfrage über die Overpass-Schnittstelle), dazu die Wetterkameras von MeteoSchweiz, wo deren
  * Liste einen Link mitliefert. Ein Klick auf das Kamerasymbol öffnet die Webcam: zeigt die Adresse direkt auf ein Bild, erscheint
  * es gleich im Fenster auf der Karte, sonst führt ein Knopf zur Seite der Webcam. Die Liste bleibt eine Woche im Browser.
+ * Die 360°-Panoramakameras von Roundshot sind eigens gekennzeichnet: aufgenommen wird jede, die OpenStreetMap mit einer Adresse
+ * bei roundshot.com kennt, auch wenn die Adresse nur als Website des Orts eingetragen ist.
  * Das Aufbereiten der Antworten ist reine Rechnung und läuft auch unter Node. */
 (function (root, factory) {
   'use strict';
@@ -41,6 +43,8 @@
     if ((m = u.match(/^https?:\/\/(?:www\.)?foto-webcam\.eu\/webcam\/([\w\-]+)(?:\/|$)/i))) return 'https://www.foto-webcam.eu/webcam/' + m[1] + '/current/720.jpg';
     return null;
   }
+  /* 360°-Panoramakamera von Roundshot (Seitz Phototechnik): die Adresse liegt bei roundshot.com */
+  function isRoundshot(url) { return /^https?:\/\/(?:[\w\-]+\.)*roundshot\.(?:com|co)(?:[\/:?#]|$)/i.test(String(url || '')); }
   function tidy(s, max) { s = String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > max ? s.slice(0, max - 1).trim() + '…' : s; }
   function host(url) { var m = String(url).match(/^https?:\/\/(?:www\.)?([^\/:?#]+)/i); return m ? m[1].toLowerCase() : ''; }
   function direction(v) {                                    // «45», «NE» oder «45-90» -> Grad, sonst null
@@ -63,6 +67,9 @@
       if (!inArea(lon, lat)) return;
       var cam = t.surveillance === 'webcam' || t['surveillance:type'] === 'webcam';
       var url = httpUrl(t['contact:webcam']) || httpUrl(t.webcam) || httpUrl(t['webcam:url']) || (cam ? httpUrl(t.url) || httpUrl(t.website) || httpUrl(t['contact:website']) || httpUrl(t.image) : null);
+      // eine Roundshot-Kamera zählt auch, wenn ihre Adresse nur als Website, Link oder Bild des Orts eingetragen ist
+      var rsUrl = [t['contact:webcam'], t.webcam, t['webcam:url'], t.url, t.website, t['contact:website'], t.image].map(httpUrl).filter(isRoundshot)[0] || null;
+      if (rsUrl) url = rsUrl;
       if (!url) return;
       var key = url.replace(/^https?:\/\/(www\.)?/i, '').replace(/[\/?#]+$/, '').toLowerCase(), same = byUrl[key] || (byUrl[key] = []);
       // dieselbe Adresse an mehreren Dingen am selben Ort (Gebäude und Eingang, Berg- und Talstation): einmal genügt
@@ -71,7 +78,7 @@
       for (var i = 0; i < KINDS.length; i++) if (KINDS[i][1](t)) { kind = KINDS[i][0]; pri = KINDS[i][2]; break; }
       var name = tidy(t.name || t['name:de'] || t.description || t.operator || '', 70), ele = Number(String(t.ele || '').replace(',', '.'));
       var item = { id: 'osm/' + String(e.type || 'node') + '/' + String(e.id), lon: Math.round(lon * 1e5) / 1e5, lat: Math.round(lat * 1e5) / 1e5, name: name || 'Webcam ' + host(url), url: url,
-        img: imageOf(url), kind: kind, pri: name ? pri : pri + 1,
+        img: imageOf(url), kind: kind, pri: Math.max(0, (name ? pri : pri + 1) - (rsUrl ? 1 : 0)), rs: rsUrl ? 1 : 0,
         dir: direction(t['camera:direction'] !== undefined ? t['camera:direction'] : t.direction), ele: isFinite(ele) && ele > 100 && ele < 5000 ? Math.round(ele) : null, src: 'osm' };
       same.push(item); out.push(item);
     });
@@ -95,7 +102,7 @@
       if (!url) return;
       var ele = Number(p.altitude !== undefined ? p.altitude : p.station_height);
       out.push({ id: 'mch/' + String(f.id !== undefined ? f.id : p.id !== undefined ? p.id : out.length), lon: Math.round(ll[0] * 1e5) / 1e5, lat: Math.round(ll[1] * 1e5) / 1e5,
-        name: tidy(p.station_name || p.name || p.title || 'Wetterkamera', 70), url: url, img: (pic ? pic.replace(/^http:/i, 'https:') : null) || imageOf(url), kind: 'Wetterkamera', pri: 1, dir: null,
+        name: tidy(p.station_name || p.name || p.title || 'Wetterkamera', 70), url: url, img: (pic ? pic.replace(/^http:/i, 'https:') : null) || imageOf(url), kind: 'Wetterkamera', pri: 1, rs: isRoundshot(url) ? 1 : 0, dir: null,
         ele: isFinite(ele) && ele > 100 && ele < 5000 ? Math.round(ele) : null, src: 'mch' });
     });
     return out;
@@ -107,16 +114,17 @@
     return out;
   }
   /* Abfrage für Overpass: alles in der Umgebung der Schweiz, das die Adresse einer Webcam trägt */
-  var QUERY = '[out:json][timeout:40][bbox:' + [AREA[1], AREA[0], AREA[3], AREA[2]].join(',') + '];(nwr["contact:webcam"];nwr["webcam"];nwr["webcam:url"];nwr["surveillance"="webcam"];);out tags center qt 4000;';
+  var QUERY = '[out:json][timeout:40][bbox:' + [AREA[1], AREA[0], AREA[3], AREA[2]].join(',') + '];(nwr["contact:webcam"];nwr["webcam"];nwr["webcam:url"];nwr["surveillance"="webcam"];' +
+    'nwr["website"~"roundshot[.]com"];nwr["url"~"roundshot[.]com"];nwr["contact:website"~"roundshot[.]com"];nwr["image"~"roundshot[.]com"];);out tags center qt 5000;';
 
-  var api = { normalize: normalize, meteoswiss: meteoswiss, merge: merge, imageOf: imageOf, httpUrl: httpUrl, direction: direction, dirText: dirText, QUERY: QUERY };
+  var api = { normalize: normalize, meteoswiss: meteoswiss, merge: merge, imageOf: imageOf, httpUrl: httpUrl, isRoundshot: isRoundshot, direction: direction, dirText: dirText, QUERY: QUERY };
   if (!root.document) return api;
 
   /* ================= Anzeige im Browser ================= */
   var $ = L.$, el = L.el, svgEl = L.svgEl, store = L.store, int = L.int;
   var ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
   var MCH = 'https://data.geo.admin.ch/ch.meteoschweiz.messnetz-webcams/ch.meteoschweiz.messnetz-webcams_de.json';
-  var KEEP_MS = 7 * 24 * 3600000, VERSION = 1, MIN_ZOOM = 7.5, BADGE_ZOOM = 8.6, BADGE_SIZE = 0.8, BADGE_OFFSET = [17, -17];
+  var KEEP_MS = 7 * 24 * 3600000, VERSION = 2, MIN_ZOOM = 7.5, BADGE_ZOOM = 8.6, BADGE_SIZE = 0.8, BADGE_OFFSET = [17, -17];
   var saved = store.get('webcams', {}) || {};
   var prefs = { on: saved.on !== false };
   var app = null, map = null, cams = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, ui = {};
@@ -157,7 +165,7 @@
       var all = merge(res[0], res[1]);
       if (!all.length) throw new Error('leer');
       cams = all; loadedAt = Date.now(); state = 'ready'; failedAt = 0; index();
-      store.set('webcams-data', { v: VERSION, at: loadedAt, cams: cams.map(function (c) { return { id: c.id, lon: c.lon, lat: c.lat, name: c.name, url: c.url, img: c.img, kind: c.kind, pri: c.pri, dir: c.dir, ele: c.ele, src: c.src }; }) });
+      store.set('webcams-data', { v: VERSION, at: loadedAt, cams: cams.map(function (c) { return { id: c.id, lon: c.lon, lat: c.lat, name: c.name, url: c.url, img: c.img, kind: c.kind, pri: c.pri, rs: c.rs ? 1 : 0, dir: c.dir, ele: c.ele, src: c.src }; }) });
       sync(); return true;
     }).catch(function (e) {
       failedAt = Date.now(); state = cams.length ? 'ready' : 'error';
@@ -169,7 +177,7 @@
   /* ---------- Karte ---------- */
   function data() {
     return { type: 'FeatureCollection', features: prefs.on && state === 'ready' ? cams.map(function (c) {
-      return { type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { id: c.id, pri: c.pri, name: c.name, b: c.b } };
+      return { type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { id: c.id, pri: c.pri, name: c.name, b: c.b, rs: c.rs ? 1 : 0 } };
     }) : [] };
   }
   function drawSymbol() {
@@ -184,6 +192,17 @@
       x.closePath(); x.fill();
       x.beginPath(); x.arc(13, 13.7, 2.5, 0, 6.2832); x.fillStyle = '#7b3fb8'; x.fill();
     }));
+    // Roundshot: dieselbe Kamera mit einem Ring aussen herum, als Zeichen für den Rundblick
+    app.addIcon('webcam-rs', app.drawIcon(30, 30, function (x) {
+      x.beginPath(); x.arc(15, 15, 14, 0, 6.2832); x.fillStyle = '#ffffff'; x.fill();
+      x.beginPath(); x.arc(15, 15, 12.6, 0, 6.2832); x.lineWidth = 1.5; x.strokeStyle = '#7b3fb8'; x.stroke();
+      x.beginPath(); x.arc(15, 15, 9.8, 0, 6.2832); x.fillStyle = '#7b3fb8'; x.fill();
+      x.fillStyle = '#ffffff';
+      x.beginPath(); x.moveTo(10.2, 12.2); x.lineTo(12.6, 12.2); x.lineTo(13.5, 10.7); x.lineTo(16.5, 10.7); x.lineTo(17.4, 12.2); x.lineTo(19.8, 12.2);
+      x.arcTo(20.9, 12.2, 20.9, 13.3, 1.1); x.lineTo(20.9, 18.2); x.arcTo(20.9, 19.3, 19.8, 19.3, 1.1); x.lineTo(10.2, 19.3); x.arcTo(9.1, 19.3, 9.1, 18.2, 1.1); x.lineTo(9.1, 13.3); x.arcTo(9.1, 12.2, 10.2, 12.2, 1.1);
+      x.closePath(); x.fill();
+      x.beginPath(); x.arc(15, 15.7, 2.5, 0, 6.2832); x.fillStyle = '#7b3fb8'; x.fill();
+    }));
   }
   function addLayers() {
     if (map.getSource('webcams')) return;
@@ -192,12 +211,12 @@
     // über den Körpern und Bändern in 3D, aber unter den Markierungen: denen weichen die Kamerasymbole aus
     var before = ['lake-labels', 'places', 'route-wps'].filter(function (l) { return map.getLayer(l); })[0];
     map.addLayer({ id: 'webcams', type: 'symbol', source: 'webcams', minzoom: MIN_ZOOM, filter: ['!=', ['get', 'b'], 1],
-      layout: { 'icon-image': 'webcam', 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.5, 0.72, 11, 0.92, 14, 1.08], 'icon-allow-overlap': false, 'icon-ignore-placement': false, 'icon-padding': 3,
+      layout: { 'icon-image': ['case', ['==', ['get', 'rs'], 1], 'webcam-rs', 'webcam'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.5, 0.72, 11, 0.92, 14, 1.08], 'icon-allow-overlap': false, 'icon-ignore-placement': false, 'icon-padding': 3,
         'symbol-sort-key': ['get', 'pri'], 'symbol-z-order': 'auto',
-        'text-field': ['step', ['zoom'], '', 12.5, ['get', 'name']], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.25], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
+        'text-field': ['step', ['zoom'], '', 12.5, ['get', 'name']], 'text-font': ['KlokanTech Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.25], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
       paint: { 'text-color': '#4f2382', 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': 1.4 } }, before);
     map.addLayer({ id: 'webcams-badge', type: 'symbol', source: 'webcams', minzoom: BADGE_ZOOM, filter: ['==', ['get', 'b'], 1],
-      layout: { 'icon-image': 'webcam', 'icon-size': BADGE_SIZE, 'icon-offset': BADGE_OFFSET, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'pri'] } }, before);
+      layout: { 'icon-image': ['case', ['==', ['get', 'rs'], 1], 'webcam-rs', 'webcam'], 'icon-size': BADGE_SIZE, 'icon-offset': BADGE_OFFSET, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'pri'] } }, before);
     ['webcams', 'webcams-badge'].forEach(function (l) { if (app.extraHit && app.extraHit.indexOf(l) < 0) app.extraHit.push(l); });
   }
   function sync() {
@@ -228,11 +247,11 @@
       pic.src = c.img;
       extra.appendChild(frame); extra.appendChild(note);
     }
-    actions.appendChild(link(c, 'btn primary cam-open', [openIcon(), el('span', { text: 'Webcam öffnen' })]));
+    actions.appendChild(link(c, 'btn primary cam-open', [openIcon(), el('span', { text: c.rs ? 'Panorama öffnen' : 'Webcam öffnen' })]));
   }
   function open(c) {
     if (!c) return;
-    var rows = [['Blick', dirText(c.dir)], ['Höhe', c.ele !== null && c.ele !== undefined ? int(c.ele) + ' m (' + int(Math.round(c.ele * L.M2FT / 10) * 10) + ' ft)' : ''], ['Adresse', host(c.url)]];
+    var rows = [['Kamera', c.rs ? 'Roundshot, 360°-Panorama' : ''], ['Blick', dirText(c.dir)], ['Höhe', c.ele !== null && c.ele !== undefined ? int(c.ele) + ' m (' + int(Math.round(c.ele * L.M2FT / 10) * 10) + ' ft)' : ''], ['Adresse', host(c.url)]];
     var node = app.popNode(c.kind === 'Webcam' ? 'Webcam' : 'Webcam · ' + c.kind, c.name, rows,
       c.src === 'mch' ? 'Quelle: MeteoSchweiz.' : 'Standort und Adresse: OpenStreetMap-Mitwirkende. Das Bild stammt vom Betreiber der Webcam.');
     fill(node, c);
@@ -243,13 +262,14 @@
   }
 
   /* ---------- Bedienung ---------- */
-  function stateOf() { return { on: prefs.on, state: state, error: error, count: cams.length, at: loadedAt, usable: usable() }; }
+  function stateOf() { return { on: prefs.on, state: state, error: error, count: cams.length, roundshot: cams.filter(function (c) { return c.rs; }).length, at: loadedAt, usable: usable() }; }
+  function rsText(n) { return !n ? '' : n === 1 ? ', davon 1 Roundshot-Panorama (Symbol mit Ring)' : ', davon ' + int(n) + ' Roundshot-Panoramen (Symbol mit Ring)'; }
   function renderUi() {
     if (!ui.box) return;
     ui.on.checked = prefs.on;
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Webcams.' : !prefs.on ? '' : state === 'loading' ? 'Die Liste der Webcams wird geladen …' : state === 'error' ? error :
-      state === 'ready' ? int(cams.length) + ' Webcams, Stand ' + L.localDay(loadedAt) + '. Sichtbar ab einer mittleren Zoomstufe; ein Klick auf das Kamerasymbol öffnet die Webcam.' + (error ? ' ' + error : '') : '';
+      state === 'ready' ? int(cams.length) + ' Webcams' + rsText(stateOf().roundshot) + ', Stand ' + L.localDay(loadedAt) + '. Sichtbar ab einer mittleren Zoomstufe; ein Klick auf das Kamerasymbol öffnet die Webcam.' + (error ? ' ' + error : '') : '';
     ui.reload.hidden = !usable() || !prefs.on || state === 'loading' || state === 'idle';
   }
   function buildUi() {

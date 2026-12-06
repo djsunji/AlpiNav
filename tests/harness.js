@@ -9,6 +9,12 @@ const { chromium } = playwright;
 const CHROME = process.env.CHROME_PATH || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined);
 
 const ROOT = path.join(__dirname, '..');
+const Fog = require('../src/fog.js'), Turb = require('../src/turb.js');
+const STATIONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'stations.js'), 'utf8').replace(/^[\s\S]*?=\s*/, '').replace(/;\s*$/, ''));
+/* Was beim Start schon im Browser liegt, damit jede Prüfung dieselbe Ausgangslage hat: alle Abschnitte der Reiter offen, Wetter in 3D,
+ * Hochnebel und Turbulenz aus (in der App sind sie von Anfang an eingeschaltet). opts.store überschreibt einzelne Einträge,
+ * null lässt einen Eintrag ganz weg: dann gilt die Voreinstellung der App. */
+const STORE = { sections: { '*': true }, wx3d: { on: false, fog: false }, wxlive: { turb: false } };
 const TILE_BASE = fs.readFileSync(path.join(__dirname, 'tile_base.png'));
 const TILE_OVERLAY = fs.readFileSync(path.join(__dirname, 'tile_overlay.png'));
 const TILE_WHITE = fs.readFileSync(path.join(__dirname, 'tile_white.png'));
@@ -27,7 +33,9 @@ async function open(opts = {}) {
   // opts.serial: { baud, lines, granted }: nachgebauter GPS-Empfänger an einem seriellen Anschluss (Web Serial)
   if (opts.serial) await page.addInitScript(fakeSerial, opts.serial);
   // opts.store: Einstellungen, die schon im Browser liegen sollen: { 'gps': {...}, ... }
-  if (opts.store) await page.addInitScript(o => { try { Object.keys(o).forEach(k => { if (localStorage.getItem('alpinav.' + k) === null) localStorage.setItem('alpinav.' + k, JSON.stringify(o[k])); }); } catch (e) { /* kein Speicher */ } }, opts.store);
+  const store = Object.assign({}, STORE, opts.store || {});
+  Object.keys(store).forEach(k => { if (store[k] === null) delete store[k]; });
+  await page.addInitScript(o => { try { Object.keys(o).forEach(k => { if (localStorage.getItem('alpinav.' + k) === null) localStorage.setItem('alpinav.' + k, JSON.stringify(o[k])); }); } catch (e) { /* kein Speicher */ } }, store);
   const log = { errors: [], warnings: [], requests: {}, external: [] };
   page.on('console', m => { const t = m.type(); if (t === 'error') log.errors.push(m.text()); else if (t === 'warning') log.warnings.push(m.text()); });
   page.on('pageerror', e => log.errors.push('PAGEERROR ' + e.message));
@@ -50,16 +58,37 @@ async function open(opts = {}) {
     count('wmts');
     if (opts.swisstopo === false) return route.abort('failed');
     const url = route.request().url();
-    const overlay = /ch\.bazl\.luftraeume|sperr-gefahren|gebirgslande|flugplaetze/.test(url);
+    const overlay = /ch\.bazl\.luftraeume|sperr-gefahren|gebirgslande|flugplaetze|swisstlm3d-wanderwege/.test(url);
+    if (/swisstlm3d-wanderwege/.test(url)) { count('hike'); if (opts.hikeWmts === false) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'nicht da' }); }
     // opts.tile: eigene Testkachel für die Grundkarten; opts.whiteFrom: ab dieser Zoomstufe kommen ganz weisse Kacheln (wie ausserhalb der Kartenblätter)
     const zm = url.match(/\/3857\/(\d+)\//);
     if (!overlay && opts.whiteFrom && zm && +zm[1] >= opts.whiteFrom) return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: TILE_WHITE });
     return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: overlay ? TILE_OVERLAY : (opts.tile || TILE_BASE) });
   });
+  // Kartendienst (WMS): Ersatz für die Wanderwege, wenn der Kacheldienst ausfällt
+  await context.route(/https:\/\/wms\.geo\.admin\.ch\/.*/, route => {
+    count('wms');
+    if (opts.swisstopo === false) return route.abort('failed');
+    return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: TILE_OVERLAY });
+  });
   await context.route(/https:\/\/api3\.geo\.admin\.ch\/.*/, route => {
     count('api3');
     if (opts.swisstopo === false) return route.abort('failed');
     const url = route.request().url();
+    // Wanderland Schweiz: Routen suchen und eine Route als Linie holen
+    if (url.includes('/MapServer/find') && url.includes('ch.astra.wanderland')) {
+      count('wanderland');
+      const q = (new URL(url).searchParams.get('searchText') || '').toLowerCase();
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: wanderland().filter(r => r.attributes.chmobil_title.toLowerCase().includes(q)) }) });
+    }
+    const wl = url.match(/\/MapServer\/ch\.astra\.wanderland\/([^?/]+)/);
+    if (wl) {
+      count('wanderland-route');
+      const id = decodeURIComponent(wl[1]), hit = wanderland().find(r => r.featureId === id);
+      if (!hit || opts.wanderlandRoute === false) return route.fulfill({ status: 404, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ detail: 'No feature', status: 404 }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ feature: { type: 'Feature', id, layerBodId: 'ch.astra.wanderland', geometry: { type: 'MultiLineString', coordinates: hit.line }, properties: hit.attributes } }) });
+    }
     if (url.includes('/height')) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ height: '1234.5' }) });
     if (url.includes('/MapServer/identify') && url.includes('esriGeometryEnvelope') && /returnGeometry=true/.test(url)) {
       // Lufträume in 3D: alle Lufträume einer Ebene samt Umriss
@@ -102,10 +131,35 @@ async function open(opts = {}) {
   return { browser, context, page, log };
 }
 
+/* Wanderrouten von Wanderland Schweiz, wie geo.admin.ch sie liefert */
+function wanderland() {
+  return [
+    { featureId: '1.01', id: '1.01', layerBodId: 'ch.astra.wanderland', attributes: { chmobil_title: 'Via Alpina', chmobil_route_number: 1 }, line: [[[9.50, 47.05], [9.20, 46.95], [8.60, 46.88]], [[8.60, 46.88], [8.00, 46.65], [7.20, 46.40]]] },
+    { featureId: '2.01', id: '2.01', layerBodId: 'ch.astra.wanderland', attributes: { chmobil_title: 'Trans Swiss Trail', chmobil_route_number: 2 }, line: [[[7.07, 47.42], [7.45, 46.95], [8.63, 46.56], [8.95, 46.00]]] },
+    { featureId: '56.02', id: '56.02', layerBodId: 'ch.astra.wanderland', attributes: { chmobil_title: 'Via Gottardo', chmobil_route_number: 7 }, line: [[[8.59, 46.69], [8.57, 46.56]]] },
+    { featureId: '1.01', id: 'doppelt', layerBodId: 'ch.astra.wanderland', attributes: { chmobil_title: 'Via Alpina', chmobil_route_number: 1 }, line: [] }          // dieselbe Route zweimal
+  ];
+}
+/* Klettersteige, wie Overpass sie liefert: Wege mit ihrem Verlauf */
+function ferrataElements() {
+  const g = pts => pts.map(p => ({ lon: p[0], lat: p[1] }));
+  return [
+    { type: 'way', id: 201, tags: { highway: 'via_ferrata', name: 'Klettersteig Fürenwand', via_ferrata_scale: '4' }, geometry: g([[8.4520, 46.7850], [8.4540, 46.7870], [8.4550, 46.7895]]) },
+    { type: 'way', id: 202, tags: { highway: 'via_ferrata', name: 'Klettersteig Fürenwand' }, geometry: g([[8.4550, 46.7895], [8.4570, 46.7920]]) },          // zweiter Teil desselben Steigs
+    { type: 'way', id: 203, tags: { highway: 'via_ferrata', name: 'Via ferrata de la Tour d’Aï', via_ferrata_scale: '3' }, geometry: g([[7.0030, 46.3660], [7.0050, 46.3680]]) },
+    { type: 'way', id: 204, tags: { highway: 'via_ferrata' }, geometry: g([[7.9000, 46.6000], [7.9020, 46.6010]]) },                                           // ohne Namen
+    { type: 'way', id: 205, tags: { highway: 'via_ferrata', name: 'Nur ein Punkt' }, geometry: g([[8.0, 46.5]]) },
+    { type: 'node', id: 206, lat: 46.5, lon: 8.1, tags: { highway: 'via_ferrata', name: 'Kein Weg' } }
+  ];
+}
+
 /* Wetterdienste: von hier nicht erreichbar, darum Antworten mit Werten, die zur jetzigen Uhrzeit passen.
- * opts.weather === false: alle Dienste fallen aus. opts.metno === false: nur MET Norway fällt aus (Ersatzquelle VATSIM springt ein). */
+ * opts.weather === false: alle Dienste fallen aus. opts.metno === false: nur MET Norway fällt aus (Ersatzquelle VATSIM springt ein).
+ * opts.fog: { top } legt ein Nebelmeer über die Alpennordseite: alle Stationen dort unter der Obergrenze (sonst 1100 m) melden feuchte Luft
+ * ohne Sonne, alle anderen trockene Luft mit Sonne; die Flugplätze im Norden melden eine tiefe Wolkendecke, das Modell tiefe Wolken.
+ * opts.wind: { dir, kt, gust } setzt den Wind aller exponierten Bergstationen. */
 const p2 = n => (n < 10 ? '0' : '') + n;
-function metarSet(now = Date.now()) {
+function metarSet(now = Date.now(), opts = {}) {
   const t = new Date(now - 25 * 60000); t.setUTCMinutes(t.getUTCMinutes() < 30 ? 20 : 50, 0, 0);
   if (t.getTime() > now) t.setTime(t.getTime() - 30 * 60000);
   const z = p2(t.getUTCDate()) + p2(t.getUTCHours()) + p2(t.getUTCMinutes()) + 'Z';
@@ -126,6 +180,11 @@ function metarSet(now = Date.now()) {
     EDNY: `EDNY ${z} 25004KT 7000 BKN016 08/06 Q1021`,
     LIMW: `LIMW ${z} 09005KT CAVOK 13/01 Q1014`
   };
+  if (opts.fog) Object.assign(metar, {
+    LSZH: `LSZH ${z} 05006KT 4500 BR BKN009 01/00 Q1028 NOSIG`, LSGG: `LSGG ${z} 05008KT 6000 OVC012 02/00 Q1027 NOSIG`, LSZB: `LSZB ${z} 03004KT 5000 BR BKN008 00/M01 Q1028`,
+    LSZG: `LSZG ${z} AUTO 04005KT 5000 BR OVC010 01/00 Q1028`, LSZR: `LSZR ${z} 06004KT 6000 BKN011 01/M01 Q1028`, LSMP: `LSMP ${z} 04006KT 7000 BKN010 01/M01 Q1028`,
+    LFSB: `LFSB ${z} 06005KT 7000 BKN012 02/00 Q1028 NOSIG`, EDNY: `EDNY ${z} 05004KT 5000 BR BKN010 01/00 Q1028`,
+    LSGS: `LSGS ${z} 07004KT CAVOK 04/M06 Q1026`, LSZS: `LSZS ${z} 03006KT CAVOK M08/M17 Q1027` });
   const taf = {
     LSZH: `TAF LSZH ${issued} ${g(0)}/${g(24)} 24008KT 9999 FEW040 BKN070 TEMPO ${g(2)}/${g(6)} 4000 RA BKN014 BECMG ${g(8)}/${g(10)} 02012KT CAVOK`,
     LSGG: `TAF LSGG ${issued} ${g(0)}/${g(24)} 05004KT 3500 BR BKN012 PROB30 TEMPO ${g(1)}/${g(5)} 0800 FG VV002 BECMG ${g(6)}/${g(8)} 9999 NSW SCT030`,
@@ -133,7 +192,7 @@ function metarSet(now = Date.now()) {
   };
   return { metar, taf, z };
 }
-function obsCsv(now = Date.now()) {
+function obsCsv(now = Date.now(), opts = {}) {
   const d = new Date(now - 12 * 60000); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 10) * 10, 0, 0);
   const stamp = d.getUTCFullYear() + p2(d.getUTCMonth() + 1) + p2(d.getUTCDate()) + p2(d.getUTCHours()) + p2(d.getUTCMinutes());
   const head = 'Station/Location;Date;tre200s0;rre150z0;sre000z0;gre000z0;ure200s0;tde200s0;dkl010z0;fu3010z0;fu3010z1;prestas0;pp0qffs0;pp0qnhs0;ppz850s0;ppz700s0;dv1towz0;fu3towz0;fu3towz1;ta1tows0;uretows0;tdetows0';
@@ -144,9 +203,23 @@ function obsCsv(now = Date.now()) {
     ['SAM', -4.8, 0, 10, 300, 55, -12.4, 220, 22.2, 37.0, 822.0, '-', '-'], ['JUN', -14.2, 0, 10, 350, 40, -25.0, 300, 55.6, 83.3, 650.1, '-', '-'],
     ['ABO', 3.4, 0, 8, 180, 70, -1.5, 180, 9.3, 18.5, 865.2, '-', '-'], ['ALT', 12.5, 0, 9, 200, 38, -1.4, 170, 31.5, 64.8, 965.9, 1018.8, 1018.1],
     ['CHU', 9.8, 0, 10, 210, 50, 0.0, 200, 13.0, 24.1, 953.9, 1019.4, 1018.9], ['INT', 7.7, 0, 6, 150, 75, 3.6, 270, 5.6, 11.1, 954.8, 1020.6, 1020.0]];
+  if (opts.fog || opts.wind) {
+    // alle Stationen: zuerst sonnig und trocken mit schwachem Wind, dann je nach Lage
+    const have = {}; rows.forEach(r => { have[r[0]] = r; });
+    rows.length = 0;
+    STATIONS.forEach(st => {
+      const r = (have[st[0]] || [st[0], 5.0, 0, 10, 200, 40, -7.5, 200, 9.3, 16.7, '-', '-', '-']).slice();
+      if (opts.fog) {
+        const under = Fog.regionOf(st[2], st[3]) === 'nord' && st[4] < (opts.fog.top || 1100);
+        r[1] = under ? 1.0 : 6.0; r[2] = 0; r[3] = under ? 0 : 10; r[5] = under ? 92 : 28; r[6] = under ? -0.2 : -11.0;
+      }
+      if (opts.wind && Turb.EXPOSED[st[0]]) { r[7] = opts.wind.dir; r[8] = +(opts.wind.kt / 0.539957).toFixed(1); r[9] = +((opts.wind.gust || opts.wind.kt) / 0.539957).toFixed(1); }
+      rows.push(r);
+    });
+  }
   return head + '\n' + rows.map(r => [r[0], stamp, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], '-', '-', '-', '-', '-', '-', '-', '-'].join(';')).join('\n') + '\n';
 }
-function openMeteo(url, now = Date.now()) {
+function openMeteo(url, now = Date.now(), opts = {}) {
   const u = new URL(url), lat = u.searchParams.get('latitude').split(',').map(Number), lon = u.searchParams.get('longitude').split(',').map(Number);
   const vars = (u.searchParams.get('hourly') || '').split(',').filter(Boolean), days = +(u.searchParams.get('forecast_days') || 1);
   const d0 = new Date(now); d0.setUTCHours(0, 0, 0, 0);
@@ -159,7 +232,11 @@ function openMeteo(url, now = Date.now()) {
     const north = la > 47.2, mid = la > 46.75 && !north;
     for (const v of vars) {
       let val;
-      if (v === 'cloud_base') val = north ? 900 : mid ? 2100 : 20900;
+      const foggy = opts.fog && Fog.regionOf(lon[i], la) === 'nord';
+      if (opts.fog && v === 'cloud_base') val = foggy ? 750 : 20900;                    // Nebelmeer: tiefe Wolken im ganzen Norden, sonst klar
+      else if (opts.fog && v === 'cloud_cover_low') val = foggy ? 95 : 3;
+      else if (opts.fog && /^(cloud_cover_mid|cloud_cover_high|precipitation|snowfall)$/.test(v)) val = 0;
+      else if (v === 'cloud_base') val = north ? 900 : mid ? 2100 : 20900;
       else if (v === 'cloud_cover_low') val = north ? 90 : mid ? 55 : 5;
       else if (v === 'visibility') val = north ? 4200 : mid ? 9000 : 40000;
       else if (/^wind_speed_/.test(v)) val = 10 + Math.round((la - 45.8) * 10 + (/_(700|600)hPa/.test(v) ? 15 : 0));
@@ -215,7 +292,8 @@ function webcamElements() {
     { type: 'node', id: 108, lat: 46.81, lon: 8.21, tags: { name: 'Böse Adresse', 'contact:webcam': 'javascript:alert(1)' } },
     { type: 'node', id: 109, lat: 52.52, lon: 13.40, tags: { name: 'Berlin', 'contact:webcam': 'https://cams.example.org/berlin.jpg' } },
     { type: 'node', id: 110, lat: 46.0110, lon: 8.9600, tags: { 'contact:webcam': 'www.cams.example.org/lugano' } },
-    { type: 'relation', id: 111, center: { lat: 46.4950, lon: 9.8390 }, tags: { aerialway: 'station', name: 'Corviglia', 'contact:webcam': 'https://cams.example.org/corviglia/live.jpg;https://cams.example.org/corviglia/zwei.jpg' } }
+    { type: 'relation', id: 111, center: { lat: 46.4950, lon: 9.8390 }, tags: { aerialway: 'station', name: 'Corviglia', 'contact:webcam': 'https://cams.example.org/corviglia/live.jpg;https://cams.example.org/corviglia/zwei.jpg' } },
+    { type: 'node', id: 112, lat: 46.6610, lon: 8.0540, tags: { tourism: 'viewpoint', name: 'Grindelwald First', website: 'https://first.roundshot.com/' } }          // Roundshot: nur über die Website erkennbar
   ];
 }
 function webcamsMch() {
@@ -258,13 +336,13 @@ async function mockWeather(context, opts, count) {
   await context.route(/https:\/\/api\.met\.no\/.*/, route => {
     count('metno');
     if (off || opts.metno === false) return route.abort('failed');
-    const s = metarSet(), body = Object.values(s.metar).map(m => m + '=').concat(Object.values(s.taf).map(t => t + '=')).join('\n\n') + '\n';
+    const s = metarSet(Date.now(), opts), body = Object.values(s.metar).map(m => m + '=').concat(Object.values(s.taf).map(t => t + '=')).join('\n\n') + '\n';
     return route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', headers: head, body });
   });
   await context.route(/https:\/\/metar\.vatsim\.net\/.*/, route => {
     count('vatsim');
     if (off) return route.abort('failed');
-    const s = metarSet(), swiss = /\/LS$/.test(route.request().url().split('?')[0]);
+    const s = metarSet(Date.now(), opts), swiss = /\/LS$/.test(route.request().url().split('?')[0]);
     const body = Object.keys(s.metar).filter(k => (k.slice(0, 2) === 'LS') === swiss).map(k => s.metar[k]).join('\n') + '\n';
     return route.fulfill({ status: 200, contentType: 'text/plain', headers: head, body });
   });
@@ -276,14 +354,19 @@ async function mockWeather(context, opts, count) {
     }
     count('obs');
     if (off) return route.abort('failed');
-    return route.fulfill({ status: 200, contentType: 'text/csv', headers: head, body: obsCsv() });
+    return route.fulfill({ status: 200, contentType: 'text/csv', headers: head, body: obsCsv(Date.now(), opts) });
   });
   // Webcams aus OpenStreetMap: drei Overpass-Dienste. opts.webcams === false: alle fallen aus, opts.overpassFirst === false: nur der erste.
   await context.route(/https:\/\/(overpass-api\.de|overpass\.private\.coffee|overpass\.kumi\.systems)\/.*/, route => {
     const first = /overpass-api\.de/.test(route.request().url());
+    const body = route.request().postData() || '';
+    if (route.request().method() === 'POST' && /^data=/.test(body) && /via_ferrata/.test(body)) {          // Klettersteige: opts.ferrata === false lässt die Abfrage scheitern
+      count('ferrata');
+      if (opts.ferrata === false) return route.abort('failed');
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: ferrataElements() }) });
+    }
     count(first ? 'overpass' : 'overpass-2');
     if (opts.webcams === false || (first && opts.overpassFirst === false)) return route.abort('failed');
-    const body = route.request().postData() || '';
     if (route.request().method() !== 'POST' || !/^data=/.test(body) || !/contact%3Awebcam/.test(body)) return route.fulfill({ status: 400, contentType: 'text/plain', headers: head, body: 'bad request' });
     return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: webcamElements() }) });
   });
@@ -296,7 +379,7 @@ async function mockWeather(context, opts, count) {
   await context.route(/https:\/\/api\.open-meteo\.com\/.*/, route => {
     count('openmeteo');
     if (off || opts.model === false) return route.abort('failed');
-    return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: openMeteo(route.request().url()) });
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: openMeteo(route.request().url(), Date.now(), opts) });
   });
   await context.route(/https:\/\/api\.rainviewer\.com\/.*/, route => {
     count('radar');
@@ -466,4 +549,4 @@ async function colorsAt(page, pts) {
   }, { png, pts });
 }
 
-module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d };
+module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d, ferrataElements, wanderland, STATIONS };

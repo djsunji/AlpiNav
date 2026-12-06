@@ -282,8 +282,13 @@ const MAIL = 'pilotin@example.com', PW = 'Alpenflug-2026';
     const { browser, page } = await open({ mapterhorn: 'aws', viewport: { width: 390, height: 780 }, dark: true });
     await page.evaluate(cfg => { localStorage.setItem('alpinav.firebase', JSON.stringify(cfg)); }, FIREBASE);
     await page.reload(); await reloaded(page);
-    await page.click('#tabbtn-konto');
+    // Am Handy stehen Karte, Konto und Info hinter «Mehr»
+    const railShows = await page.evaluate(() => ['konto', 'gafor'].map(t => getComputedStyle(document.getElementById('tabbtn-' + t)).display !== 'none'));
+    check('Schmal: «Konto» steht nicht in der Leiste, sondern hinter «Mehr»', railShows[0] === false && railShows[1] === true && await page.isVisible('#tab-more'), JSON.stringify(railShows));
+    await page.click('#tab-more');
+    await page.click('#more-menu [data-go="konto"]');
     await page.waitForTimeout(400);
+    check('Schmal: «Mehr» öffnet das Konto und klappt wieder zu', await page.evaluate(() => window.AlpiNavApp.settings.tab === 'konto' && document.getElementById('more-menu').hidden && !document.getElementById('panel').classList.contains('closed')));
     const over = await page.evaluate(() => { const b = document.getElementById('tab-konto'); return { sw: b.scrollWidth, cw: b.clientWidth, form: !!document.querySelector('#acct-form') }; });
     check('Schmal: Anmeldeformular ohne Querrollen', over.form && over.sw <= over.cw + 1, over);
     await shot(page, '56-konto-schmal-dunkel');

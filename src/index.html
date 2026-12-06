@@ -46,6 +46,8 @@
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300"/><path d="M19.500 4.500v4h-4"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/></symbol>
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4v15M7 4 3.500 7.500M7 4l3.500 3.500M17 20V5M17 20l-3.500-3.500M17 20l3.500-3.500"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="1.400"/><circle cx="12" cy="12" r="1.400"/><circle cx="18.500" cy="12" r="1.400"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
 </svg>
 
 <div id="map" aria-label="3D-Karte der Schweiz"></div>
@@ -63,10 +65,17 @@
     <button type="button" role="tab" id="tabbtn-konto" data-tab="konto" aria-selected="false" aria-controls="tab-konto"><svg class="ic" aria-hidden="true"><use href="#i-konto"/></svg><span>Konto</span></button>
     <button type="button" role="tab" id="tabbtn-info" data-tab="info" aria-selected="false" aria-controls="tab-info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Info</span></button>
   </div>
+  <button id="tab-more" class="rail-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg><span>Mehr</span></button>
   <button id="theme-btn" class="rail-btn" type="button" title="Hell oder dunkel" aria-label="Zwischen heller und dunkler Darstellung wechseln">
     <svg class="ic when-light" aria-hidden="true"><use href="#i-moon"/></svg><svg class="ic when-dark" aria-hidden="true"><use href="#i-sun"/></svg>
   </button>
 </nav>
+<div id="more-menu" class="menu more-menu" role="menu" aria-label="Weitere Bereiche" hidden>
+  <button type="button" role="menuitem" data-go="karte"><svg class="ic" aria-hidden="true"><use href="#i-karte"/></svg>Karte und Ebenen</button>
+  <button type="button" role="menuitem" data-go="konto"><svg class="ic" aria-hidden="true"><use href="#i-konto"/></svg>Konto und gespeicherte Routen</button>
+  <button type="button" role="menuitem" data-go="info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>Info und Quellen</button>
+  <button type="button" role="menuitem" id="more-theme"><svg class="ic when-light" aria-hidden="true"><use href="#i-moon"/></svg><svg class="ic when-dark" aria-hidden="true"><use href="#i-sun"/></svg>Hell oder dunkel</button>
+</div>
 
 <aside id="panel" class="panel" aria-label="Bedienfeld">
   <header class="panel-head">
@@ -82,9 +91,14 @@
       <div id="g-periods" class="seg" role="group" aria-label="Zeitfenster wählen"></div>
       <div class="row">
         <button id="g-auto" class="btn primary" type="button" title="Sicht und Wolkenuntergrenze entlang der Routen aus dem Wettermodell schätzen">Aus Wetter schätzen</button>
-        <button id="g-paste-btn" class="btn" type="button">Bulletin einfügen</button>
-        <button id="g-example" class="btn ghost" type="button">Beispiel</button>
-        <button id="g-clear" class="btn ghost" type="button">Leeren</button>
+        <div class="menu-wrap">
+          <button id="g-more" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="g-menu">Bulletin und mehr<svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+          <div id="g-menu" class="menu" role="menu" hidden>
+            <button id="g-paste-btn" type="button" role="menuitem">Bulletin einfügen</button>
+            <button id="g-example" type="button" role="menuitem">Beispiel laden</button>
+            <button id="g-clear" type="button" role="menuitem">Alles leeren</button>
+          </div>
+        </div>
       </div>
       <div id="g-paste" class="paste" hidden>
         <textarea id="g-text" aria-label="GAFOR-Text" spellcheck="false"
@@ -100,15 +114,25 @@
       <div id="g-feedback" class="feedback" role="status" hidden></div>
     </div>
 
-    <div id="g-legend" class="legend" aria-label="Legende der GAFOR-Kategorien"></div>
-    <p class="small muted" style="margin-top:6px">Wolkenuntergrenze über der Referenzhöhe der Route. Ein Klick auf ein Feld in der Liste setzt die Kategorie von Hand.</p>
+    <details class="sec" data-sec="g-legend">
+      <summary><span class="sec-t">Legende</span><span class="sec-x"><i class="cat" data-c="O">O</i><i class="cat" data-c="D">D</i><i class="cat" data-c="M">M</i><i class="cat" data-c="X">X</i></span></summary>
+      <div class="sec-b">
+        <div id="g-legend" class="legend" aria-label="Legende der GAFOR-Kategorien"></div>
+        <p class="small muted" style="margin-top:6px">Wolkenuntergrenze über der Referenzhöhe der Route. Ein Klick auf ein Feld in der Liste setzt die Kategorie von Hand.</p>
+      </div>
+    </details>
 
     <div id="route-list"></div>
 
-    <p class="note">Der amtliche GAFOR wird von MeteoSchweiz herausgegeben und ist über
-      <a href="https://www.skybriefing.com/" target="_blank" rel="noopener">skybriefing.com</a> abrufbar.
-      Eine frei zugängliche Datenschnittstelle gibt es nicht. Darum schätzt AlpiNav die Kategorien aus Modelldaten
-      oder übernimmt ein eingefügtes Bulletin. Die Schätzung ersetzt den amtlichen GAFOR nicht.</p>
+    <details class="sec" data-sec="g-about">
+      <summary><span class="sec-t">Zum amtlichen GAFOR</span></summary>
+      <div class="sec-b">
+        <p class="small">Der amtliche GAFOR wird von MeteoSchweiz herausgegeben und ist über
+          <a href="https://www.skybriefing.com/" target="_blank" rel="noopener">skybriefing.com</a> abrufbar.
+          Eine frei zugängliche Datenschnittstelle gibt es nicht. Darum schätzt AlpiNav die Kategorien aus Modelldaten
+          oder übernimmt ein eingefügtes Bulletin. Die Schätzung ersetzt den amtlichen GAFOR nicht.</p>
+      </div>
+    </details>
   </section>
 
   <!-- ================= Wetter ================= -->
@@ -118,7 +142,15 @@
       <button id="wx-refresh" class="icon-btn" type="button" title="Wetter neu laden" aria-label="Wetter neu laden"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
     </div>
 
-    <h2>Ebenen auf der Karte</h2>
+    <div id="wx-now" class="wx-now only-file" hidden></div>
+
+    <details class="sec" data-sec="wx-map" open>
+      <summary><span class="sec-t">Wetter auf der Karte</span><span class="sec-x" id="wx-map-x"></span></summary>
+      <div class="sec-b">
+    <div class="only-file">
+      <div id="wx3d-box"></div>
+      <div id="wxlive-box"></div>
+    </div>
     <div id="wx-layers" class="checks"></div>
     <div id="wx-radar-ctl" class="subctl" hidden>
       <button id="wx-radar-play" class="icon-btn" type="button" aria-label="Radarfilm abspielen" title="Abspielen"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
@@ -131,24 +163,31 @@
     <div id="wx-wind-ctl" class="subctl" hidden>
       <div id="wx-wind-seg" class="seg compact" role="group" aria-label="Höhe des Höhenwinds wählen"></div>
     </div>
+      </div>
+    </details>
 
-    <div class="only-file">
-      <h2>Wetter in 3D</h2>
-      <div id="wx3d-box"></div>
-    </div>
+    <details class="sec" data-sec="wx-ap" open>
+      <summary><span class="sec-t">Flugplätze</span><span id="wx-count" class="sec-x count"></span></summary>
+      <div class="sec-b">
+        <div id="wx-legend" class="legend" aria-label="Legende der Wetterfarben"></div>
+        <p id="wx-legend-hint" class="small muted" style="margin-top:6px"></p>
+        <div id="wx-list" class="wx-list"></div>
+      </div>
+    </details>
 
-    <h2>Flugplätze <span id="wx-count" class="count"></span></h2>
-    <div id="wx-legend" class="legend" aria-label="Legende der Wetterfarben"></div>
-    <p id="wx-legend-hint" class="small muted" style="margin-top:6px"></p>
-    <div id="wx-list" class="wx-list"></div>
+    <details class="sec" data-sec="wx-decode">
+      <summary><span class="sec-t">METAR und TAF entschlüsseln</span></summary>
+      <div class="sec-b">
+        <textarea id="wx-raw" class="mono" aria-label="METAR oder TAF" spellcheck="false" rows="3"
+                  placeholder="METAR oder TAF hier einfügen, zum Beispiel:&#10;LSZH 051320Z 24008KT 9999 FEW040 BKN070 12/04 Q1021 NOSIG"></textarea>
+        <div class="row"><button id="wx-decode" class="btn primary" type="button">Entschlüsseln</button></div>
+        <div id="wx-decoded"></div>
+      </div>
+    </details>
 
-    <h2>METAR und TAF entschlüsseln</h2>
-    <textarea id="wx-raw" class="mono" aria-label="METAR oder TAF" spellcheck="false" rows="3"
-              placeholder="METAR oder TAF hier einfügen, zum Beispiel:&#10;LSZH 051320Z 24008KT 9999 FEW040 BKN070 12/04 Q1021 NOSIG"></textarea>
-    <div class="row"><button id="wx-decode" class="btn primary" type="button">Entschlüsseln</button></div>
-    <div id="wx-decoded"></div>
-
-    <h2>Rechner</h2>
+    <details class="sec" data-sec="wx-tools">
+      <summary><span class="sec-t">Rechner</span><span class="sec-x">Dichtehöhe, Seitenwind, Sonne</span></summary>
+      <div class="sec-b">
     <details class="tool">
       <summary>Dichtehöhe</summary>
       <div class="fields">
@@ -177,8 +216,13 @@
       </div>
       <div id="sun-out" class="tool-out" role="status"></div>
     </details>
+      </div>
+    </details>
 
-    <p id="wx-sources" class="note"></p>
+    <details class="sec" data-sec="wx-src">
+      <summary><span class="sec-t">Quellen</span></summary>
+      <div class="sec-b"><p id="wx-sources" class="small"></p></div>
+    </details>
   </section>
 
   <!-- ================= Routenplaner ================= -->
@@ -198,7 +242,9 @@
       <button id="plan-pick" class="btn" type="button" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg>Auf der Karte wählen</button>
     </div>
 
-    <h2>Flugzeug und Höhe</h2>
+    <details class="sec" data-sec="plan-ac">
+      <summary><span class="sec-t">Flugzeug und Höhe</span><span class="sec-x" id="plan-ac-x"></span></summary>
+      <div class="sec-b">
     <div class="fields">
       <label for="plan-tas">Eigengeschwindigkeit<span><input id="plan-tas" type="number" inputmode="numeric" min="40" max="400" step="5" value="100"> kt</span></label>
       <label for="plan-burn">Verbrauch<span><input id="plan-burn" type="number" inputmode="numeric" min="0" max="500" step="1" value="30"> l/h</span></label>
@@ -211,8 +257,12 @@
     </div>
     <p class="note" id="plan-alt-note">Die Flughöhe gilt für die ganze Route. Im Flugdurchführungsplan bekommt jeder Abschnitt auf Wunsch eine eigene Höhe:
       so entstehen Höhenstufen, die Karte zeigt die Flugbahn in 3D mit Steig- und Sinkflug.</p>
+      </div>
+    </details>
 
-    <h2>Flugdurchführungsplan</h2>
+    <details class="sec" data-sec="plan-log" open>
+      <summary><span class="sec-t">Flugdurchführungsplan</span></summary>
+      <div class="sec-b">
     <div id="plan-sum" class="facts"></div>
     <div id="plan-legs" class="legs"></div>
     <div id="plan-warn"></div>
@@ -223,20 +273,30 @@
       <button id="plan-new" class="btn ghost" type="button">Neu</button>
     </div>
     <div id="plan-feedback" class="feedback" role="status" hidden></div>
+      </div>
+    </details>
 
-    <h2>Export</h2>
+    <details class="sec" data-sec="plan-export">
+      <summary><span class="sec-t">Export und Import</span><span class="sec-x">GPX, FPL, KML</span></summary>
+      <div class="sec-b">
     <div id="plan-export" class="export"></div>
     <p class="note" id="plan-export-note">Jeppesen: Die Apps Mobile FliteDeck und Mobile FliteDeck VFR sind eingestellt, Nachfolger ist ForeFlight Mobile. Dafür passt «Garmin FPL» oder GPX.</p>
     <div class="row">
       <label class="btn" for="plan-import">Route importieren</label>
       <input id="plan-import" class="visually-hidden" type="file" accept=".gpx,.fpl,.kml,.json,application/gpx+xml,application/xml,text/xml,application/json">
     </div>
+      </div>
+    </details>
 
-    <h2>Lufträume entlang der Route</h2>
-    <div id="plan-airspace" class="airspace"></div>
+    <details class="sec" data-sec="plan-as">
+      <summary><span class="sec-t">Lufträume entlang der Route</span></summary>
+      <div class="sec-b"><div id="plan-airspace" class="airspace"></div></div>
+    </details>
 
-    <h2>Gespeicherte Routen</h2>
-    <div id="plan-saved" class="saved"></div>
+    <details class="sec" data-sec="plan-saved" open>
+      <summary><span class="sec-t">Gespeicherte Routen</span></summary>
+      <div class="sec-b"><div id="plan-saved" class="saved"></div></div>
+    </details>
   </section>
 
   <!-- ================= Flug ================= -->
@@ -246,8 +306,7 @@
     <h2>Start</h2>
     <div id="fly-from" class="checks" role="radiogroup" aria-label="Startpunkt des Flugs"></div>
 
-    <h2>Einstellungen</h2>
-    <div class="fields">
+    <div class="fields" style="margin-top:12px">
       <label for="fly-speed">Geschwindigkeit<span><input id="fly-speed" type="number" inputmode="numeric" min="50" max="300" step="5" value="110"> kt</span></label>
       <label for="fly-alt">Starthöhe über Meer<span><input id="fly-alt" type="number" inputmode="numeric" min="1000" max="19500" step="500" value="6500"> ft</span></label>
     </div>
@@ -260,7 +319,9 @@
     <div class="row"><button id="fly-start" class="btn primary big" type="button"><svg class="ic" aria-hidden="true"><use href="#i-flug"/></svg>Flug starten</button></div>
     <div id="fly-feedback" class="feedback" role="status" hidden></div>
 
-    <h2>Steuerung</h2>
+    <details class="sec" data-sec="fly-keys">
+      <summary><span class="sec-t">Steuerung</span><span class="sec-x">Tasten und Touch</span></summary>
+      <div class="sec-b">
     <dl class="keys">
       <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Kurve links und rechts</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Sinken und Steigen (wie am Steuerknüppel)</dd>
@@ -272,76 +333,106 @@
       <dt><kbd>Esc</kbd></dt><dd>Flug beenden</dd>
     </dl>
     <p class="small muted">Auf dem Touchscreen erscheinen Steuerflächen am unteren Rand. Die Darstellung ist ein Hilfsmittel zum Einprägen des Geländes und kein Flugsimulator mit echter Flugphysik.</p>
+      </div>
+    </details>
   </section>
 
   <!-- ================= Karte ================= -->
   <section id="tab-karte" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-karte" hidden>
-    <div class="only-file">
-      <h2>Grundkarte</h2>
-      <div id="basemaps" class="basemaps" role="radiogroup" aria-label="Grundkarte"></div>
-
-      <h2>Luftfahrt-Ebenen</h2>
-      <div id="overlays" class="checks"></div>
-      <div class="slider"><span>Deckkraft</span>
-        <input id="ov-opacity" type="range" min="20" max="100" step="5" value="75" aria-label="Deckkraft der Luftfahrt-Ebenen">
-        <output id="ov-opacity-out">75 %</output>
+    <details class="sec" data-sec="k-base" open>
+      <summary><span class="sec-t">Grundkarte</span></summary>
+      <div class="sec-b">
+        <div class="only-file">
+          <div id="basemaps" class="basemaps" role="radiogroup" aria-label="Grundkarte"></div>
+        </div>
+        <div class="only-artifact">
+          <p class="note" style="margin-top:0">Im Artefakt gibt es nur das Relief mit mitgeliefertem Gelände, weil hier fremde Kartendienste gesperrt sind.
+            Landeskarte, Luftbild, ICAO-Karte, Lufträume und das Live-Wetter zeigt die
+            <a href="https://djsunji.github.io/AlpiNav/" target="_blank" rel="noopener">Online-Fassung</a> oder die Datei <b>AlpiNav.html</b>.</p>
+        </div>
+        <div class="checks" style="margin-top:10px">
+          <label title="Die Schweiz bleibt, wie sie ist. Ab der Landesgrenze liegt ein weisslicher Schleier über der Karte."><input id="veil" type="checkbox" checked><span>Ausland weisslich abblenden</span></label>
+        </div>
       </div>
+    </details>
 
-      <h2>Lufträume in 3D</h2>
-      <div id="airspace3d-box"></div>
-
-      <h2>Eigene Position</h2>
-      <div id="gps-box"></div>
-
-      <h2>Webcams</h2>
-      <div id="webcams-box"></div>
-    </div>
-    <div class="only-artifact">
-      <h2>Grundkarte</h2>
-      <p class="note" style="margin-top:0">Im Artefakt gibt es nur das Relief mit mitgeliefertem Gelände, weil hier fremde Kartendienste gesperrt sind.
-        Landeskarte, Luftbild, ICAO-Karte, Lufträume und das Live-Wetter zeigt die
-        <a href="https://djsunji.github.io/AlpiNav/" target="_blank" rel="noopener">Online-Fassung</a> oder die Datei <b>AlpiNav.html</b>.</p>
-    </div>
-    <div class="checks" style="margin-top:10px">
-      <label title="Die Schweiz bleibt, wie sie ist. Ab der Landesgrenze liegt ein weisslicher Schleier über der Karte."><input id="veil" type="checkbox" checked><span>Ausland weisslich abblenden</span></label>
-    </div>
-
-    <h2>Markierungen</h2>
-    <div id="poi-toggles" class="checks"></div>
-
-    <h2>Gelände</h2>
-    <div class="slider"><span>Überhöhung</span>
-      <input id="exag" type="range" min="1" max="2.5" step="0.1" value="1.3" aria-label="Überhöhung des Geländes">
-      <output id="exag-out">1,3×</output>
-    </div>
-    <div class="slider"><span>Höhenangaben</span>
-      <div id="unit-seg" class="seg compact" role="group" aria-label="Einheit der Höhenangaben" style="flex:1">
-        <button type="button" data-unit="m" aria-pressed="true">Meter</button>
-        <button type="button" data-unit="ft" aria-pressed="false">Fuss</button>
+    <details class="sec only-file" data-sec="k-air">
+      <summary><span class="sec-t">Luftfahrt-Ebenen</span><span class="sec-x" id="k-air-x"></span></summary>
+      <div class="sec-b">
+        <div id="overlays" class="checks"></div>
+        <div class="slider"><span>Deckkraft</span>
+          <input id="ov-opacity" type="range" min="20" max="100" step="5" value="75" aria-label="Deckkraft der Luftfahrt-Ebenen">
+          <output id="ov-opacity-out">75 %</output>
+        </div>
       </div>
-    </div>
-    <p id="dem-info" class="small muted" style="margin-top:8px"></p>
+    </details>
 
-    <h2>Ansicht</h2>
-    <div class="row" style="margin-top:0">
-      <button id="view-home" class="btn" type="button">Ganze Schweiz</button>
-      <button id="view-top" class="btn" type="button">Von oben</button>
-      <button id="view-tilt" class="btn" type="button">Schräg</button>
-    </div>
-    <div class="slider"><span>Kamera</span>
-      <div id="cam-seg" class="seg compact" role="group" aria-label="Tempo der Kamerafahrten" style="flex:1">
-        <button type="button" data-cam="ruhig" aria-pressed="true">Ruhig</button>
-        <button type="button" data-cam="normal" aria-pressed="false">Normal</button>
-        <button type="button" data-cam="schnell" aria-pressed="false">Zügig</button>
+    <details class="sec only-file" data-sec="k-as3d">
+      <summary><span class="sec-t">Lufträume in 3D</span><span class="sec-x" id="k-as3d-x"></span></summary>
+      <div class="sec-b"><div id="airspace3d-box"></div></div>
+    </details>
+
+    <details class="sec only-file" data-sec="k-trails" open>
+      <summary><span class="sec-t">Wandern und Klettern</span><span class="sec-x" id="k-trails-x"></span></summary>
+      <div class="sec-b"><div id="trails-box"></div></div>
+    </details>
+
+    <details class="sec only-file" data-sec="k-gps">
+      <summary><span class="sec-t">Eigene Position</span><span class="sec-x" id="k-gps-x"></span></summary>
+      <div class="sec-b"><div id="gps-box"></div></div>
+    </details>
+
+    <details class="sec only-file" data-sec="k-cams">
+      <summary><span class="sec-t">Webcams</span><span class="sec-x" id="k-cams-x"></span></summary>
+      <div class="sec-b"><div id="webcams-box"></div></div>
+    </details>
+
+    <details class="sec" data-sec="k-marks">
+      <summary><span class="sec-t">Markierungen</span><span class="sec-x" id="k-marks-x"></span></summary>
+      <div class="sec-b"><div id="poi-toggles" class="checks"></div></div>
+    </details>
+
+    <details class="sec" data-sec="k-view">
+      <summary><span class="sec-t">Gelände und Ansicht</span></summary>
+      <div class="sec-b">
+        <div class="slider" style="margin-top:0"><span>Überhöhung</span>
+          <input id="exag" type="range" min="1" max="2.5" step="0.1" value="1.3" aria-label="Überhöhung des Geländes">
+          <output id="exag-out">1,3×</output>
+        </div>
+        <div class="slider"><span>Höhenangaben</span>
+          <div id="unit-seg" class="seg compact" role="group" aria-label="Einheit der Höhenangaben" style="flex:1">
+            <button type="button" data-unit="m" aria-pressed="true">Meter</button>
+            <button type="button" data-unit="ft" aria-pressed="false">Fuss</button>
+          </div>
+        </div>
+        <p id="dem-info" class="small muted" style="margin-top:8px"></p>
+        <div class="row" style="margin-top:10px">
+          <button id="view-home" class="btn" type="button">Ganze Schweiz</button>
+          <button id="view-top" class="btn" type="button">Von oben</button>
+          <button id="view-tilt" class="btn" type="button">Schräg</button>
+        </div>
+        <div class="slider"><span>Kamera</span>
+          <div id="cam-seg" class="seg compact" role="group" aria-label="Tempo der Kamerafahrten" style="flex:1">
+            <button type="button" data-cam="ruhig" aria-pressed="true">Ruhig</button>
+            <button type="button" data-cam="normal" aria-pressed="false">Normal</button>
+            <button type="button" data-cam="schnell" aria-pressed="false">Zügig</button>
+          </div>
+        </div>
+        <div class="slider"><span>Maus</span>
+          <div id="mouse-seg" class="seg compact" role="group" aria-label="Belegung der Maustasten auf der Karte" style="flex:1">
+            <button type="button" data-mouse="drehen" aria-pressed="true" title="Linke Maustaste dreht und neigt die Karte, die rechte verschiebt sie">Links dreht</button>
+            <button type="button" data-mouse="schieben" aria-pressed="false" title="Linke Maustaste verschiebt die Karte, die rechte dreht und neigt sie">Links schiebt</button>
+          </div>
+        </div>
+        <div class="slider"><span>Darstellung</span>
+          <div id="theme-seg" class="seg compact" role="group" aria-label="Helle oder dunkle Darstellung" style="flex:1">
+            <button type="button" data-theme-set="auto" aria-pressed="true">Gerät</button>
+            <button type="button" data-theme-set="light" aria-pressed="false">Hell</button>
+            <button type="button" data-theme-set="dark" aria-pressed="false">Dunkel</button>
+          </div>
+        </div>
       </div>
-    </div>
-    <div class="slider"><span>Darstellung</span>
-      <div id="theme-seg" class="seg compact" role="group" aria-label="Helle oder dunkle Darstellung" style="flex:1">
-        <button type="button" data-theme-set="auto" aria-pressed="true">Gerät</button>
-        <button type="button" data-theme-set="light" aria-pressed="false">Hell</button>
-        <button type="button" data-theme-set="dark" aria-pressed="false">Dunkel</button>
-      </div>
-    </div>
+    </details>
   </section>
 
   <!-- ================= Konto ================= -->
@@ -354,29 +445,43 @@
     <div class="note warn"><strong>Nicht für die Navigation.</strong> AlpiNav ist eine Planungs- und Orientierungshilfe.
       Massgebend sind die amtlichen Unterlagen (ICAO-Karte, VFR Manual, DABS, NOTAM) und das amtliche Flugwetter.</div>
 
-    <h2>Amtliche Unterlagen</h2>
+    <details class="sec" data-sec="i-links" open>
+      <summary><span class="sec-t">Amtliche Unterlagen</span></summary>
+      <div class="sec-b">
     <ul class="links">
       <li><a href="https://www.skybriefing.com/" target="_blank" rel="noopener">skybriefing</a><span>Flugwetter, GAFOR, NOTAM, DABS und Flugplan</span></li>
       <li><a href="https://www.meteoschweiz.admin.ch/" target="_blank" rel="noopener">MeteoSchweiz</a><span>Vorhersagen und Warnungen</span></li>
       <li><a href="https://www.bazl.admin.ch/" target="_blank" rel="noopener">BAZL</a><span>Bundesamt für Zivilluftfahrt</span></li>
     </ul>
+      </div>
+    </details>
 
-    <h2>Bedienung</h2>
-    <p class="small">Ziehen verschiebt die Karte, das Mausrad zoomt. Mit der rechten Maustaste oder <kbd>Ctrl</kbd> + Ziehen
-      wird die Karte gedreht und geneigt, auf dem Touchscreen mit zwei Fingern. Ein Klick auf eine Markierung oder Route zeigt
+    <details class="sec" data-sec="i-use">
+      <summary><span class="sec-t">Bedienung</span></summary>
+      <div class="sec-b">
+    <p class="small">Mit der linken Maustaste dreht und neigt man die Karte, mit der rechten (oder <kbd>Ctrl</kbd> + Ziehen) verschiebt man sie,
+      das Mausrad zoomt. Wer es umgekehrt gewohnt ist, stellt das im Reiter «Karte» unter «Gelände und Ansicht» bei «Maus» um.
+      Auf dem Touchscreen verschiebt ein Finger, zwei Finger drehen, neigen und zoomen. Ein Klick auf eine Markierung oder Route zeigt
       die Details, ein Klick ins Gelände die Koordinaten, die Höhe und die Lufträume an diesem Punkt.
       Ab der Landesgrenze ist die Karte weisslich abgeblendet, abschalten lässt sich das im Reiter «Karte».</p>
+    <p class="small">Das Suchfeld oben findet alles an einem Ort: Orte, Flugplätze, Gipfel, Pässe, Seen, GAFOR-Routen, eigene Routen,
+      Koordinaten, Ebenen der Karte<span class="only-file">, dazu Wanderrouten und Klettersteige</span>. Die Tasten <kbd>/</kbd> oder <kbd>Ctrl</kbd> + <kbd>K</kbd> öffnen es.</p>
     <p class="small">Rechts oben auf der Karte öffnet der Knopf mit den Ebenen die Kartenauswahl: Kartentyp und Ebenen als Kacheln.
       Sie stellt dasselbe um wie die Schalter in den Reitern. Wie ruhig die Kamera fährt und zoomt, bestimmt «Kamera» im Reiter «Karte».</p>
     <p class="small only-file">Die eigene Position kommt vom Standort des Geräts oder von einem GPS-Empfänger am seriellen Anschluss
       (NMEA über USB oder Bluetooth, mit Chrome oder Edge). Der Knopf mit dem Fadenkreuz setzt die Karte auf die Position, ein zweiter Klick
       dreht sie in Flugrichtung. Die Anzeige dient der Orientierung und ersetzt kein zugelassenes Navigationsgerät.</p>
     <p class="small only-file">Ein Klick auf ein Kamerasymbol öffnet die Webcam an diesem Ort. Flugplätze, Pässe und Gipfel mit einer Webcam
-      in der Nähe tragen ein kleines Kamerazeichen und bieten sie in ihrem Fenster an.</p>
+      in der Nähe tragen ein kleines Kamerazeichen und bieten sie in ihrem Fenster an. Roundshot-Kameras mit ihrem 360°-Panorama haben ein
+      eigenes Symbol mit Ring. Das Suchwort «Roundshot» listet sie alle auf.</p>
     <p class="small">Im Routenplaner lassen sich Punkte ziehen: die Marke auf der Karte verschieben, den Griff in der Mitte eines Abschnitts
       herausziehen, um einen Punkt einzufügen, oder die Liste am Griff umsortieren.</p>
+      </div>
+    </details>
 
-    <h2 class="only-file">Lufträume und Wetter in 3D</h2>
+    <details class="sec only-file" data-sec="i-3d">
+      <summary><span class="sec-t">Lufträume und Wetter</span></summary>
+      <div class="sec-b">
     <p class="small only-file">Kontrollzonen, Nahkontrollbezirke und Fluginformationszonen stehen als Körper zwischen ihrer Unter- und
       Obergrenze über der Karte, nach den Angaben des BAZL. Flugflächen sind mit dem Normdruck umgerechnet, Grenzen über Grund mit der
       Geländehöhe in der Mitte des Luftraums. Ein Klick auf eine Kante oder die Beschriftung zeigt die Grenzen. Massgebend sind ICAO-Karte,
@@ -384,8 +489,20 @@
     <p class="small only-file">Das Wetter in 3D (Reiter «Wetter») zeigt Wolken und Niederschlag aus dem Modell ICON-CH1 auf einem Raster von
       rund 20 km. Die Form der Wolken ist ein Muster für den Bedeckungsgrad, kein Abbild einzelner Wolken, und die Werte sind eine
       Vorhersage, kein Messwert.</p>
+    <p class="small only-file"><b>Hochnebel</b> erkennt AlpiNav aus den Messwerten von MeteoSchweiz: Stationen unter der Decke melden feuchte Luft
+      und keine Sonne, Stationen darüber trockene Luft und Sonne. Dazwischen liegt die Obergrenze. Die Decke erscheint als Nebelmeer auf dieser
+      Höhe, das Gelände ragt heraus. Die Untergrenze stammt aus den METAR der Flugplätze unter der Decke. Das ist eine Schätzung aus
+      Punktmessungen: zwischen den Stationen kann die Decke Lücken haben oder höher reichen.</p>
+    <p class="small only-file"><b>Turbulenz und Rotoren:</b> Aus dem Wind der Bergstationen (Mittel und Böen der letzten zehn Minuten) und der Form des
+      Geländes schätzt AlpiNav, wo im Lee von Kämmen mit Turbulenz zu rechnen ist. Gelb heisst mässig, orange stark, rot sehr stark,
+      ein Wirbelzeichen markiert steile Leehänge, an denen Rotoren möglich sind. Die Schichtung der Luft und Leewellen in der Höhe sind
+      nicht berücksichtigt. Die Anzeige ist ein Hinweis, wo man genauer hinschauen sollte, und ersetzt keine Flugwetterberatung.</p>
+      </div>
+    </details>
 
-    <h2>Routen</h2>
+    <details class="sec" data-sec="i-routes">
+      <summary><span class="sec-t">Routen</span></summary>
+      <div class="sec-b">
     <p class="small">Die 27 nummerierten Routen entsprechen dem GAFOR-Routennetz der Schweiz mit den amtlichen Referenzhöhen.
       Der Verlauf ist dem Talboden nachgeführt und dient der Übersicht, er ist kein vorgeschriebener Flugweg.
       Die gestrichelten Passrouten mit Buchstaben sind eine inoffizielle Ergänzung.</p>
@@ -395,13 +512,24 @@
     <p class="small">Die eigene Route aus dem Planer erscheint als Flugbahn: mit den Höhenstufen der Abschnitte, dem Steigflug
       ab dem Startplatz und dem Sinkflug zum Zielplatz. Gelb heisst weniger als 1000 ft, rot weniger als 500 ft über dem Gelände
       unter der Kurslinie.</p>
+    <p class="small only-file"><b>Wanderwege und Klettersteige</b> lassen sich im Reiter «Karte» oder in der Kartenauswahl einschalten.
+      Die Wanderwege stammen von swisstopo (gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg), die Klettersteige aus OpenStreetMap,
+      mit Schwierigkeit, wo sie dort erfasst ist. Angaben ohne Gewähr.</p>
+      </div>
+    </details>
 
-    <h2>Wetterfarben</h2>
+    <details class="sec" data-sec="i-colors">
+      <summary><span class="sec-t">Wetterfarben</span></summary>
+      <div class="sec-b">
     <p class="small">Flugplätze mit METAR werden nach Sicht und Hauptwolkenuntergrenze über dem Platz eingefärbt, mit denselben
       Schwellen wie der GAFOR (offen, schwierig, kritisch, geschlossen). Die Farben der Routen stammen aus dem eingefügten
       Bulletin oder aus einer Schätzung mit Modelldaten. Beides ist eine Hilfe für den Überblick und kein Ersatz für das amtliche Flugwetter.</p>
+      </div>
+    </details>
 
-    <h2>Datenquellen</h2>
+    <details class="sec" data-sec="i-src">
+      <summary><span class="sec-t">Datenquellen</span></summary>
+      <div class="sec-b">
     <ul class="sources">
       <li class="only-file">Karten, Luftbild, Namen und Höhen: <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">Bundesamt für Landestopografie swisstopo</a> (geo.admin.ch)</li>
       <li class="only-file">ICAO-Karte, Segelflugkarte, Lufträume (auch für die Körper in 3D) und Landeplätze: Bundesamt für Zivilluftfahrt BAZL, Sperr- und Gefahrenzonenkarte: VBS (geo.admin.ch)</li>
@@ -412,24 +540,34 @@
       <li>Flugplätze und Pisten: <a href="https://ourairports.com/" target="_blank" rel="noopener">OurAirports</a> (Public Domain)</li>
       <li>GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz</li>
       <li class="only-file">METAR und TAF: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway</a> (Meldungen der Flugwetterdienste), Ersatzquelle VATSIM</li>
-      <li class="only-file">Messwerte der Wetterstationen: <a href="https://www.meteoschweiz.admin.ch/" target="_blank" rel="noopener">Bundesamt für Meteorologie und Klimatologie MeteoSchweiz</a> (Open Data)</li>
+      <li class="only-file">Messwerte der Wetterstationen, auch für Hochnebel und Turbulenz: <a href="https://www.meteoschweiz.admin.ch/" target="_blank" rel="noopener">Bundesamt für Meteorologie und Klimatologie MeteoSchweiz</a> (Open Data)</li>
       <li class="only-file">Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
-      <li class="only-file">Webcams: Standorte und Adressen aus <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API, dazu Wetterkameras von MeteoSchweiz. Die Bilder gehören den Betreibern der Kameras.</li>
+      <li class="only-file">Webcams: Standorte und Adressen aus <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API, dazu Wetterkameras von MeteoSchweiz. Als Roundshot-Kamera gilt jeder Eintrag mit einer Adresse bei roundshot.com. Die Bilder gehören den Betreibern der Kameras.</li>
       <li class="only-file">Regenradar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a></li>
+      <li class="only-file">Wanderwege und Wanderland-Routen: swisstopo (swissTLM3D) und ASTRA mit SchweizMobil (geo.admin.ch). Klettersteige: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API</li>
       <li>Missweisung: Weltmodell des Erdmagnetfelds WMM (NOAA/NCEI)</li>
       <li>Kartendarstellung: <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a>, Schrift Noto Sans</li>
     </ul>
+      </div>
+    </details>
     <p id="about-version" class="small muted" style="margin-top:12px"></p>
     <!-- build:licenses -->
   </section>
 </aside>
 
 <header id="topbar" class="topbar">
-  <div class="search">
-    <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-    <input id="search" type="search" placeholder="Ort, Gipfel, Pass, Flugplatz oder Route" autocomplete="off" spellcheck="false"
+  <div class="search" id="searchbox">
+    <button id="search-back" class="s-btn s-back" type="button" aria-label="Suche schliessen" title="Schliessen" hidden><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+    <svg class="ic s-ic" aria-hidden="true"><use href="#i-search"/></svg>
+    <input id="search" type="search" placeholder="Suchen: Ort, Flugplatz, Route, Wanderweg" autocomplete="off" spellcheck="false" enterkeyhint="search"
            role="combobox" aria-label="Suche" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list">
-    <ul id="search-results" class="results" role="listbox" hidden></ul>
+    <button id="search-clear" class="s-btn s-clear" type="button" aria-label="Eingabe löschen" title="Löschen" hidden><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <button id="strip-toggle" class="s-btn strip-toggle" type="button" aria-expanded="false" aria-controls="strip" title="Uhrzeit, QNH, Föhn und Stand der Wetterdaten"><b id="st-utc-mini">--:--Z</b><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+    <div id="search-win" class="search-win" hidden>
+      <div id="search-cats" class="s-cats" role="group" aria-label="Suche einschränken"></div>
+      <ul id="search-results" class="results" role="listbox" aria-label="Treffer"></ul>
+      <p id="search-foot" class="s-foot"></p>
+    </div>
   </div>
   <div id="strip" class="strip" role="group" aria-label="Lagebild">
     <div class="cell"><span class="k">UTC</span><b id="st-utc" class="v">--:--</b></div>
@@ -488,6 +626,8 @@
 <script src="aero.js"></script>
 <script src="exporter.js"></script>
 <script src="vpath.js"></script>
+<script src="fog.js"></script>
+<script src="turb.js"></script>
 <script src="tiles.js"></script>
 <script src="dem.js"></script>
 <script src="route3d.js"></script>
@@ -496,13 +636,16 @@
 <script src="wx.js"></script>
 <script src="wxui.js"></script>
 <script src="wx3d.js"></script>
+<script src="wxlive.js"></script>
 <script src="airspace.js"></script>
 <script src="airspace3d.js"></script>
 <script src="gps.js"></script>
 <script src="webcams.js"></script>
+<script src="trails.js"></script>
 <script src="plan.js"></script>
 <script src="fly.js"></script>
 <script src="mapmenu.js"></script>
+<script src="search.js"></script>
 <script src="account.js"></script>
 <!-- endbuild:js -->
 </body>

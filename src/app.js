@@ -68,7 +68,8 @@
     gaforAuto: saved.gaforAuto !== false,
     routes3d: saved.routes3d !== false,
     veil: saved.veil !== false,
-    cam: saved.cam === 'normal' || saved.cam === 'schnell' ? saved.cam : 'ruhig'
+    cam: saved.cam === 'normal' || saved.cam === 'schnell' ? saved.cam : 'ruhig',
+    mouse: saved.mouse === 'schieben' ? 'schieben' : 'drehen'          // 'drehen': linke Taste dreht und neigt, rechte verschiebt
   };
   if (!BASEMAPS.some(function (b) { return b.id === settings.basemap; })) settings.basemap = 'karte';
   var basemapWanted = null;      // gespeicherte Grundkarte, solange wegen fehlender swisstopo-Verbindung das Relief gezeigt wird
@@ -442,11 +443,11 @@
     map.addLayer({ id: 'route-glow', type: 'line', source: 'routes', filter: ['==', ['get', 'id'], ''],
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#ffffff', 'line-width': WG, 'line-opacity': 0.95, 'line-blur': 2, 'line-offset': OFF } });
-    map.addLayer({ id: 'route-casing-pass', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'pass'], layout: lineLayout('passroutes'),
+    map.addLayer({ id: 'route-casing-pass', type: 'line', source: 'routes', minzoom: PASS_FROM, filter: ['==', ['get', 'kind'], 'pass'], layout: lineLayout('passroutes'),
       paint: { 'line-color': '#ffffff', 'line-width': WCP, 'line-opacity': 0.92, 'line-offset': OFF } });
     map.addLayer({ id: 'route-casing-gafor', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'gafor'], layout: lineLayout('gafor'),
       paint: { 'line-color': '#14233a', 'line-width': WC, 'line-opacity': 0.92, 'line-offset': OFF } });
-    map.addLayer({ id: 'route-line-pass', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'pass'],
+    map.addLayer({ id: 'route-line-pass', type: 'line', source: 'routes', minzoom: PASS_FROM, filter: ['==', ['get', 'kind'], 'pass'],
       layout: { 'line-join': 'round', 'line-cap': 'butt', visibility: vis('passroutes') },
       paint: { 'line-color': COLOR.pass, 'line-width': WP, 'line-dasharray': [2.2, 1.3], 'line-offset': OFF } });
     map.addLayer({ id: 'route-line-gafor', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'gafor'], layout: lineLayout('gafor'),
@@ -485,7 +486,7 @@
       layout: { 'text-field': ['get', 'name'], 'text-font': [REG], 'text-size': 11.5, 'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
         'text-radial-offset': 0.7, 'text-justify': 'auto', 'text-padding': 2 },
       paint: Object.assign({ 'text-color': '#0d1727' }, halo) });
-    map.addLayer({ id: 'passes', type: 'symbol', source: 'passes',
+    map.addLayer({ id: 'passes', type: 'symbol', source: 'passes', minzoom: DETAIL_FROM,
       filter: ['<=', ['get', 'rank'], ['step', ['zoom'], 1, 9, 2]],
       layout: {
         visibility: vis('passes'),
@@ -495,7 +496,7 @@
         'symbol-sort-key': ['get', 'rank'], 'text-optional': true, 'text-padding': 3
       },
       paint: Object.assign({ 'text-color': '#173a63' }, halo) });
-    map.addLayer({ id: 'peaks', type: 'symbol', source: 'peaks',
+    map.addLayer({ id: 'peaks', type: 'symbol', source: 'peaks', minzoom: DETAIL_FROM,
       filter: ['<=', ['get', 'rank'], ['step', ['zoom'], 1, 9, 2]],
       layout: {
         visibility: vis('peaks'),
@@ -506,7 +507,7 @@
         'symbol-sort-key': ['get', 'rank'], 'text-optional': true, 'text-padding': 3
       },
       paint: Object.assign({ 'text-color': '#3d2413' }, halo) });
-    map.addLayer({ id: 'airports', type: 'symbol', source: 'airports',
+    map.addLayer({ id: 'airports', type: 'symbol', source: 'airports', minzoom: DETAIL_FROM,
       filter: ['any', ['==', ['get', 'major'], 1], ['>=', ['zoom'], 7]],
       layout: {
         visibility: vis('airports'),
@@ -532,9 +533,12 @@
       };
     };
     map.addLayer({ id: 'route-shield-pass', type: 'symbol', source: 'route-labels', minzoom: 7.6, filter: ['==', ['get', 'kind'], 'pass'], layout: shieldLayout('passroutes') });
-    map.addLayer({ id: 'route-shield-gafor', type: 'symbol', source: 'route-labels', filter: ['==', ['get', 'kind'], 'gafor'], layout: shieldLayout('gafor') });
+    map.addLayer({ id: 'route-shield-gafor', type: 'symbol', source: 'route-labels', minzoom: DETAIL_FROM, filter: ['==', ['get', 'kind'], 'gafor'], layout: shieldLayout('gafor') });
   }
   var SHIELD_SMALL = 6.5, SHIELD_LARGE = 8.7;          // ab diesen Zoomstufen zeigen die Schilder die Kategorie, dann alle drei Zeiten und die Referenzhöhe
+  /* Übersicht ohne Kleinkram: unter DETAIL_FROM stehen nur die farbigen Routenlinien, die Wetterpunkte der Flugplätze und die grossen Orte.
+   * Am Handy beginnt die Karte bei etwa 5,7, am grossen Bildschirm bei etwa 7,1: dort ist alles da. */
+  var DETAIL_FROM = 6.3, PASS_FROM = 6.6;
 
   function refreshRouteStatus() {
     if (!map || !map.getSource('routes')) return;
@@ -610,12 +614,16 @@
     applyRouteOpacity();
     if (!on) { R3.set('gafor', []); R3.set('sel', []); return; }
     var paths = [];
+    passHidden = !!map && map.getZoom() < PASS_FROM;
     DATA.routes.forEach(function (r) {
+      if (r.kind !== 'gafor' && passHidden) return;          // in der Übersicht nur das amtliche Netz
       if (settings.show[r.kind === 'gafor' ? 'gafor' : 'passroutes']) paths = paths.concat(route3dPaths(r, false));
     });
     R3.set('gafor', paths);
     sync3dSelection();
   }
+  var passHidden = false;
+  function passZoom() { if (map && (map.getZoom() < PASS_FROM) !== passHidden) sync3d(); }
   function sync3dSelection() {
     if (!in3d()) return;
     var r = selectedRoute ? routeById[selectedRoute] : null;
@@ -1300,6 +1308,11 @@
       b.setAttribute('aria-pressed', String(b.getAttribute('data-cam') === settings.cam));
       b.addEventListener('click', function () { setCamPace(b.getAttribute('data-cam')); });
     });
+    var mouseSeg = $('mouse-seg');
+    if (mouseSeg) Array.prototype.forEach.call(mouseSeg.querySelectorAll('button'), function (b) {
+      b.addEventListener('click', function () { setMouse(b.getAttribute('data-mouse')); });
+    });
+    markMouse();
   }
   function setupPoiToggles() {
     var box = $('poi-toggles'); clear(box);
@@ -1329,11 +1342,17 @@
   }
 
   /* ---------- Bedienfeld, Bereiche, Darstellung, Hinweis ---------- */
+  var MORE_TABS = ['karte', 'konto', 'info'];          // am Handy hinter «Mehr», damit die Leiste unten mit fünf Knöpfen auskommt
   var TABS = { gafor: 'GAFOR-Routen', wetter: 'Flugwetter', plan: 'Routenplaner', flug: 'Flugmodus', karte: 'Karte und Ebenen', konto: 'Konto', info: 'Info und Quellen' };
   function markTabs() {
     Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) {
       var on = b.getAttribute('data-tab') === settings.tab;
       b.setAttribute('aria-selected', String(on && settings.panel)); b.tabIndex = on ? 0 : -1;
+    });
+    var more = $('tab-more'), inMore = MORE_TABS.indexOf(settings.tab) >= 0;
+    if (more) more.classList.toggle('on', inMore && settings.panel);
+    Array.prototype.forEach.call(document.querySelectorAll('#more-menu [data-go]'), function (b) {
+      if (b.getAttribute('data-go') === settings.tab && settings.panel) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     });
   }
   function setPanel(open) {
@@ -1374,6 +1393,7 @@
   function tickStrip() {
     var now = Date.now();
     $('st-utc').textContent = L.utcClock(now) + 'Z';
+    var mini = $('st-utc-mini'); if (mini) mini.textContent = L.utcClock(now) + 'Z';
     $('st-lt').textContent = L.localClock(now);
   }
   function sunStrip() {
@@ -1384,7 +1404,124 @@
     $('st-sun-cell').title = 'Kartenmitte, Schweizer Zeit: Sonnenaufgang ' + t(s.rise) + ', Sonnenuntergang ' + t(s.set) +
       '. Bürgerliche Dämmerung von ' + t(s.dawn) + ' bis ' + t(s.dusk) + ' (Tag im Sinn der Sichtflugregeln).';
   }
+  /* ---------- Aufklappbare Bereiche: welcher offen ist, merkt sich das Gerät ---------- */
+  var secState = store.get('sections', {}) || {};
+  function secNote(d) {          // Kurzangabe rechts im Titel: wie viele Schalter des Bereichs an sind
+    var x = d.querySelector('summary .sec-x[id]'); if (!x || x.getAttribute('data-own')) return;
+    if (x.id === 'plan-ac-x') { x.textContent = (+$('plan-tas').value || 0) + ' kt · ' + int(+$('plan-alt').value || 0) + ' ft'; return; }
+    var boxes = d.querySelectorAll('.sec-b input[type="checkbox"]'), n = 0, tops = 0;
+    Array.prototype.forEach.call(boxes, function (b) {          // Unterpunkte (label.sub) zählen nicht: sie gelten nur, wenn ihr Hauptschalter an ist
+      if (b.closest && b.closest('label.sub')) return;
+      tops++; if (b.checked && !b.disabled) n++;
+    });
+    x.textContent = !tops ? '' : tops === 1 ? (n ? 'ein' : 'aus') : (n ? n + ' an' : 'aus');
+  }
+  var secNotes = debounce(function () { Array.prototype.forEach.call(document.querySelectorAll('details.sec[data-sec]'), secNote); }, 60);
+  function setupSections() {
+    var all = secState['*'] === true;          // alle offen und nichts merken
+    Array.prototype.forEach.call(document.querySelectorAll('details.sec[data-sec]'), function (d) {
+      var id = d.getAttribute('data-sec');
+      if (all) d.open = true; else if (typeof secState[id] === 'boolean') d.open = secState[id];
+      d.addEventListener('toggle', function () {
+        if (!all) { secState[id] = d.open; store.set('sections', secState); }
+        L.emit('section', id, d.open);
+      });
+      d.addEventListener('change', secNotes); d.addEventListener('input', secNotes);
+    });
+    ['overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil', 'trails', 'wxlive'].forEach(function (n) { L.on(n, secNotes); });
+    L.onApp(function () { setTimeout(secNotes, 0); setTimeout(secNotes, 1500); });
+  }
+  function openSection(id) {
+    var d = document.querySelector('details.sec[data-sec="' + id + '"]');
+    if (d && !d.open) d.open = true;
+    return d;
+  }
+  /* ---------- Auswahlmenüs: ein Knopf mit aria-haspopup="menu" öffnet das Menü, das aria-controls nennt ---------- */
+  function menuOf(btn) { var id = btn.getAttribute('aria-controls'); return id ? $(id) : null; }
+  function closeMenus(refocus) {
+    var any = false;
+    Array.prototype.forEach.call(document.querySelectorAll('[aria-haspopup="menu"][aria-expanded="true"]'), function (b) {
+      var m = menuOf(b); if (m) m.hidden = true;
+      b.setAttribute('aria-expanded', 'false'); any = true;
+      if (refocus) { try { b.focus({ preventScroll: true }); } catch (e) { b.focus(); } }
+    });
+    return any;
+  }
+  function setStrip(open) {
+    var strip = $('strip'), t = $('strip-toggle'); if (!strip || !t) return false;
+    var was = strip.classList.contains('open');
+    strip.classList.toggle('open', !!open); t.setAttribute('aria-expanded', String(!!open));
+    return was;
+  }
+  function setupMenus() {
+    Array.prototype.forEach.call(document.querySelectorAll('[aria-haspopup="menu"][aria-controls]'), function (b) {
+      var m = menuOf(b); if (!m) return;
+      b.addEventListener('click', function (ev) {
+        var open = b.getAttribute('aria-expanded') === 'true';
+        closeMenus(false);
+        if (open) return;
+        m.hidden = false; b.setAttribute('aria-expanded', 'true');
+        var first = m.querySelector('[role="menuitem"]:not([disabled])');
+        if (first && ev.detail === 0) first.focus();          // mit der Tastatur geöffnet: gleich im Menü weiter
+      });
+      m.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('[role="menuitem"]')) closeMenus(false); });
+      m.addEventListener('keydown', function (ev) {
+        var items = Array.prototype.slice.call(m.querySelectorAll('[role="menuitem"]:not([disabled])')), i = items.indexOf(document.activeElement);
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          var n = items[(i + (ev.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]; if (n) n.focus();
+        } else if (ev.key === 'Escape') { ev.stopPropagation(); closeMenus(true); }
+      });
+    });
+    document.addEventListener('pointerdown', function (ev) {
+      var t = ev.target; if (!t || !t.closest) return;
+      if (!t.closest('.menu') && !t.closest('[aria-haspopup="menu"]')) closeMenus(false);
+      if (!t.closest('#strip') && !t.closest('#strip-toggle')) setStrip(false);
+    }, true);
+    // «Mehr» am Handy: die drei selteneren Bereiche und die Darstellung
+    Array.prototype.forEach.call(document.querySelectorAll('#more-menu [data-go]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-go');
+        if (settings.tab === id && settings.panel) setPanel(false); else setTab(id);
+      });
+    });
+    var mt = $('more-theme'); if (mt) mt.addEventListener('click', function () { setTheme(isDark() ? 'light' : 'dark'); });
+    // Lagebild: am Handy klappt es unter dem Suchfeld auf
+    var st = $('strip-toggle');
+    if (st) st.addEventListener('click', function () { setStrip(!$('strip').classList.contains('open')); });
+  }
+  /* ---------- Maustasten auf der Karte ----------
+   * MapLibre verschiebt mit der linken Taste und dreht mit der rechten. Hier ist es in der Vorgabe umgekehrt: links dreht und neigt,
+   * rechts (oder Ctrl + links) verschiebt. Dazu wird nur die Frage ausgetauscht, mit welcher Taste eine Bewegung beginnen darf;
+   * Umschalt + links bleibt das Zoomfenster, der Touchscreen ist nicht betroffen. */
+  var MOUSE_SWAP = {
+    mousePan: function (e) { return (e.button === 2 && !e.ctrlKey) || (e.button === 0 && e.ctrlKey && !e.shiftKey); },
+    mouseRotate: function (e) { return e.button === 0 && !e.ctrlKey && !e.shiftKey; },
+    mousePitch: function (e) { return e.button === 0 && !e.ctrlKey && !e.shiftKey; }
+  };
+  function applyMouse() {
+    var h = map && map.handlers && map.handlers._handlersById, n = 0; if (!h) return false;
+    var swap = settings.mouse !== 'schieben';
+    Object.keys(MOUSE_SWAP).forEach(function (id) {
+      var m = h[id] && h[id]._moveStateManager;
+      if (!m || typeof m._correctEvent !== 'function') return;
+      if (!m._alpiOrig) m._alpiOrig = m._correctEvent;
+      m._correctEvent = swap ? MOUSE_SWAP[id] : m._alpiOrig; n++;
+    });
+    return n === 3;
+  }
+  function markMouse() {
+    var seg = $('mouse-seg');
+    if (seg) Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-mouse') === settings.mouse)); });
+  }
+  function setMouse(mode) {
+    settings.mouse = mode === 'schieben' ? 'schieben' : 'drehen'; saveSettings();
+    applyMouse(); markMouse();
+    L.emit('mouse', settings.mouse);
+  }
+
   function setupChrome() {
+    setupSections(); setupMenus();
     $('panel-close').addEventListener('click', function () { setPanel(false); });
     $('panel-open').addEventListener('click', function () { setPanel(true); });
     $('rail-home').addEventListener('click', function () { goHome(true); });
@@ -1417,15 +1554,16 @@
     $('theme-btn').addEventListener('click', function () { setTheme(isDark() ? 'light' : 'dark'); });
     // Lagebild
     tickStrip(); setInterval(tickStrip, 5000);
-    ['st-qnh-cell', 'st-foehn-cell', 'st-wx-cell'].forEach(function (id) { $(id).addEventListener('click', function () { setTab('wetter'); }); });
+    ['st-qnh-cell', 'st-foehn-cell', 'st-wx-cell'].forEach(function (id) { $(id).addEventListener('click', function () { setStrip(false); setTab('wetter'); }); });
     $('about-version').textContent = 'Datenstand der Markierungen und Routen: ' + DATA.generated.split('-').reverse().join('.') + '. ' +
       DATA.airports.length + ' Flugplätze, ' + DATA.peaks.length + ' Gipfel, ' + DATA.passes.length + ' Pässe, ' +
       DATA.places.filter(function (p) { return p.rank; }).length + ' Orte, ' + (DATA.lakes || []).length + ' Seen, ' + DATA.routes.length + ' Routen.';
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
         if (document.body.classList.contains('flying')) return;        // der Flugmodus fängt Esc selber ab
-        if (!$('search-results').hidden) { hideResults(); return; }
-        var esc = { handled: false }; L.emit('escape', esc); if (esc.handled) return;
+        if (closeMenus(true)) return;
+        if (setStrip(false)) return;
+        var esc = { handled: false }; L.emit('escape', esc); if (esc.handled) return;          // Suchfenster, Kartenauswahl, Routenplaner
         if (popup) { closePopup(); return; }
         if (selectedRoute) selectRoute(null);
       }
@@ -1434,7 +1572,7 @@
   }
 
   /* ---------- Suche ---------- */
-  var index = [], results = [], active = -1, searchSeq = 0, searchAbort = null;
+  var index = [];          // das Suchfenster selbst baut search.js
   function buildIndex() {
     DATA.airports.forEach(function (a) {
       index.push({ kind: 'Flugplatz', name: a.icao + '  ' + a.name, extra: int(a.elev_ft) + ' ft', n: norm(a.icao + ' ' + a.name), w: 0, go: function () { flyToPoint(a.lon, a.lat, 12); openAirport(a); },
@@ -1463,7 +1601,7 @@
     if (!wide()) setPanel(false);
     kam.fly({ center: [lon, lat], zoom: Math.max(map.getZoom(), zoom), pitch: Math.max(map.getPitch(), 55) });
   }
-  function localSearch(q, onlyPoints) {
+  function localSearch(q, onlyPoints, limit) {
     var n = norm(q); if (!n) return [];
     var out = [];
     index.forEach(function (it) {
@@ -1473,33 +1611,7 @@
       out.push({ it: it, score: score });
     });
     out.sort(function (a, b) { return a.score - b.score || a.it.name.localeCompare(b.it.name, 'de'); });
-    return out.slice(0, 7).map(function (o) { return o.it; });
-  }
-  function hideResults() { $('search-results').hidden = true; $('search').setAttribute('aria-expanded', 'false'); active = -1; }
-  function showResults(list, pending) {
-    results = list; active = -1;
-    var ul = $('search-results'); clear(ul);
-    list.forEach(function (it, i) {
-      ul.appendChild(el('li', { role: 'option', id: 'sr-' + i, 'aria-selected': 'false', onmousedown: function (ev) { ev.preventDefault(); choose(i); } }, [
-        el('span', { class: 'r-kind', text: it.kind }), el('span', { class: 'r-name', text: it.name }),
-        el('span', { class: 'r-extra', text: it.elev !== undefined ? elevLabel(it.elev) : (it.extra || '') })
-      ]));
-    });
-    if (!list.length) ul.appendChild(el('li', { class: 'r-empty', text: pending ? 'Suche bei swisstopo …' : 'Nichts gefunden.' }));
-    ul.hidden = false; $('search').setAttribute('aria-expanded', 'true');
-  }
-  function choose(i) {
-    var it = results[i]; if (!it) return;
-    hideResults(); $('search').blur();
-    it.go();
-  }
-  function setActive(i) {
-    var items = $('search-results').querySelectorAll('li[role="option"]');
-    if (!items.length) return;
-    active = (i + items.length) % items.length;
-    Array.prototype.forEach.call(items, function (li, k) { li.setAttribute('aria-selected', String(k === active)); });
-    L.reveal(items[active]);
-    $('search').setAttribute('aria-activedescendant', 'sr-' + active);
+    return out.slice(0, limit || 7).map(function (o) { return o.it; });
   }
   /* Ortssuche bei swisstopo: liefert Treffer mit Koordinaten */
   function swisstopoSearch(q, signal) {
@@ -1524,53 +1636,11 @@
         return out;
       });
   }
-  function remoteSearch(q, local) {
-    if (!swisstopoOk || q.length < 3) return;
-    var my = ++searchSeq;
-    if (searchAbort) { try { searchAbort.abort(); } catch (e) { /* egal */ } }
-    searchAbort = window.AbortController ? new AbortController() : null;
-    swisstopoSearch(q, searchAbort ? searchAbort.signal : undefined).then(function (found) {
-      if (my !== searchSeq) return;
-      var seen = {}; local.forEach(function (it) { seen[norm(it.name)] = true; });
-      var extra = [];
-      found.forEach(function (it) {
-        if (seen[it.n] || seen[it.n + '|' + it.rest]) return; seen[it.n + '|' + it.rest] = true;
-        it.go = function () {
-          flyToPoint(it.pt.lon, it.pt.lat, 12.5);
-          if (searchMarker) searchMarker.remove();
-          searchMarker = new maplibregl.Marker({ element: el('div', { class: 'pin' }), anchor: 'bottom-left', offset: [0, 0] }).setLngLat([it.pt.lon, it.pt.lat]).addTo(map);
-          openPosition({ lng: it.pt.lon, lat: it.pt.lat }, it.name, it.fullKind + ' (swisstopo)');
-        };
-        extra.push(it);
-      });
-      showResults(local.concat(extra).slice(0, 12), false);
-    }).catch(function () { if (my === searchSeq && !local.length) showResults([], false); });
-  }
-  function setupSearch() {
-    buildIndex();
-    var input = $('search');
-    var stale = false;              // der Text hat sich geändert, die Trefferliste gehört noch zum alten Text
-    var search = function () {
-      stale = false;
-      var q = input.value.trim();
-      if (!q) { results = []; hideResults(); return; }
-      var local = localSearch(q);
-      showResults(local, swisstopoOk && q.length >= 3);
-      remoteSearch(q, local);
-    };
-    var run = debounce(search, 180);
-    input.addEventListener('input', function () { stale = true; run(); });
-    input.addEventListener('focus', function () { if (input.value.trim()) { stale = true; run(); } });
-    input.addEventListener('blur', function () { setTimeout(hideResults, 120); });
-    input.addEventListener('keydown', function (ev) {
-      if (ev.key === 'ArrowDown') { ev.preventDefault(); setActive(active + 1); }
-      else if (ev.key === 'ArrowUp') { ev.preventDefault(); setActive(active - 1); }
-      else if (ev.key === 'Enter') {
-        ev.preventDefault();
-        if (stale) { run.cancel(); search(); }          // schnell getippt und gleich Enter: zuerst zum jetzigen Text suchen
-        choose(active >= 0 ? active : 0);
-      }
-    });
+  /* Stecknadel für einen Treffer, der keine eigene Markierung auf der Karte hat */
+  function searchPin(lon, lat) {
+    if (searchMarker) { searchMarker.remove(); searchMarker = null; }
+    if (lon === null || lon === undefined) return;
+    searchMarker = new maplibregl.Marker({ element: el('div', { class: 'pin' }), anchor: 'bottom-left', offset: [0, 0] }).setLngLat([lon, lat]).addTo(map);
   }
 
   /* ---------- Karte: Bedienelemente und Ereignisse ---------- */
@@ -1733,7 +1803,7 @@
     dem = pickedDem; swisstopoOk = swisstopoReachable && !ARTIFACT;
     if (!swisstopoOk && dem && settings.basemap !== 'relief') { basemapWanted = settings.basemap; settings.basemap = 'relief'; }
     registerProtocols();
-    setupChrome(); setupGafor(); setupMapTab(); setupSearch();
+    setupChrome(); setupGafor(); setupMapTab(); buildIndex();
 
     var hasHash = /^#\d/.test(window.location.hash || '');
     var useHash = false;
@@ -1745,9 +1815,15 @@
       maxBounds: ARTIFACT ? [[2.2, 42.4], [14.3, 51.0]] : [[0.8, 41.6], [15.9, 51.6]],          // in der Höhe grosszügig: auf einem hohen Handybildschirm hat sonst nicht die ganze Schweiz Platz
       hash: useHash, attributionControl: false, fadeDuration: 150, cancelPendingTileRequestsWhileZooming: true
     });
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');          // Quellen hinter dem Knopf «i»: beim Start offen, nach der ersten Bewegung der Karte eingeklappt
-    map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 110 }), 'bottom-right');
+    var attrib = new maplibregl.AttributionControl({ compact: true }), scaleKm = new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 110 });
+    map.addControl(attrib, 'bottom-right');          // Quellen hinter dem Knopf «i»: am grossen Bildschirm beim Start offen, nach der ersten Bewegung der Karte eingeklappt
+    map.addControl(scaleKm, 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'nautical', maxWidth: 110 }), 'bottom-right');
+    if (scaleKm._container) scaleKm._container.classList.add('scale-km');          // am Handy genügt der Balken in nautischen Meilen
+    if (!wide() && attrib._container) {          // am Handy von Anfang an eingeklappt: die Karte gehört dem Gelände
+      var foldAttrib = function () { attrib._container.classList.remove('maplibregl-compact-show'); attrib._container.removeAttribute('open'); };
+      foldAttrib(); map.once('load', foldAttrib); map.once('idle', foldAttrib);
+    }
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
     map.addControl(new ButtonControl([
       { title: 'Ganze Schweiz zeigen', svg: iconHome, run: function () { goHome(true); } },
@@ -1761,6 +1837,12 @@
       var b = map.getContainer().querySelector(c[0]); if (b && b.parentNode) b.parentNode.classList.add(c[1]);
     });
     applyPace();
+    if (!applyMouse()) { var mouseRow = $('mouse-seg'); if (mouseRow && mouseRow.parentNode) mouseRow.parentNode.hidden = true; }
+    // Kompass: am Handy nur, solange die Karte gedreht ist (das Stylesheet blendet ihn sonst aus)
+    var navBox = map.getContainer().querySelector('.ctrl-nav');
+    var markTurned = function () { if (navBox) navBox.classList.toggle('turned', Math.abs(map.getBearing()) > 0.5); };
+    map.on('rotate', markTurned); markTurned();
+    map.on('zoom', passZoom);
 
     if (!hasHash || !useHash) { try { map.jumpTo(homeCamera()); } catch (e) { /* Startansicht bleibt */ } }
 
@@ -1800,8 +1882,9 @@
       flyToPoint: flyToPoint, goHome: goHome, terrainAt: terrainAt, wide: wide, isDark: isDark, panelPadding: panelPadding,
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
-      search: { local: localSearch, remote: swisstopoSearch },
-      extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
+      search: { local: localSearch, remote: swisstopoSearch, pin: searchPin, lake: flyToLake },
+      setMouse: setMouse, openSection: openSection, closeMenus: closeMenus,
+      extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
       layers: { basemaps: BASEMAPS, overlays: OVERLAYS, poi: POI_TOGGLES, thumb: basemapThumb, iconUrl: ICON_URL },
       gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
       state: function () { return { dem: dem ? dem.id : null, swisstopo: swisstopoOk, period: period, gafor: gafor, settings: settings, selectedRoute: selectedRoute }; } };

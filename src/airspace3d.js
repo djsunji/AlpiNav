@@ -86,11 +86,26 @@
     });
     return out;
   }
+  /* Punkt im Innern für die Beschriftung: auf der Breite des Schwerpunkts die längste Strecke, die im Luftraum liegt, davon die Mitte.
+   * Bei Ringen und Hufeisen (ein Nahkontrollbezirk um eine Kontrollzone) läge der Schwerpunkt selbst im Loch oder ausserhalb. */
+  function inner(rings, c) {
+    var y = c[1], xs = [], best = null;
+    rings.forEach(function (ring) {
+      for (var i = 0; i < ring.length; i++) {
+        var p = ring[i], q = ring[(i + 1) % ring.length];
+        if ((p[1] > y) !== (q[1] > y)) xs.push(p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0]));
+      }
+    });
+    xs.sort(function (a, b) { return a - b; });
+    for (var k = 0; k + 1 < xs.length; k += 2) { var w = xs[k + 1] - xs[k]; if (!best || w > best[1]) best = [(xs[k] + xs[k + 1]) / 2, w]; }
+    return best ? [best[0], y] : c;
+  }
   function prepare(list) {       // abgeleitete Grössen je Luftraum
     return list.map(function (f, i) {
-      var big = f.p[0][0], x0 = 180, y0 = 90, x1 = -180, y1 = -90;
-      f.p.forEach(function (rings) { if (ringArea(rings[0]) > ringArea(big)) big = rings[0]; rings[0].forEach(function (c) { x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0]); y1 = Math.max(y1, c[1]); }); });
-      return { i: i, cls: f.c, name: f.n, id: f.d, lo: A.limit(f.lo[0], f.lo[1]), hi: A.limit(f.hi[0], f.hi[1]), polys: f.p, center: centroid(big), bbox: [x0, y0, x1, y1], ground: null, raw: f };
+      var big = f.p[0], x0 = 180, y0 = 90, x1 = -180, y1 = -90;
+      f.p.forEach(function (rings) { if (ringArea(rings[0]) > ringArea(big[0])) big = rings; rings[0].forEach(function (c) { x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0]); y1 = Math.max(y1, c[1]); }); });
+      var center = centroid(big[0]);
+      return { i: i, cls: f.c, name: f.n, id: f.d, lo: A.limit(f.lo[0], f.lo[1]), hi: A.limit(f.hi[0], f.hi[1]), polys: f.p, center: center, at: inner(big, center), bbox: [x0, y0, x1, y1], ground: null, gnd: null, raw: f };
     });
   }
   function fetchLayer(c, offset) {
@@ -189,11 +204,15 @@
     return { meshes: lids.done().concat(walls.done()), lines: lines, foot: foot };
   }
   function visible() { return usable() && prefs.on && state === 'ready' && !!app.dem(); }
+  /* In der Übersicht bleiben die Körper weg: dort wären sie nur ein Gewirr von Kanten. Sie erscheinen, sobald man hineinzoomt. */
+  var FROM_ZOOM = 6.3, drawn = false;
+  function near() { return map.getZoom() >= FROM_ZOOM; }
   function sync() {
     if (!app) return;
     renderUi();
     if (!M || !R) return;
-    var on = visible();
+    var on = visible() && near();
+    drawn = on;
     if (!on) { M.clear('airspace'); R.set('airspace', []); setFoot([]); hideLabels(); return; }
     var b = build();
     M.set('airspace', b.meshes, { z: 10, opacity: opacityFor(map.getZoom()) });
@@ -218,10 +237,19 @@
   function labelNode(k) {
     while (pool.length <= k) {
       var n = el('button', { type: 'button', class: 'as-label', hidden: '' }, [el('b'), el('span')]);
-      n.addEventListener('click', function (ev) { ev.stopPropagation(); var f = feats[+this.getAttribute('data-i')]; if (f) openInfo(f, { lng: f.center[0], lat: f.center[1] }); });
+      n.addEventListener('click', function (ev) { ev.stopPropagation(); var f = feats[+this.getAttribute('data-i')]; if (f) openInfo(f, { lng: f.at[0], lat: f.at[1] }); });
       labels.appendChild(n); pool.push(n);
     }
     return pool[k];
+  }
+  /* Höhe der Schrift: mitten im sichtbaren Teil des Körpers. Vom Boden aus halbwegs zur Obergrenze, bei einem Luftraum mit
+   * Untergrenze knapp darüber, weil der Körper dort am dichtesten gezeichnet ist. */
+  function labelAlt(f) {
+    var lo = loM(f), hi = Math.min(hiM(f), CAP_M);
+    if (lo !== null) return lo + Math.min(350, Math.max(0, hi - lo) / 2);
+    if (f.gnd === null) { var h = f.ground; if (h === null) { try { h = app.terrainAt({ lng: f.at[0], lat: f.at[1] }); } catch (e) { h = null; } } if (h !== null && isFinite(h)) f.gnd = h; }
+    var g = f.gnd === null ? 450 : f.gnd;
+    return g + Math.max(60, (hi - g) / 2);
   }
   function placeLabels(force) {
     if (!labels) return;
@@ -233,14 +261,14 @@
     var cx = (W + pad.left) / 2, cy = H / 2;
     feats.forEach(function (f) {
       if (!shown(f)) return;
-      var lo = loM(f), alt = lo === null ? Math.min(hiM(f), CAP_M) : lo, p = R.project(f.center[0], f.center[1], alt);
+      var p = R.project(f.at[0], f.at[1], labelAlt(f));
       if (!p || !p.front || p.x < pad.left + 50 || p.x > W - 70 || p.y < 70 || p.y > H - 70) return;
       cand.push({ f: f, x: p.x, y: p.y, pri: (f.cls === 'TMA' ? 1e7 : 0) + (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy) });
     });
     cand.sort(function (a, b) { return a.pri - b.pri; });
     var placed = [], k = 0;
     cand.some(function (c) {
-      var title = c.f.cls + ' ' + c.f.name, sub = rangeText(c.f), w = Math.max(title.length * 6.4, sub.length * 5.6) + 18, h = 34;
+      var title = c.f.cls + ' ' + c.f.name, sub = rangeText(c.f), w = Math.max(title.length * 7.2, sub.length * 5.9) + 10, h = 30;
       var r = [c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2];
       if (placed.some(function (q) { return r[0] < q[2] + 6 && r[2] > q[0] - 6 && r[1] < q[3] + 4 && r[3] > q[1] - 4; })) return false;
       placed.push(r);
@@ -266,7 +294,7 @@
     app.openPopup(lngLat, node, 10);
   }
   function hitAt(point) {
-    if (!visible()) return null;
+    if (!visible() || !drawn) return null;
     var h = R.hit(point, { groups: ['airspace'], tol: 6 });
     if (!h || String(h.id).indexOf('as:') !== 0) return null;
     return feats[+String(h.id).slice(3)] || null;
@@ -317,8 +345,11 @@
     map.getContainer().appendChild(labels);
     map.on('render', function () { placeLabels(false); });
     map.on('moveend', function () { placeLabels(true); });
-    map.on('zoom', function () { if (visible()) M.style('airspace', { opacity: opacityFor(map.getZoom()) }); });
-    L.on('flying', function () { setTimeout(function () { if (visible()) M.style('airspace', { opacity: opacityFor(map.getZoom()) }); placeLabels(true); }, 0); });
+    map.on('zoom', function () {
+      if (!visible()) return;
+      if (near() !== drawn) sync(); else if (drawn) M.style('airspace', { opacity: opacityFor(map.getZoom()) });
+    });
+    L.on('flying', function () { setTimeout(function () { if (visible() && drawn) M.style('airspace', { opacity: opacityFor(map.getZoom()) }); placeLabels(true); }, 0); });
     L.on('map-click', function (ev) {
       if (ev.handled || ev.feature) return;
       var f = hitAt(ev.point);
@@ -331,8 +362,8 @@
 
   window.AlpiAirspace3D = {
     classes: CLASSES, prefs: prefs, set: setOn, reload: function () { return load(true); },
-    state: function () { return { on: prefs.on, state: state, error: error, count: feats.length, shown: feats.filter(shown).length, at: loadedAt, max: prefs.max, labels: pool.filter(function (n) { return !n.hidden; }).length }; },
-    list: function () { return feats.map(function (f) { return { i: f.i, cls: f.cls, name: f.name, id: f.id, lo_m: loM(f), hi_m: hiM(f), range: rangeText(f), center: f.center, shown: shown(f) }; }); },
-    normalize: normalize, hitAt: hitAt, open: function (i) { var f = feats[i]; if (f) openInfo(f, { lng: f.center[0], lat: f.center[1] }); }
+    state: function () { return { on: prefs.on, state: state, error: error, count: feats.length, shown: feats.filter(shown).length, drawn: drawn, at: loadedAt, max: prefs.max, labels: pool.filter(function (n) { return !n.hidden; }).length }; },
+    list: function () { return feats.map(function (f) { return { i: f.i, cls: f.cls, name: f.name, id: f.id, lo_m: loM(f), hi_m: hiM(f), range: rangeText(f), center: f.center, at: f.at, labelAlt: labelAlt(f), shown: shown(f) }; }); },
+    normalize: normalize, hitAt: hitAt, open: function (i) { var f = feats[i]; if (f) openInfo(f, { lng: f.at[0], lat: f.at[1] }); }
   };
 })();

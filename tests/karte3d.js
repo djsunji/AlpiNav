@@ -224,10 +224,16 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Mit der nächsten Meldung läuft die Karte mit', Math.abs(s.cam[0] - 7.52) < 0.003 && Math.abs(s.cam[1] - 46.936) < 0.003, s.cam);
     // von Hand verschieben löst die Karte von der Position
     const box = await page.evaluate(() => { const r = window.AlpiNavApp.map.getContainer().getBoundingClientRect(); return [r.left + r.width * 0.62, r.top + r.height * 0.5]; });
-    await page.mouse.move(box[0], box[1]); await page.mouse.down(); await page.mouse.move(box[0] - 120, box[1] + 60, { steps: 6 }); await page.mouse.up();
+    // Die linke Taste dreht und neigt die Karte: dabei bleibt sie an der Position
+    await page.mouse.move(box[0], box[1]); await page.mouse.down(); await page.mouse.move(box[0] - 90, box[1] + 30, { steps: 6 }); await page.mouse.up();
     await page.waitForTimeout(400);
     s = await G();
-    check('Wer die Karte von Hand verschiebt, löst sie von der Position', s.g.follow === 'off' && s.btn.pressed === 'false', s.g.follow);
+    check('Wer die Karte mit der linken Taste dreht, behält die Position in der Mitte', s.g.follow !== 'off' && Math.abs(s.cam[0] - 7.52) < 0.004 && Math.abs(s.cam[1] - 46.936) < 0.004, [s.g.follow, s.cam]);
+    // Die rechte Taste verschiebt
+    await page.mouse.move(box[0], box[1]); await page.mouse.down({ button: 'right' }); await page.mouse.move(box[0] - 120, box[1] + 60, { steps: 6 }); await page.mouse.up({ button: 'right' });
+    await page.waitForTimeout(400);
+    s = await G();
+    check('Wer die Karte von Hand verschiebt (rechte Taste), löst sie von der Position', s.g.follow === 'off' && s.btn.pressed === 'false', s.g.follow);
     // ausserhalb des Ausschnitts: Pfeil am Rand
     await jump(page, { center: [8.55, 47.42], zoom: 9.3, pitch: 55, bearing: 0 });
     s = await G();
@@ -287,8 +293,10 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Ein Klick öffnet die Auswahl neben dem Knopf', m.open && !m.hidden && m.exp === 'true' && m.rect && m.rect[2] < col[0][2] - 30 && m.rect[0] > 600 && m.rect[1] >= 56 && m.rect[3] <= 900, m);
     check('Zuoberst der Kartentyp mit sieben Karten, die Landeskarte ist gewählt', m.types.length === 7 && m.types[0] === 'karte:true' && m.types.filter(t => /:true$/.test(t)).length === 1, m.types);
     check('Die Namen der Karten haben Platz auf einer Zeile', m.names.every(n => n[1] && n[2] < 22), m.names);
-    check('Darunter die Ebenen: in 3D, Wetter und live, auf der Karte', ['as3d', 'routes3d', 'wx3d', 'wx-radar', 'wx-wind', 'wx-obs', 'webcams', 'gps', 'poi-airports', 'poi-peaks', 'poi-passes', 'poi-places', 'poi-gafor', 'poi-passroutes', 'veil'].every(k => k in m.tiles) &&
-      m.tiles.as3d && m.tiles.routes3d && !m.tiles.wx3d && !m.tiles['wx-radar'] && m.tiles.webcams && m.tiles.gps && m.tiles.veil, m.tiles);
+    check('Darunter die Ebenen: in 3D, Wetter und live, Wandern und Klettern, auf der Karte', Object.keys(m.tiles).join() === 'as3d,routes3d,wx3d,fog,wx-radar,wx-wind,wx-obs,turb,webcams,gps,hike,ferrata,poi-airports,poi-peaks,poi-passes,poi-places,poi-gafor,poi-passroutes,veil' &&
+      m.tiles.as3d && m.tiles.routes3d && !m.tiles.wx3d && !m.tiles.fog && !m.tiles['wx-radar'] && !m.tiles.turb && m.tiles.webcams && m.tiles.gps && !m.tiles.hike && !m.tiles.ferrata && m.tiles.veil, m.tiles);
+    const heads = await page.evaluate(() => Array.from(document.querySelectorAll('#mapmenu .mm-head, #mapmenu h3, #mapmenu h4')).map(n => n.textContent.trim()));
+    check('Die Ebenen stehen unter vier Überschriften', heads.filter(h => /In 3D|Wetter und live|Wandern und Klettern|Auf der Karte/.test(h)).length === 4, heads);
     await page.waitForTimeout(450);          // das Einblenden abwarten
     await shot(page, 'a6-kartenmenue');
     await page.click('.mm-type[data-bm="luftbild"]');
@@ -307,7 +315,7 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     f = await flip('poi-peaks', () => [window.AlpiNavApp.settings.show.peaks, document.querySelector('#poi-toggles input[data-poi="peaks"]').checked, window.AlpiNavApp.map.getLayoutProperty('peaks', 'visibility')]);
     check('Kachel «Berggipfel» blendet die Markierungen aus und ein', f.a.join() === 'true,true,visible' && f.b.join() === 'false,false,none' && f.c.join() === 'true,true,visible', f);
     f = await flip('webcams', () => [window.AlpiWebcams.state().on, document.getElementById('webcams-on').checked, window.AlpiNavApp.map.getSource('webcams').serialize().data.features.length]);
-    check('Kachel «Webcams» blendet die Kamerasymbole aus und ein', f.a.join() === 'true,true,9' && f.b.join() === 'false,false,0' && f.c.join() === 'true,true,9', f);
+    check('Kachel «Webcams» blendet die Kamerasymbole aus und ein', f.a.join() === 'true,true,10' && f.b.join() === 'false,false,0' && f.c.join() === 'true,true,10', f);
     await click(page, '#veil');
     m = await M();
     check('Umgekehrt: ein Schalter im Reiter stellt auch die Kachel um', m.tiles.veil === false && m.open, m.tiles.veil);
@@ -356,9 +364,9 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     const cams = await page.evaluate(() => ({ st: window.AlpiWebcams.state(), list: window.AlpiWebcams.list().map(c => [c.id, c.name, c.kind, c.b, c.img ? 1 : 0]), note: document.querySelector('#webcams-box p').textContent,
       layers: ['webcams', 'webcams-badge'].map(l => !!window.AlpiNavApp.map.getLayer(l)) }));
     console.log('        Webcams:', JSON.stringify(cams.list));
-    check('Webcams aus OpenStreetMap und von MeteoSchweiz: neun Standorte, Unbrauchbares ist aussortiert', cams.st.on && cams.st.state === 'ready' && cams.st.count === 9 && cams.layers.join() === 'true,true' && log.requests.overpass === 1 && log.requests['webcams-mch'] === 1 &&
+    check('Webcams aus OpenStreetMap und von MeteoSchweiz: zehn Standorte, Unbrauchbares ist aussortiert', cams.st.on && cams.st.state === 'ready' && cams.st.count === 10 && cams.layers.join() === 'true,true' && log.requests.overpass === 1 && log.requests['webcams-mch'] === 1 &&
       !cams.list.some(c => /Ohne Adresse|Böse Adresse|Berlin|Belp Turm|Ohne Link/.test(c[1])), [cams.st, log.requests]);
-    check('Hinweis nennt Anzahl und Bedienung', /^9 Webcams, Stand /.test(cams.note) && /ein Klick auf das Kamerasymbol öffnet die Webcam/.test(cams.note), cams.note);
+    check('Hinweis nennt Anzahl, die Roundshot-Panoramen und die Bedienung', /^10 Webcams, davon 1 Roundshot-Panorama \(Symbol mit Ring\), Stand /.test(cams.note) && /ein Klick auf das Kamerasymbol öffnet die Webcam/.test(cams.note), cams.note);
     // eine Webcam abseits der Flugplätze: eigenes Symbol
     await jump(page, { center: [8.541, 47.377], zoom: 11.2, pitch: 0, bearing: 0 });
     let sym = await page.evaluate(() => { const map = window.AlpiNavApp.map, f = map.queryRenderedFeatures({ layers: ['webcams'] }).filter(x => x.properties.id === 'osm/node/104')[0]; if (!f) return null; const p = map.project(f.geometry.coordinates), r = map.getContainer().getBoundingClientRect(); return [p.x + r.left, p.y + r.top]; });
@@ -413,7 +421,7 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     const camCache = await stored(page, 'webcams-data');
     await click(page, '#webcams-reload');
     await page.waitForFunction(() => window.AlpiWebcams.state().state === 'ready', null, { timeout: 15000 }).catch(() => {});
-    check('Die Liste bleibt eine Woche im Browser; «Liste neu laden» fragt die Dienste erneut', camCache && camCache.cams.length === 9 && log.requests.overpass === 2, [camCache && camCache.cams.length, log.requests.overpass]);
+    check('Die Liste bleibt eine Woche im Browser; «Liste neu laden» fragt die Dienste erneut', camCache && camCache.cams.length === 10 && log.requests.overpass === 2, [camCache && camCache.cams.length, log.requests.overpass]);
 
     // ---------- Kameraführung ----------
     const camState = await page.evaluate(() => ({ cam: window.AlpiNavApp.settings.cam, seg: Array.from(document.querySelectorAll('#cam-seg button')).map(b => b.getAttribute('data-cam') + ':' + b.getAttribute('aria-pressed')).join(), pace: window.AlpiNavApp.cam.pace(), ms: window.AlpiNavApp.cam.ms(1000) }));
@@ -458,7 +466,7 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
       const { browser, page, log } = await open({ mapterhorn: 'aws', overpassFirst: false, webcamsMch: false });
       await page.waitForFunction(() => window.AlpiWebcams.state().state !== 'loading' && window.AlpiWebcams.state().state !== 'idle', null, { timeout: 30000 }).catch(() => {});
       const s = await page.evaluate(() => window.AlpiWebcams.state());
-      check('Fällt der erste Dienst aus, antwortet der zweite; ohne die Liste von MeteoSchweiz bleiben die sieben aus OpenStreetMap', s.state === 'ready' && s.count === 7 && log.requests.overpass === 1 && log.requests['overpass-2'] === 1, [s, log.requests]);
+      check('Fällt der erste Dienst aus, antwortet der zweite; ohne die Liste von MeteoSchweiz bleiben die acht aus OpenStreetMap', s.state === 'ready' && s.count === 8 && log.requests.overpass === 1 && log.requests['overpass-2'] === 1, [s, log.requests]);
       await browser.close();
     }
   }

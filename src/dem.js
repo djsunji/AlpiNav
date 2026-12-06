@@ -120,6 +120,9 @@
     });
   }
 
-  window.AlpiDem = { init: init, ready: ready, sample: sample, sampleNow: sampleNow, many: many, profile: profile, corridorMax: corridorMax };
+  /* Eine ganze Höhenkachel für Auswertungen über das ganze Land (Turbulenz): { data, w, h, failed }, mit read(Kachel, fx, fy) gelesen */
+  function tile(z, x, y) { return src ? load(z, x, y) : Promise.resolve({ data: null, w: 0, h: 0, failed: true }); }
+
+  window.AlpiDem = { init: init, ready: ready, sample: sample, sampleNow: sampleNow, many: many, profile: profile, corridorMax: corridorMax, tile: tile, read: read };
   L.onApp(function (app) { init(app.dem(), app.ownDem); });
 })();
