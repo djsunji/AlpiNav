@@ -1799,7 +1799,7 @@ window.ALPINAV_CONFIG = {
     };
     if (root.claude && typeof root.claude.use === 'function') {
       return root.claude.use('downloads').then(function (dl) {
-        if (!dl) return viaLink();
+        if (!dl) return root.ALPINAV_MODE === 'artifact' ? '' : viaLink();          // im Artefakt sind gewöhnliche Downloads gesperrt: nicht so tun, als ob
         var direct = ARTIFACT_TYPES.test(filename), name = direct ? filename : filename + '.zip';
         return dl.save({ filename: name, data: direct ? blob : L.zipOne(filename, text) }).then(function () { return name; });
       }).catch(function () { return ''; });
@@ -6171,7 +6171,8 @@ window.ALPINAV_CONFIG = {
     X.FORMATS.forEach(function (f) {
       box.appendChild(el('button', { class: 'btn', type: 'button', 'data-format': f.id, onclick: function () { exportAs(f); } }, [el('span', { text: f.label }), el('small', { text: f.hint })]));
     });
-    box.appendChild(el('a', { class: 'btn', id: 'plan-foreflight', href: '#', onclick: function (ev) {
+    // Der Link mit eigenem Schema öffnet die App auf dem Gerät. Im Artefakt sind solche Links gesperrt, dort bleibt die Datei.
+    if (!app.artifact) box.appendChild(el('a', { class: 'btn', id: 'plan-foreflight', href: '#', onclick: function (ev) {
       if (plan.wps.length < 2) { ev.preventDefault(); say('warn', 'Für ForeFlight braucht die Route mindestens zwei Punkte.'); return; }
       this.href = X.foreflightUrl(route());
       say('', 'Der Link öffnet die Route in ForeFlight, wenn die App auf diesem Gerät installiert ist (iPad oder iPhone).');
