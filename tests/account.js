@@ -46,8 +46,19 @@ const MAIL = 'pilotin@example.com', PW = 'Alpenflug-2026';
     await page.click('#tabbtn-konto');
     let card = await text(page, '#acct-card');
     check('Konto-Bereich: Hinweis, dass alles auf dem Gerät liegt', /Routen auf diesem Gerät/.test(card) && /1 Route liegt in diesem Browser/.test(card), card);
-    check('Anleitung zum Verbinden mit Firebase', await page.evaluate(() => !!document.querySelector('#acct-setup-fold') && document.querySelectorAll('#acct-setup .steps li').length === 4 && !document.querySelector('#acct-form')));
+    check('Anleitung zum Verbinden mit Firebase', await page.evaluate(() => !!document.querySelector('#acct-setup-fold') && document.querySelectorAll('#acct-setup .steps li').length === 5 && !document.querySelector('#acct-form')));
     await shot(page, '50-konto-ohne');
+    // Die Sicherheitsregeln stehen in der Anleitung und lassen sich kopieren
+    await page.click('#acct-setup-fold summary');
+    const rules = await page.evaluate(() => document.getElementById('acct-rules').textContent);
+    check('Anleitung zeigt die Sicherheitsregeln', /^rules_version = '2';\nservice cloud\.firestore \{/.test(rules) && /match \/users\/\{uid\}\/\{document=\*\*\} \{\n\s+allow read, write: if request\.auth != null && request\.auth\.uid == uid;/.test(rules) && rules.split('\n').length === 8, rules);
+    await page.evaluate(() => { window.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => { window.__copied = t; return Promise.resolve(); } } }); });
+    await page.click('#acct-rules-copy');
+    await page.waitForFunction(() => /Zwischenablage/.test(document.getElementById('acct-feedback').textContent), null, { timeout: 5000 }).catch(() => {});
+    check('Regeln lassen sich kopieren', (await page.evaluate(() => window.__copied)) === rules && /Zwischenablage/.test(await text(page, '#acct-feedback')), await text(page, '#acct-feedback'));
+    check('Anleitung passt in die Breite des Bedienfelds', await page.evaluate(() => { const f = document.getElementById('acct-setup'), p = document.getElementById('acct-rules'); return f.scrollWidth <= f.clientWidth + 1 && p.getBoundingClientRect().right <= f.getBoundingClientRect().right + 1; }));
+    await shot(page, '50b-konto-anleitung');
+    await page.click('#acct-setup-fold summary');
 
     // Verbindung eintragen
     await page.click('#acct-setup-fold summary');

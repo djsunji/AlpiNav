@@ -530,7 +530,7 @@
       var lis = ul.querySelectorAll('li[role="option"]'); if (!lis.length) return;
       active = (i + lis.length) % lis.length;
       Array.prototype.forEach.call(lis, function (li, k) { li.setAttribute('aria-selected', String(k === active)); });
-      lis[active].scrollIntoView({ block: 'nearest' });
+      L.reveal(lis[active]);
     };
     var stale = false;              // der Text hat sich geändert, die Trefferliste gehört noch zum alten Text
     var search = function () {

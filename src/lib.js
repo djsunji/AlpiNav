@@ -37,6 +37,20 @@
     }
     return n;
   };
+  /* Bringt ein Element in seinem rollenden Bereich in Sicht. Anders als scrollIntoView bewegt das nur diesen Bereich und nie die Seite. */
+  L.reveal = function (node) {
+    if (!node || !node.getBoundingClientRect) return;
+    var box = node.parentNode;
+    while (box && box !== doc.body && box.nodeType === 1) {
+      if (box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(root.getComputedStyle(box).overflowY)) break;
+      box = box.parentNode;
+    }
+    if (!box || box === doc.body || box.nodeType !== 1) return;
+    var n = node.getBoundingClientRect(), b = box.getBoundingClientRect();
+    var top = n.top - b.top - box.clientTop, bottom = n.bottom - b.top - box.clientTop;
+    if (top < 0) box.scrollTop += top;
+    else if (bottom > box.clientHeight) box.scrollTop += Math.min(top, bottom - box.clientHeight);
+  };
   L.svgEl = function (tag, attrs) {
     var n = doc.createElementNS('http://www.w3.org/2000/svg', tag), k;
     for (k in attrs) if (Object.prototype.hasOwnProperty.call(attrs, k)) n.setAttribute(k, attrs[k]);

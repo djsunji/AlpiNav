@@ -442,7 +442,7 @@
       box.appendChild(wxRow({ cat: m.cat, icao: m.icao, name: a ? a.name : 'Nachbarplatz', sum: M.summary(m), age: shortAge(h.x.age), old: h.x.old,
         title: m.raw, go: function () {
           if (a) { app.flyToPoint(a.lon, a.lat, 10.5); app.openAirport(a); }
-          else { $('wx-raw').value = m.raw + (S.taf[m.icao] ? '\n' + S.taf[m.icao].raw : ''); decode(); $('wx-decoded').scrollIntoView({ block: 'nearest' }); }
+          else { $('wx-raw').value = m.raw + (S.taf[m.icao] ? '\n' + S.taf[m.icao].raw : ''); decode(); L.reveal($('wx-decoded')); }
         } }));
     });
     var est = rest.filter(function (a) { return S.est && S.est.airports[a.icao] && S.est.airports[a.icao].cat; });

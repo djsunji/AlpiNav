@@ -545,16 +545,23 @@
     box.appendChild(el('details', { class: 'fold' }, [el('summary', { text: 'Konto löschen' }), form]));
     return box;
   }
+  /* Sicherheitsregeln für Firestore: jede Person liest und schreibt nur unter ihrer eigenen Kennung */
+  var RULES = ["rules_version = '2';", 'service cloud.firestore {', '  match /databases/{database}/documents {', '    match /users/{uid}/{document=**} {',
+    '      allow read, write: if request.auth != null && request.auth.uid == uid;', '    }', '  }', '}'].join('\n');
   function setupBox() {
     var key = el('input', { type: 'text', name: 'apiKey', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '100', placeholder: 'AIza…' });
     var pid = el('input', { type: 'text', name: 'projectId', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '30', placeholder: 'mein-projekt-12345' });
     var form = el('form', { class: 'auth', id: 'acct-setup', novalidate: '' }, [
       el('ol', { class: 'steps' }, [
-        el('li', null, ['In der ', el('a', { href: 'https://console.firebase.google.com/', target: '_blank', rel: 'noopener', text: 'Firebase-Konsole' }), ' ein Projekt anlegen (der kostenlose Tarif genügt).']),
-        el('li', { text: 'Unter «Authentication» (im Bereich «Security») die Anmeldemethode «Email/Password» einschalten.' }),
-        el('li', null, ['Unter «Firestore» (im Bereich «Databases & Storage») eine Datenbank erstellen und die Sicherheitsregeln aus der ',
-          el('a', { href: 'https://github.com/djsunji/AlpiNav#konto-einrichten-firebase', target: '_blank', rel: 'noopener', text: 'Anleitung' }), ' einsetzen.']),
-        el('li', { text: 'In den Projekteinstellungen eine Web-App hinzufügen und von dort «apiKey» und «projectId» hier eintragen.' })]),
+        el('li', null, ['In der ', el('a', { href: 'https://console.firebase.google.com/', target: '_blank', rel: 'noopener', text: 'Firebase-Konsole' }), ' ein Projekt anlegen. Der kostenlose Tarif genügt, Google Analytics braucht es nicht.']),
+        el('li', { text: 'Unter «Authentication» (im Bereich «Security») im Register «Sign-in method» den Anbieter «Email/Password» einschalten und speichern.' }),
+        el('li', { text: 'Unter «Firestore» (im Bereich «Databases & Storage») eine Datenbank erstellen: Standort in Europa, zum Beispiel europe-west6 (Zürich), und «Production mode».' }),
+        el('li', null, ['Im Register «Rules» der Datenbank diese Regeln einsetzen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen.',
+          el('pre', { class: 'rules', id: 'acct-rules', tabindex: '0', text: RULES }),
+          el('button', { class: 'btn', type: 'button', id: 'acct-rules-copy', text: 'Regeln kopieren', onclick: function () {
+            L.copyText(RULES).then(function (ok) { say(ok ? 'good' : 'warn', ok ? 'Die Regeln sind in der Zwischenablage.' : 'Kopieren ist hier nicht möglich. Markiere die Regeln von Hand.'); });
+          } })]),
+        el('li', { text: 'In den Projekteinstellungen («Project settings», Abschnitt «Your apps») eine Web-App hinzufügen und von dort «apiKey» und «projectId» hier eintragen.' })]),
       field('API-Schlüssel (apiKey)', key), field('Projekt-ID (projectId)', pid),
       el('p', { class: 'small muted', style: 'margin:0', text: 'Beide Angaben sind öffentliche Kennungen und kein Passwort. Sie werden nur in diesem Browser gespeichert.' }),
       el('div', { class: 'row', style: 'margin-top:0' }, [el('button', { class: 'btn primary', type: 'submit', text: 'Verbindung prüfen und speichern' })])]);

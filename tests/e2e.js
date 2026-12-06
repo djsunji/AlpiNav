@@ -221,6 +221,31 @@ const want = n => !only || only.split(',').includes(n);
     const mob = await page.evaluate(() => { const m = window.AlpiNavApp.map; const r = window.ALPINAV_DATA.routes.find(x => x.id === '44'); const b = m.getBounds();
       return { zoom: m.getZoom(), in: b.contains([r.bbox[0], r.bbox[1]]) && b.contains([r.bbox[2], r.bbox[3]]), panel: document.getElementById('panel').classList.contains('closed') || document.getElementById('panel').hidden }; });
     check('mobil: Karte zeigt die ganze gewählte Route', mob.in && mob.zoom > 7.5, JSON.stringify(mob));
+
+    // Die Seite selbst darf nie rollen. Früher rutschte die ganze App nach oben weg, wenn man bei geschlossenem Bedienfeld
+    // eine Route auf der Karte wählte: die Zeile in der Liste wurde in Sicht gerollt und nahm die Seite mit.
+    await page.evaluate(() => { window.AlpiNavApp.selectRoute(null); window.AlpiNavApp.setPanel(false); });
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('panel')).visibility === 'hidden', null, { timeout: 8000 }).catch(() => {});
+    const calm = () => page.evaluate(() => { const rail = document.querySelector('.rail').getBoundingClientRect();
+      return { y: window.scrollY, body: document.body.scrollTop, high: document.documentElement.scrollHeight - window.innerHeight, rail: Math.round(rail.bottom), inner: window.innerHeight }; });
+    let c = await calm();
+    check('mobil: geschlossenes Bedienfeld vergrössert die Seite nicht', c.high <= 0 && c.y === 0, JSON.stringify(c));
+    check('mobil: geschlossenes Bedienfeld ist aus der Tabulatorfolge', await page.evaluate(() => getComputedStyle(document.getElementById('panel')).visibility === 'hidden'));
+    await page.evaluate(() => { const a = window.AlpiNavApp; a.setTab('gafor'); a.selectRoute('93', { fly: false, reveal: true }); });      // wie ein Tipp auf die Route in der Karte
+    await page.waitForTimeout(900);
+    c = await calm();
+    check('mobil: Route auf der Karte gewählt, die Seite bleibt stehen', c.y === 0 && c.body === 0 && c.high <= 0 && c.rail >= c.inner - 1, JSON.stringify(c));
+    const rowIn = sel => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(), t = document.getElementById('tab-gafor').getBoundingClientRect(); return r.top >= t.top - 1 && r.bottom <= t.bottom + 1; }, sel);
+    check('mobil: die gewählte Route steht in der Liste im Blick', await rowIn('.route-row[data-id="93"]'));
+    await page.evaluate(() => window.AlpiNavApp.selectRoute('01', { fly: false, reveal: true }));
+    check('mobil: eine Route weiter oben wird ebenfalls in Sicht gerollt', await rowIn('.route-row[data-id="01"]'));
+    // Unsichtbare Dateifelder (Import, Sicherung) dürfen die Seite beim Fokus nicht verschieben
+    await page.evaluate(() => { window.AlpiNavApp.setTab('plan'); document.getElementById('plan-import').focus(); });
+    c = await calm();
+    check('mobil: Fokus auf dem Import-Feld verschiebt die Seite nicht', c.y === 0 && c.body === 0 && c.high <= 0, JSON.stringify(c));
+    await page.evaluate(() => { window.AlpiNavApp.setTab('konto'); const f = document.getElementById('acct-restore'); if (f) f.focus(); });
+    c = await calm();
+    check('mobil: Fokus auf dem Sicherungs-Feld verschiebt die Seite nicht', c.y === 0 && c.body === 0 && c.high <= 0, JSON.stringify(c));
     check('mobil: keine Konsolenfehler', log.errors.length === 0, JSON.stringify(log.errors.slice(0, 4)));
     await browser.close();
   }

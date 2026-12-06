@@ -624,7 +624,7 @@
     }
     if (r && opts.reveal) {
       var row = document.querySelector('.route-row[data-id="' + r.id + '"]');
-      if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+      if (row) L.reveal(row);
     }
   }
 
@@ -1225,7 +1225,7 @@
     if (!items.length) return;
     active = (i + items.length) % items.length;
     Array.prototype.forEach.call(items, function (li, k) { li.setAttribute('aria-selected', String(k === active)); });
-    items[active].scrollIntoView({ block: 'nearest' });
+    L.reveal(items[active]);
     $('search').setAttribute('aria-activedescendant', 'sr-' + active);
   }
   /* Ortssuche bei swisstopo: liefert Treffer mit Koordinaten */

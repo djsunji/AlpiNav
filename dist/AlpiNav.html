@@ -133,13 +133,19 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+/* Die Seite selbst rollt nie. Der Körper ist der Bezugsrahmen aller Teile und schneidet ab, was hinausragt (etwa das
+   weggeschobene Bedienfeld auf dem Handy). Sonst vergrössert das die Seite, und ein Fokus oder scrollIntoView schiebt die ganze App weg. */
+html { overflow: hidden; overscroll-behavior: none; }
 body {
+  position: relative;
   font-family: var(--f-body);
   font-size: 14px;
   line-height: 1.42;
   color: var(--ink);
   background: var(--bezel);
   overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
 }
@@ -195,9 +201,10 @@ a { color: var(--accent); }
   background: var(--paper);
   border-right: 1px solid var(--line);
   box-shadow: var(--shadow-s);
-  transition: transform .22s ease, opacity .22s ease;
+  transition: transform .22s ease, opacity .22s ease, visibility 0s;
 }
-.panel.closed { transform: translateX(calc(-100% - 8px)); opacity: 0; pointer-events: none; }
+/* visibility nimmt das geschlossene Bedienfeld aus der Tabulatorfolge, erst wenn es weggefahren ist */
+.panel.closed { transform: translateX(calc(-100% - 8px)); opacity: 0; pointer-events: none; visibility: hidden; transition: transform .22s ease, opacity .22s ease, visibility 0s linear .22s; }
 .panel-head { display: flex; align-items: center; gap: 8px; padding: 14px 10px 10px 18px; border-bottom: 1px solid var(--line); }
 .panel-head h1 {
   flex: 1; min-width: 0; margin: 0;
@@ -221,7 +228,8 @@ a { color: var(--accent); }
 }
 .fab .ic { transform: rotate(180deg); }
 
-.tab-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 16px 22px 18px; scrollbar-width: thin; }
+/* position: relative hält unsichtbare Felder (.visually-hidden) im rollenden Bereich, sonst vergrössern sie die Seite und ein Fokus schiebt die ganze App weg */
+.tab-body { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 16px 16px 22px 18px; scrollbar-width: thin; }
 .tab-body h2 {
   display: flex; align-items: center; gap: 8px;
   margin: 22px 0 9px; padding-bottom: 5px; border-bottom: 1px solid var(--line);
@@ -567,6 +575,8 @@ button.wp-n:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 30%, t
 .steps { margin: 6px 0 0; padding-left: 20px; font-size: 12.5px; color: var(--ink-2); }
 .steps li { margin-bottom: 5px; }
 .steps code, .note code { font: 11.5px var(--f-mono); background: var(--paper-3); padding: 1px 4px; border-radius: 4px; }
+.steps pre.rules { margin: 6px 0; padding: 8px 10px; font: 11.5px/1.5 var(--f-mono); color: var(--ink); background: var(--paper-3); border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.steps .btn { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
 
 /* ---------- Karte-Tab ---------- */
 .basemaps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -1571,6 +1581,20 @@ window.ALPINAV_CONFIG = {
       });
     }
     return n;
+  };
+  /* Bringt ein Element in seinem rollenden Bereich in Sicht. Anders als scrollIntoView bewegt das nur diesen Bereich und nie die Seite. */
+  L.reveal = function (node) {
+    if (!node || !node.getBoundingClientRect) return;
+    var box = node.parentNode;
+    while (box && box !== doc.body && box.nodeType === 1) {
+      if (box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(root.getComputedStyle(box).overflowY)) break;
+      box = box.parentNode;
+    }
+    if (!box || box === doc.body || box.nodeType !== 1) return;
+    var n = node.getBoundingClientRect(), b = box.getBoundingClientRect();
+    var top = n.top - b.top - box.clientTop, bottom = n.bottom - b.top - box.clientTop;
+    if (top < 0) box.scrollTop += top;
+    else if (bottom > box.clientHeight) box.scrollTop += Math.min(top, bottom - box.clientHeight);
   };
   L.svgEl = function (tag, attrs) {
     var n = doc.createElementNS('http://www.w3.org/2000/svg', tag), k;
@@ -3624,7 +3648,7 @@ window.ALPINAV_CONFIG = {
     }
     if (r && opts.reveal) {
       var row = document.querySelector('.route-row[data-id="' + r.id + '"]');
-      if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+      if (row) L.reveal(row);
     }
   }
 
@@ -4225,7 +4249,7 @@ window.ALPINAV_CONFIG = {
     if (!items.length) return;
     active = (i + items.length) % items.length;
     Array.prototype.forEach.call(items, function (li, k) { li.setAttribute('aria-selected', String(k === active)); });
-    items[active].scrollIntoView({ block: 'nearest' });
+    L.reveal(items[active]);
     $('search').setAttribute('aria-activedescendant', 'sr-' + active);
   }
   /* Ortssuche bei swisstopo: liefert Treffer mit Koordinaten */
@@ -5272,7 +5296,7 @@ window.ALPINAV_CONFIG = {
       box.appendChild(wxRow({ cat: m.cat, icao: m.icao, name: a ? a.name : 'Nachbarplatz', sum: M.summary(m), age: shortAge(h.x.age), old: h.x.old,
         title: m.raw, go: function () {
           if (a) { app.flyToPoint(a.lon, a.lat, 10.5); app.openAirport(a); }
-          else { $('wx-raw').value = m.raw + (S.taf[m.icao] ? '\n' + S.taf[m.icao].raw : ''); decode(); $('wx-decoded').scrollIntoView({ block: 'nearest' }); }
+          else { $('wx-raw').value = m.raw + (S.taf[m.icao] ? '\n' + S.taf[m.icao].raw : ''); decode(); L.reveal($('wx-decoded')); }
         } }));
     });
     var est = rest.filter(function (a) { return S.est && S.est.airports[a.icao] && S.est.airports[a.icao].cat; });
@@ -6076,7 +6100,7 @@ window.ALPINAV_CONFIG = {
       var lis = ul.querySelectorAll('li[role="option"]'); if (!lis.length) return;
       active = (i + lis.length) % lis.length;
       Array.prototype.forEach.call(lis, function (li, k) { li.setAttribute('aria-selected', String(k === active)); });
-      lis[active].scrollIntoView({ block: 'nearest' });
+      L.reveal(lis[active]);
     };
     var stale = false;              // der Text hat sich geändert, die Trefferliste gehört noch zum alten Text
     var search = function () {
@@ -7368,16 +7392,23 @@ window.ALPINAV_CONFIG = {
     box.appendChild(el('details', { class: 'fold' }, [el('summary', { text: 'Konto löschen' }), form]));
     return box;
   }
+  /* Sicherheitsregeln für Firestore: jede Person liest und schreibt nur unter ihrer eigenen Kennung */
+  var RULES = ["rules_version = '2';", 'service cloud.firestore {', '  match /databases/{database}/documents {', '    match /users/{uid}/{document=**} {',
+    '      allow read, write: if request.auth != null && request.auth.uid == uid;', '    }', '  }', '}'].join('\n');
   function setupBox() {
     var key = el('input', { type: 'text', name: 'apiKey', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '100', placeholder: 'AIza…' });
     var pid = el('input', { type: 'text', name: 'projectId', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '30', placeholder: 'mein-projekt-12345' });
     var form = el('form', { class: 'auth', id: 'acct-setup', novalidate: '' }, [
       el('ol', { class: 'steps' }, [
-        el('li', null, ['In der ', el('a', { href: 'https://console.firebase.google.com/', target: '_blank', rel: 'noopener', text: 'Firebase-Konsole' }), ' ein Projekt anlegen (der kostenlose Tarif genügt).']),
-        el('li', { text: 'Unter «Authentication» (im Bereich «Security») die Anmeldemethode «Email/Password» einschalten.' }),
-        el('li', null, ['Unter «Firestore» (im Bereich «Databases & Storage») eine Datenbank erstellen und die Sicherheitsregeln aus der ',
-          el('a', { href: 'https://github.com/djsunji/AlpiNav#konto-einrichten-firebase', target: '_blank', rel: 'noopener', text: 'Anleitung' }), ' einsetzen.']),
-        el('li', { text: 'In den Projekteinstellungen eine Web-App hinzufügen und von dort «apiKey» und «projectId» hier eintragen.' })]),
+        el('li', null, ['In der ', el('a', { href: 'https://console.firebase.google.com/', target: '_blank', rel: 'noopener', text: 'Firebase-Konsole' }), ' ein Projekt anlegen. Der kostenlose Tarif genügt, Google Analytics braucht es nicht.']),
+        el('li', { text: 'Unter «Authentication» (im Bereich «Security») im Register «Sign-in method» den Anbieter «Email/Password» einschalten und speichern.' }),
+        el('li', { text: 'Unter «Firestore» (im Bereich «Databases & Storage») eine Datenbank erstellen: Standort in Europa, zum Beispiel europe-west6 (Zürich), und «Production mode».' }),
+        el('li', null, ['Im Register «Rules» der Datenbank diese Regeln einsetzen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen.',
+          el('pre', { class: 'rules', id: 'acct-rules', tabindex: '0', text: RULES }),
+          el('button', { class: 'btn', type: 'button', id: 'acct-rules-copy', text: 'Regeln kopieren', onclick: function () {
+            L.copyText(RULES).then(function (ok) { say(ok ? 'good' : 'warn', ok ? 'Die Regeln sind in der Zwischenablage.' : 'Kopieren ist hier nicht möglich. Markiere die Regeln von Hand.'); });
+          } })]),
+        el('li', { text: 'In den Projekteinstellungen («Project settings», Abschnitt «Your apps») eine Web-App hinzufügen und von dort «apiKey» und «projectId» hier eintragen.' })]),
       field('API-Schlüssel (apiKey)', key), field('Projekt-ID (projectId)', pid),
       el('p', { class: 'small muted', style: 'margin:0', text: 'Beide Angaben sind öffentliche Kennungen und kein Passwort. Sie werden nur in diesem Browser gespeichert.' }),
       el('div', { class: 'row', style: 'margin-top:0' }, [el('button', { class: 'btn primary', type: 'submit', text: 'Verbindung prüfen und speichern' })])]);
