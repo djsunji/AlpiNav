@@ -783,8 +783,6 @@
     var want = map.queryTerrainElevation(map.getCenter()), have = map.getCenterElevation();
     if (want === null || !isFinite(want) || !isFinite(have) || Math.abs(want - have) < 3) return;
     var t0 = 0, ms = Math.abs(want - have) > 60 ? camMs(450) : 0;
-    // ein offenes Fenster, das gerade im Bild steht, soll es auch nach dem Anheben noch ganz sein; eines abseits bleibt, wo es ist
-    var follow = !!popup && !popupUser && popupInView();
     var step = function (now) {
       if (!t0) t0 = now;
       if (!map || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
@@ -792,13 +790,13 @@
       map.setCenterElevation(have + (want - have) * easeInOut(k));
       if (k < 1) { lifting = requestAnimationFrame(step); return; }
       lifting = 0; groundSoon();          // inzwischen könnten feinere Kacheln da sein
-      if (follow && popup && !popupUser) fitPopup();          // das Fenster ist mit der Kamera gewandert
+      if (popup && !popupUser) fitPopup();          // das Fenster ist mit der Kamera gewandert (eines, das zurückgeblieben ist, bleibt, wo es ist)
     };
     lifting = requestAnimationFrame(step);
   }
 
   /* ---------- Popups ---------- */
-  var fitTimer = 0, popupWatch = null, popupUser = false;          // ob die Karte seit dem Öffnen des Fensters von Hand oder anderswohin bewegt wurde
+  var fitTimer = 0, fitTries = 0, popupWatch = null, popupUser = false, popupSeen = false;          // ob die Karte seit dem Öffnen des Fensters von Hand oder anderswohin bewegt wurde; ob es schon im Bild stand
   function closePopup() { if (popup) { popup.remove(); popup = null; } }
   function popupInView() {          // steht die Spitze des Fensters im Bild?
     if (!popup || !map) return false;
@@ -820,7 +818,11 @@
       var dy = r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
       if (r.height > bottom - top) dy = r.top - top;         // höher als der Platz: oben bündig
       if (r.width > right - left) dx = r.left - left;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) map.panBy([dx, dy], { duration: camMs(420), easing: easeInOut });
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        // über dem Gelände landet ein weiter Schwenk nicht ganz genau (die Höhe der Kartenmitte ändert sich unterwegs): danach nachmessen
+        if (fitTries++ < 2) map.once('moveend', fitPopup);
+        map.panBy([dx, dy], { duration: camMs(420), easing: easeInOut });
+      } else fitTries = 0;
     }, 140);
   }
   function openPopup(lngLat, node, offset) {
@@ -828,7 +830,7 @@
     popup = new maplibregl.Popup({ offset: offset || 14, maxWidth: '340px', closeButton: true, focusAfterOpen: false })
       .setLngLat(lngLat).setDOMContent(node).addTo(map);
     var mine = popup;
-    popupUser = false;
+    popupUser = false; popupSeen = popupInView(); fitTries = 0;
     popup.on('close', function () { if (popup === mine) popup = null; if (popupWatch) { popupWatch.disconnect(); popupWatch = null; } });
     if (popupWatch) { popupWatch.disconnect(); popupWatch = null; }
     if (window.ResizeObserver) { popupWatch = new ResizeObserver(fitPopup); popupWatch.observe(node); }      // Inhalt, der nachgeladen wird, zählt mit
@@ -1803,8 +1805,9 @@
      * Darum folgt es bei jedem Bild, solange die Karte still steht. */
     map.on('render', function () { if (popup && popup.isOpen() && !map.isMoving()) popup.setLngLat(popup.getLngLat()); });
     map.on('movestart', function (e) { if (e && e.originalEvent) popupUser = true; });
-    // ist die Karte anderswohin gefahren (Suche, Sprung, Route einpassen), bleibt das Fenster zurück und holt die Karte nicht wieder zu sich
-    map.on('moveend', function () { if (popup && !popupUser && !lifting && !popupInView()) popupUser = true; });
+    // ist die Karte anderswohin gefahren (Suche, Sprung, Route einpassen), bleibt ein Fenster, das schon im Bild stand, zurück und holt
+    // die Karte nicht wieder zu sich. Ein Fenster, das abseits aufgeht, rückt fitPopup erst ins Bild.
+    map.on('moveend', function () { if (!popup || popupUser || lifting) return; if (popupInView()) popupSeen = true; else if (popupSeen) popupUser = true; });
     map.on('moveend', groundSoon);
     map.on('sourcedata', function (e) { if (e && e.sourceId === 'dem' && e.tile) groundSoon(); });
     map.on('error', function (e) {
