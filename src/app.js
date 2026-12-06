@@ -776,10 +776,13 @@
    * Höhenkacheln am Ziel da noch nicht geladen, bleibt die Kamera zu tief oder zu hoch: ein Ort in den Bergen steht dann am oberen
    * Bildrand statt in der Mitte, bis man die Karte von Hand bewegt. Darum wird die Höhe der Mitte nachgeführt, sobald die Karte steht
    * und wenn neue Höhenkacheln eintreffen, bei grossen Sprüngen in einer kurzen, weichen Bewegung. */
-  var lifting = 0;
+  var lifting = 0, lifts = 0, LIFT = { alpiLift: true };          // lifts: Nachführungen seit der letzten Fahrt der Kamera
   var groundSoon = debounce(groundCenter, 120);
   function groundCenter() {
     if (!map || !dem || lifting || map.isMoving() || !map.getCenterClampedToGround() || document.body.classList.contains('flying')) return;
+    // In der Übersicht spielt die Höhe der Mitte keine Rolle, und die groben Höhenkacheln liefern dort je nach Höhe der Kamera einen
+    // anderen Wert: die Kamera pendelte sonst endlos auf und ab. Darum erst ab Zoom 7 und je Fahrt der Kamera höchstens dreimal.
+    if (map.getZoom() < 7 || lifts >= 3) return;
     var want = map.queryTerrainElevation(map.getCenter()), have = map.getCenterElevation();
     if (want === null || !isFinite(want) || !isFinite(have) || Math.abs(want - have) < 3) return;
     var t0 = 0, ms = Math.abs(want - have) > 60 ? camMs(450) : 0;
@@ -787,9 +790,9 @@
       if (!t0) t0 = now;
       if (!map || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
       var k = ms ? Math.min(1, (now - t0) / ms) : 1;
-      map.setCenterElevation(have + (want - have) * easeInOut(k));
+      map.setCenterElevation(have + (want - have) * easeInOut(k), LIFT);
       if (k < 1) { lifting = requestAnimationFrame(step); return; }
-      lifting = 0; groundSoon();          // inzwischen könnten feinere Kacheln da sein
+      lifting = 0; lifts++; groundSoon();          // inzwischen könnten feinere Kacheln da sein
       if (popup && !popupUser) fitPopup();          // das Fenster ist mit der Kamera gewandert (eines, das zurückgeblieben ist, bleibt, wo es ist)
     };
     lifting = requestAnimationFrame(step);
@@ -1808,6 +1811,7 @@
     // ist die Karte anderswohin gefahren (Suche, Sprung, Route einpassen), bleibt ein Fenster, das schon im Bild stand, zurück und holt
     // die Karte nicht wieder zu sich. Ein Fenster, das abseits aufgeht, rückt fitPopup erst ins Bild.
     map.on('moveend', function () { if (!popup || popupUser || lifting) return; if (popupInView()) popupSeen = true; else if (popupSeen) popupUser = true; });
+    map.on('movestart', function (e) { if (!e || !e.alpiLift) lifts = 0; });          // eine neue Fahrt: die Höhe darf wieder nachgeführt werden
     map.on('moveend', groundSoon);
     map.on('sourcedata', function (e) { if (e && e.sourceId === 'dem' && e.tile) groundSoon(); });
     map.on('error', function (e) {
