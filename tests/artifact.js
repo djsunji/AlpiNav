@@ -39,6 +39,7 @@ const OUT = path.join(__dirname, 'out');
     await page.waitForTimeout(300);
     check('Kartenauswahl ausgeblendet', !(await page.isVisible('#basemaps')));
     check('Hinweis im Karte-Reiter', await page.isVisible('.only-artifact'));
+    check('Hinweis verlinkt die Online-Fassung', await page.evaluate(() => { const a = document.querySelector('.only-artifact a'); return !!a && /^https:\/\/[a-z0-9-]+\.github\.io\/AlpiNav\/$/.test(a.href) && a.target === '_blank'; }));
     await page.screenshot({ path: path.join(OUT, '61-artefakt-karte.png') });
 
     // Höhen aus dem mitgelieferten Gelände (Stufe 10, rund 50 m je Bildpunkt: Gipfel fallen etwas zu tief aus)

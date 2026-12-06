@@ -1485,7 +1485,7 @@
       setTimeout(function () { $('splash').hidden = true; }, 500);
       if (ARTIFACT) {
         if (!store.get('hint-artifact', false)) {
-          notice('Im Artefakt zeigt AlpiNav das Relief mit mitgeliefertem Gelände. Landeskarte, Luftbild und ICAO-Karte von swisstopo lädt nur die Datei AlpiNav.html.', 'artifact');
+          notice('Im Artefakt zeigt AlpiNav das Relief mit mitgeliefertem Gelände. Landeskarte, Luftbild, ICAO-Karte und Live-Wetter gibt es in der Online-Fassung (Link im Reiter «Karte») und in der Datei AlpiNav.html.', 'artifact');
         }
       } else if (!swisstopoOk) {
         notice(dem ? 'Die swisstopo-Karten sind im Moment nicht erreichbar, darum wird nur das Relief gezeigt. Sobald die Verbindung steht, lädt die App Landeskarte, Luftbild und ICAO-Karte von selbst.'
