@@ -636,7 +636,7 @@
       if (plan.wps.length < 2) { say('warn', 'Die Route braucht mindestens zwei Punkte.'); return; }
       var text = X.routeString(route());
       L.copyText(text).then(function (ok) { say(ok ? 'good' : 'warn', ok ? 'Routentext kopiert: ' + text : 'Kopieren nicht möglich. Routentext: ' + text); });
-    } }, [el('span', { text: 'Routentext kopieren' }), el('small', { text: 'für SkyDemon, FliteDeck, Flugplan' })]));
+    } }, [el('span', { text: 'Routentext kopieren' }), el('small', { text: 'zum Einfügen in ForeFlight, SkyDemon oder den Flugplan' })]));
     $('plan-import').addEventListener('change', function () {
       var file = this.files && this.files[0], input = this; if (!file) return;
       if (file.size > 3 * 1024 * 1024) { say('bad', 'Die Datei ist zu gross für eine Route.'); input.value = ''; return; }
