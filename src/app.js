@@ -312,6 +312,22 @@
     return style;
   }
 
+  /* Vektordaten der Basiskarte von swisstopo: Wanderwege mit ihrer Kategorie, Pisten, Rollwege, Vorfelder und Gebäude mit Höhe.
+   * Eine Quelle für alle Teile, die sie brauchen (Wanderwege zu Fuss, Flugplätze in 3D in der Luft); geladen wird erst, wenn eine
+   * sichtbare Ebene sie braucht. Gezählt wird, ob Kacheln kommen: antwortet der Dienst gar nicht, fallen die Teile zurück. */
+  var VT_ID = 'swisstopo-vt', vtState = { ok: false, errors: 0 };
+  function swisstopoVt() {
+    if (!map || ARTIFACT) return null;
+    if (!map.getSource(VT_ID)) {
+      map.addSource(VT_ID, { type: 'vector', minzoom: 0, maxzoom: 14, bounds: [5.8, 45.7, 10.6, 47.9],
+        tiles: [0, 1, 2, 3, 4].map(function (i) { return 'https://vectortiles' + i + '.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf'; }),
+        attribution: '© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>' });
+      map.on('sourcedata', function (e) { if (e && e.sourceId === VT_ID && e.tile && e.tile.state === 'loaded' && !vtState.ok) { vtState.ok = true; L.emit('swisstopo-vt', true); } });
+      map.on('error', function (e) { if (e && e.sourceId === VT_ID && !vtState.ok && ++vtState.errors === 6) L.emit('swisstopo-vt', false); });
+    }
+    return VT_ID;
+  }
+
   /* Die Karte zeigt eine Ebene nur, wenn ihr Teil der App sie will und der Modus sie zulässt */
   var wish = {}, setLayout = null;
   function maskMap() {
@@ -2126,6 +2142,7 @@
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
       search: { local: localSearch, remote: swisstopoSearch, pin: searchPin, lake: flyToLake },
       setMouse: setMouse, openSection: openSection, closeMenus: closeMenus,
+      swisstopoVt: swisstopoVt, vtState: function () { return { ok: vtState.ok, failed: !vtState.ok && vtState.errors >= 6, errors: vtState.errors }; },
       mode: function () { return settings.mode; }, setMode: setMode, modeOk: modeOk, tabOk: tabOk, showStart: showStart, startOpen: startOpen, layerWish: function (id) { return wish[id]; },
       extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
       layers: { basemaps: BASEMAPS, overlays: OVERLAYS, poi: POI_TOGGLES, thumb: basemapThumb, iconUrl: ICON_URL },

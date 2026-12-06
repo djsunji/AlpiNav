@@ -310,7 +310,7 @@
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Lufträume in 3D.' : !app.dem() ? 'Ohne 3D-Gelände werden die Lufträume nicht als Körper gezeigt.' : !prefs.on ? '' :
       state === 'loading' ? 'Die Lufträume werden geladen …' : state === 'error' ? error :
-      state === 'ready' ? n + ' von ' + feats.length + ' Lufträumen des BAZL, Stand ' + L.localDay(loadedAt) + '. Flugflächen mit Normdruck umgerechnet. Massgebend sind ICAO-Karte, VFR Manual und DABS.' + (error ? ' ' + error : '') : '';
+      state === 'ready' ? n + ' von ' + feats.length + ' Lufträumen des BAZL, Stand ' + L.localDay(loadedAt) + ' Flugflächen mit Normdruck umgerechnet. Massgebend sind ICAO-Karte, VFR Manual und DABS.' + (error ? ' ' + error : '') : '';
   }
   function buildUi() {
     var host = L.$('airspace3d-box'); if (!host) return;

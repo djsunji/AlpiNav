@@ -17,9 +17,10 @@
         url: function (z, x, y) { var r = own.ranges[z]; return (r && x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]) ? base + z + '/' + x + '/' + y + '.' + (own.ext || 'webp') : null; } };
       for (var z = own.maxzoom; z >= own.minzoom; z--) src.zooms.push(z);
     } else {
-      var tpl = dem.spec.tiles[0], size = dem.spec.tileSize || 256, top = size >= 512 ? 10 : 11;
-      src = { size: size, zooms: [top, top - 1, top - 2, top - 3],
+      var tpl = dem.spec.tiles[0], size = dem.spec.tileSize || 256, top = size >= 512 ? 10 : 11, max = dem.spec.maxzoom || top;
+      src = { size: size, zooms: [top, top - 1, top - 2, top - 3], fine: [],
         url: function (z, x, y) { return tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y); } };
+      for (var f = max; f > top; f--) src.fine.push(f);          // feinere Stufen für Wanderwege: dort zählen Höhenmeter auf kurzen Strecken
     }
   }
   function ready() { return !!src; }
@@ -77,19 +78,20 @@
     }
     return null;
   }
-  /* Höhen an vielen Punkten: alle nötigen Kacheln zuerst laden */
-  function many(points) {
+  /* Höhen an vielen Punkten: alle nötigen Kacheln zuerst laden. opts.fine: mit den feinsten Stufen beginnen (Wanderwege) */
+  function many(points, opts) {
     if (!src) return Promise.resolve(points.map(function () { return null; }));
     // Feinste Stufe, bei der alle nötigen Kacheln zusammen in den Zwischenspeicher passen (lange Strecken: gröber)
+    var list = opts && opts.fine && src.fine ? src.fine.concat(src.zooms) : src.zooms;
     var zi = 0, z, need, keys;
     for (;;) {
-      z = src.zooms[zi]; need = {};
+      z = list[zi]; need = {};
       points.forEach(function (p) { var t = tileAt(p[0], p[1], z); need[t.x + '/' + t.y] = [t.x, t.y]; });
       keys = Object.keys(need);
-      if (keys.length <= MAX - 8 || zi >= src.zooms.length - 1) break;
+      if (keys.length <= MAX - 8 || zi >= list.length - 1) break;
       zi++;
     }
-    var next = zi + 1;
+    var next = Math.max(0, src.zooms.indexOf(z) + 1);          // fehlt eine Kachel, die nächst gröbere Stufe
     return Promise.all(keys.map(function (k) { return load(z, need[k][0], need[k][1]); })).then(function (tiles) {
       var got = {};
       tiles.forEach(function (e, i) { got[keys[i]] = e; });

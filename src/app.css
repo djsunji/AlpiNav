@@ -1292,3 +1292,111 @@ body.sorting-wps { user-select: none; -webkit-user-select: none; }
 :root[data-theme="dark"] .start-sub, :root[data-theme="dark"] .sp-d, :root[data-theme="dark"] .start-skip { color: #94a3b8; }
 @media (prefers-reduced-motion: reduce) { :root[data-start="open"] .start, .start-card { animation: none; } .start-pick { transition: none; } }
 
+
+/* ---------- Wandern: Kategorien, Abschnitt, Planer, Höhenprofil ---------- */
+/* Farben wie die Wegweiser: gelb, weiss-rot-weiss, weiss-blau-weiss */
+.hk-hiking { background: #f2b100; }
+.hk-mountain_hiking { background: #d71f2e; }
+.hk-alpine_hiking { background: #1f56c9; }
+.hk-sw { flex: none; display: inline-block; width: 22px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(16, 28, 39, .22); }
+.hk-sw.hk-mountain_hiking { background: linear-gradient(90deg, #fff 0 30%, #d71f2e 30% 70%, #fff 70%); }
+.hk-sw.hk-alpine_hiking { background: linear-gradient(90deg, #fff 0 30%, #1f56c9 30% 70%, #fff 70%); }
+.hike-kinds { margin: 10px 0 0; padding: 0; border: 0; min-width: 0; }
+.hike-kinds legend { margin-bottom: 4px; padding: 0; color: var(--ink-3); }
+.hk-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-s); cursor: pointer; }
+.hk-row:hover { background: var(--paper-2); }
+.hk-row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--walk); }
+.hk-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.hk-t b { font-weight: 650; }
+.hk-t small { font-size: 11.5px; color: var(--ink-3); }
+:root[data-mode="fuss"] .checks input[type="checkbox"]:checked { background: var(--walk); }
+
+#hike-box { margin-top: 4px; }
+.hike-head { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; }
+.hike-head strong { font-size: 15px; letter-spacing: -.005em; }
+.hike-head .badge { margin-left: auto; }
+.hp-ends { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.hp-end { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 4px 4px 4px 9px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--paper); }
+.hp-end.empty { border-style: dashed; background: transparent; }
+.hp-dot { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 2px var(--paper); }
+.hp-dot.hp-a { background: var(--walk); }
+.hp-dot.hp-b { background: #0f172a; }
+.hp-end.empty .hp-dot { background: var(--paper-3); color: var(--ink-3); }
+.hp-go { flex: 1; min-width: 0; min-height: 36px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 4px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.hp-go:hover:not(:disabled) { background: var(--paper-2); }
+.hp-go:disabled { cursor: default; color: var(--ink-3); }
+.hp-go b { font-size: 12px; font-weight: 650; color: var(--ink-3); }
+.hp-go span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.hp-end.empty .hp-go span { font-weight: 500; }
+.hp-x { flex: none; width: 36px; height: 36px; }
+.hike-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 12px 0 10px; }
+.hike-facts > div { min-width: 0; padding: 7px 9px 8px; border-radius: var(--radius-s); background: var(--paper-2); }
+.hike-facts dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ink-3); }
+.hike-facts dd { margin: 1px 0 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hike-kinds-bar { display: flex; height: 8px; margin: 2px 0 6px; overflow: hidden; border-radius: 4px; background: var(--paper-3); }
+.hike-kinds-bar > span { min-width: 3px; }
+.hike-kinds-bar > span + span { box-shadow: -2px 0 0 var(--paper); }
+.hike-kinds-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); }
+.hike-kinds-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hike-prof { margin: 10px 0 0; }
+.hp-svg { display: block; width: 100%; height: 56px; overflow: visible; }
+.hike-prof.big .hp-svg { height: 84px; }
+.hp-area { fill: color-mix(in srgb, var(--walk) 16%, transparent); stroke: none; }
+.hp-line { fill: none; stroke: var(--walk); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.hp-t { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.hp-t span:nth-child(2) { text-align: center; }
+.pop .hike-prof { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+@media (max-width: 380px) { .hike-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------- Hütten in der Nähe ---------- */
+.hut-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.hut-row { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 8px; border: 0; border-radius: var(--radius-s); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.hut-row:hover { background: var(--paper-2); }
+.hut-dot { flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px rgba(16, 28, 39, .18); }
+.hut-dot.sac { background: #c8102e; }
+.hut-dot.other { background: #8a5a2b; }
+.hut-dot.biwak { background: #475569; border-radius: 50%; }
+.hut-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.hut-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.hut-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-3); }
+.hut-d { flex: none; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* ---------- Flugschulen ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 17px; background: var(--paper); color: var(--ink-2);
+  font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer;
+}
+.chip b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.chip:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.school-airports { margin: 10px 0 4px; }
+.school-ap-head { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; }
+.school-ap-head h2.school-ap { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--f-body); font-stretch: normal; font-size: 16px; font-weight: 700; letter-spacing: -.005em; text-transform: none; color: var(--ink); }
+.school-ap-head .btn { flex: none; min-height: 32px; padding: 0 10px; }
+.school-list { display: flex; flex-direction: column; gap: 10px; }
+.school { padding: 12px 14px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+.school-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+.school-head h3 { margin: 0; font-size: 15px; line-height: 1.3; }
+.school-kind { color: var(--ink-3); }
+.school-offers { margin: 6px 0 0; color: var(--ink-2); }
+.school-fleet { width: 100%; margin: 10px 0 0; border-collapse: collapse; font-size: 13px; }
+.school-fleet caption { margin-bottom: 4px; text-align: left; color: var(--ink-3); }
+.school-fleet thead th { padding: 0 0 4px; border-bottom: 1px solid var(--line); text-align: left; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.school-fleet thead th:last-child:not(:first-child) { text-align: right; }
+.school-fleet td { padding: 6px 0; border-bottom: 1px solid var(--paper-3); vertical-align: top; }
+.school-fleet tr:last-child td { border-bottom: 0; }
+.school-fleet td:first-child { display: flex; flex-direction: column; }
+.sf-type { font-weight: 650; }
+.sf-reg { font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sf-note { font-size: 11.5px; color: var(--ink-2); }
+.sf-price { padding-left: 12px !important; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.school-prices { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius-s); background: var(--paper-2); font-size: 13px; }
+.school-prices > div { display: contents; }
+.school-prices dt { padding: 3px 0; color: var(--ink-2); }
+.school-prices dd { margin: 0; padding: 3px 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.school-terms { margin: 8px 0 0; }
+.school-src { margin: 8px 0 0; overflow-wrap: anywhere; }
+.school-links { margin-top: 10px; }
+.school-links .btn { min-height: 32px; padding: 0 12px; }
