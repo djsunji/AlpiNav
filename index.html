@@ -1706,7 +1706,8 @@ body.sorting-wps { user-select: none; -webkit-user-select: none; }
       VFR Manual und DABS.</p>
     <p class="small only-file">Das Wetter in 3D ist von Anfang an eingeschaltet und lässt sich im Reiter «Wetter» abschalten. Es zeigt Wolken
       und Niederschlag aus dem Modell ICON-CH1 auf einem Raster von rund 20 km. Die Form der Wolken ist ein Muster für den Bedeckungsgrad, kein Abbild einzelner Wolken, und die Werte sind eine
-      Vorhersage, kein Messwert.</p>
+      Vorhersage, kein Messwert. Das Muster zieht leise mit dem Wind der Bergstationen, schneller als in Wirklichkeit, und verändert dabei
+      langsam seine Form. Ist im System «Bewegung reduzieren» eingestellt, steht es still, ebenso nach drei Minuten ohne Bedienung.</p>
     <p class="small only-file"><b>Hochnebel</b> erkennt AlpiNav aus den Messwerten von MeteoSchweiz: Stationen unter der Decke melden feuchte Luft
       und keine Sonne, Stationen darüber trockene Luft und Sonne. Dazwischen liegt die Obergrenze. Die Decke erscheint als Nebelmeer auf dieser
       Höhe, das Gelände ragt heraus. Die Untergrenze stammt aus den METAR der Flugplätze unter der Decke. Das ist eine Schätzung aus
@@ -4863,7 +4864,8 @@ window.ALPINAV_CONFIG = {
  * Wie die Routen in 3D zeichnet diese Schicht selbst, mit den Kameradaten und dem Tiefenbild des Geländes: Berge verdecken,
  * was hinter ihnen liegt. Gezeichnet werden Dreiecksnetze mit Farbe je Eckpunkt. Vier Arten:
  *   0 Fläche          Farbe und Deckkraft wie angegeben
- *   1 Wolke           fleckiges Muster, die Deckkraft je Eckpunkt ist der Bedeckungsgrad
+ *   1 Wolke           fleckiges Muster, die Deckkraft je Eckpunkt ist der Bedeckungsgrad; das Muster zieht leise mit dem Wind
+ *                     und verändert dabei langsam seine Form
  *   2 Niederschlag    fallende Streifen auf senkrechten Flächen
  *   3 Wand            wie Fläche, mit feiner senkrechter Schraffur (Luftraumgrenzen)
  * Gruppen (zum Beispiel «airspace», «clouds», «rain») werden einzeln gesetzt, ein- und ausgeblendet. */
@@ -4873,7 +4875,13 @@ window.ALPINAV_CONFIG = {
   var ID = 'meshes-3d', MAX_VERTS = 65000;
   var map = null, gl = null, res = null, attached = false, before = null, enabled = true;
   var groups = {}, order = [];
-  var info = { frames: 0, draws: 0, tris: 0, error: '' }, t0 = Date.now(), animate = true, timer = 0;
+  var info = { frames: 0, draws: 0, tris: 0, error: '' }, animate = true, timer = 0;
+  /* Bewegung: eine eigene Uhr, die nur läuft, solange sich etwas bewegen darf. Die Wolken ziehen mit dem Wind (flow[0], flow[1]
+   * in km nach Ost und Nord) und verformen sich dabei langsam (flow[2]). Nach einer Pause geht es ohne Sprung weiter. Keine
+   * Bewegung bei «Bewegung reduzieren» im System, im Hintergrund und nach drei Minuten ohne Bedienung: das schont den Akku. */
+  var clock = 0, last = 0, flow = [0, 0, 0], wind = [0, 0], idleAt = Date.now(), asleep = false;
+  var IDLE_MS = 180000, EVO = 0.006;
+  var calmQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   var VS = [
     'precision highp float;',
@@ -4883,7 +4891,7 @@ window.ALPINAV_CONFIG = {
     'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; }'].join('\n');
   var FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
-    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param;',
+    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow;',
     'varying vec4 v_color; varying vec2 v_uv; varying float v_alt;',
     'float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }',
     'float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
@@ -4891,8 +4899,10 @@ window.ALPINAV_CONFIG = {
     'float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.0, 31.0); a *= 0.5; } return v; }',
     'void main() {',
     '  vec3 rgb = v_color.rgb; float alpha = v_color.a;',
-    '  if (u_mode > 0.5 && u_mode < 1.5) {',                         // Wolke: u_param = (Schale 0 unten .. 1 oben, Deckkraft, Grösse der Flecken in km, Zug)
-    '    vec2 p = v_uv / u_param.z + vec2(u_time * u_param.w, 0.0);',
+    '  if (u_mode > 0.5 && u_mode < 1.5) {',                         // Wolke: u_param = (Schale 0 unten .. 1 oben, Deckkraft, Grösse der Flecken in km, Anteil am Zug)
+    '    vec2 q = (v_uv - u_flow.xy * u_param.w) / u_param.z;',          // das Muster zieht mit dem Wind
+    '    float sw = noise(q * 0.4 + u_flow.z) * 6.2832;',               // und verformt sich dabei langsam: jede Stelle wandert ein wenig im Kreis
+    '    vec2 p = q + vec2(cos(sw), sin(sw)) * 0.22;',
     '    float n = fbm(p) + 0.07 * (noise(p * 6.0 + 3.7) - 0.5);',
     '    float cover = v_color.a;',                                 // Bedeckungsgrad 0..1: so viel der Fläche soll Wolke sein
     '    float t = 0.47 - (cover - 0.5) * 0.40 - smoothstep(0.85, 1.0, cover) * 0.22 + u_param.x * 0.13;',     // obere Schalen sind kleiner: so wölben sich die Wolken
@@ -4932,7 +4942,7 @@ window.ALPINAV_CONFIG = {
     gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
     var u = {};
-    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
     var vao = null;
     if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
     else {
@@ -4978,12 +4988,14 @@ window.ALPINAV_CONFIG = {
     list.sort(function (a, b) { return a.z - b.z; });
     var m = R.matrixFrom(main), zoom = map.getZoom(), lat = map.getCenter().lat, cam = R.camera();
     var px = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, zoom));
+    advance(px);
     px = Math.pow(2, Math.round(Math.log(px) / Math.LN2 * 2) / 2);                 // in halben Stufen, damit Muster beim Zoomen nicht fliessen
     var saved = null;
     if (!res.vao) { saved = []; for (var i = 0; i < 3; i++) saved.push(gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_ENABLED)); }
     gl.useProgram(res.p);
     gl.uniformMatrix4fv(res.u.u_matrix, false, new Float32Array(m));
-    gl.uniform1f(res.u.u_time, animate ? ((Date.now() - t0) / 1000) % 3600 : 0);
+    gl.uniform1f(res.u.u_time, clock % 3600);
+    gl.uniform3f(res.u.u_flow, flow[0], flow[1], flow[2]);
     gl.uniform1f(res.u.u_px, px);
     gl.uniform1f(res.u.u_camalt, cam ? cam.alt_m : 1e9);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
@@ -5080,17 +5092,33 @@ window.ALPINAV_CONFIG = {
 
   /* ---------- Schnittstelle ---------- */
   function group(name) {
-    if (!groups[name]) { groups[name] = { name: name, meshes: [], gpu: null, opacity: 1, visible: true, z: order.length, moving: false }; order.push(name); }
+    if (!groups[name]) { groups[name] = { name: name, meshes: [], gpu: null, opacity: 1, visible: true, z: order.length, moving: 0 }; order.push(name); }
     return groups[name];
   }
   function repaint() { if (map && attached) map.triggerRepaint(); }
-  function tick() {            // bewegte Muster (Niederschlag) brauchen laufend neue Bilder
+  /* Darf sich gerade etwas bewegen? */
+  function live() { return animate && attached && enabled && !asleep && !document.hidden && !(calmQuery && calmQuery.matches); }
+  /* Die Uhr der Bewegung weiterstellen, bei jedem Bild. mpp: Meter je Bildpunkt in der Mitte der Karte. */
+  function advance(mpp) {
+    var now = performance.now(), dt = last ? Math.min(0.25, Math.max(0, (now - last) / 1000)) : 0;
+    last = now;
+    if (!dt || !live()) return;
+    var k = Math.max(0.4, Math.min(2.4, Math.sqrt(mpp / 100)));          // herausgezoomt etwas schneller, aus der Nähe langsamer: so bleibt der Zug überall dezent
+    clock += dt; flow[0] += wind[0] * k * dt; flow[1] += wind[1] * k * dt; flow[2] += EVO * dt;
+  }
+  function tick() {            // bewegte Muster brauchen laufend neue Bilder: Niederschlag öfter, Wolken und Nebel seltener
     clearTimeout(timer); timer = 0;
-    if (!animate || !attached || !enabled || document.hidden) return;
-    var need = order.some(function (n) { var g = groups[n]; return g.moving && g.visible && g.opacity > 0.003 && g.meshes.length; });
-    if (!need) return;
+    if (!live()) return;
+    if (Date.now() - idleAt > IDLE_MS) { asleep = true; return; }          // lange keine Bedienung: anhalten
+    var ms = 0;
+    order.forEach(function (n) { var g = groups[n]; if (g.moving && g.visible && g.opacity > 0.003 && g.meshes.length) ms = ms ? Math.min(ms, g.moving) : g.moving; });
+    if (!ms) return;
     repaint();
-    timer = setTimeout(tick, 90);
+    timer = setTimeout(tick, ms);
+  }
+  function wake() {            // jemand bedient die App: die Bewegung läuft (wieder)
+    idleAt = Date.now();
+    if (asleep) { asleep = false; last = 0; tick(); }
   }
   function set(name, meshes, opts) {
     var g = group(name);
@@ -5103,7 +5131,7 @@ window.ALPINAV_CONFIG = {
     if (o && typeof o.opacity === 'number' && isFinite(o.opacity)) g.opacity = Math.max(0, Math.min(1, o.opacity));
     if (o && o.visible !== undefined) g.visible = !!o.visible;
     if (o && typeof o.z === 'number') g.z = o.z;
-    if (o && o.moving !== undefined) g.moving = !!o.moving;
+    if (o && o.moving !== undefined) g.moving = o.moving === true ? 90 : Math.max(0, +o.moving || 0);          // Abstand der Bilder in ms, 0: steht still
     repaint(); tick();
   }
   function attach(m, beforeId) {
@@ -5117,7 +5145,10 @@ window.ALPINAV_CONFIG = {
     add();
     map.on('webglcontextrestored', function () { res = null; order.forEach(function (n) { groups[n].gpu = null; }); setTimeout(function () { add(); repaint(); }, 0); });
     map.on('styledata', function () { if (attached && !map.getLayer(ID)) add(); });
-    document.addEventListener('visibilitychange', tick);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) tick(); else wake(); });
+    ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart'].forEach(function (t) { window.addEventListener(t, wake, { passive: true, capture: true }); });
+    map.on('movestart', wake);
+    if (calmQuery) { if (calmQuery.addEventListener) calmQuery.addEventListener('change', tick); else if (calmQuery.addListener) calmQuery.addListener(tick); }
     return attached;
   }
 
@@ -5125,11 +5156,14 @@ window.ALPINAV_CONFIG = {
     id: ID, attach: attach, set: set, style: style, builder: builder, triangulate: triangulate,
     clear: function (name) { set(name, []); },
     ready: function () { return attached && enabled; },
-    /* Bewegte Muster anhalten (für Bildschirmfotos und Tests) oder wieder laufen lassen */
-    animate: function (on) { animate = !!on; repaint(); tick(); },
+    /* Bewegte Muster anhalten und auf den Anfang stellen (für Bildschirmfotos und Tests) oder wieder laufen lassen */
+    animate: function (on) { animate = !!on; if (!animate) { clock = 0; flow = [0, 0, 0]; } last = 0; repaint(); tick(); },
+    /* Zug der Wolken in km/s nach Ost und Nord, bei rund 100 m je Bildpunkt; [0, 0]: sie ziehen nicht, verformen sich nur */
+    wind: function (vx, vy) { wind = [isFinite(vx) ? +vx : 0, isFinite(vy) ? +vy : 0]; },
     stats: function () {
-      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, tris: info.tris, animate: animate, groups: {} };
-      order.forEach(function (n) { var g = groups[n]; o.groups[n] = { meshes: g.meshes.length, verts: g.meshes.reduce(function (s, m) { return s + m.verts; }, 0), tris: g.meshes.reduce(function (s, m) { return s + m.idx.length / 3; }, 0), opacity: g.opacity, visible: g.visible }; });
+      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, tris: info.tris, animate: animate, groups: {},
+        motion: { live: live(), ticking: !!timer, asleep: asleep, calm: !!(calmQuery && calmQuery.matches), clock: clock, flow: flow.slice(), wind: wind.slice() } };
+      order.forEach(function (n) { var g = groups[n]; o.groups[n] = { meshes: g.meshes.length, verts: g.meshes.reduce(function (s, m) { return s + m.verts; }, 0), tris: g.meshes.reduce(function (s, m) { return s + m.idx.length / 3; }, 0), opacity: g.opacity, visible: g.visible, moving: g.moving }; });
       return o;
     }
   };
@@ -5879,8 +5913,9 @@ window.ALPINAV_CONFIG = {
   }
 
   var CH_EXTREMES = [[5.956, 46.13], [6.87, 47.5], [7.56, 47.6], [8.57, 47.808], [9.67, 47.55], [10.492, 46.61], [10.13, 46.22], [9.02, 45.818], [7.04, 45.87], [6.14, 46.2]];
-  function homeCamera() {
-    // Schrägansicht, in der die ganze Schweiz neben dem Bedienfeld Platz hat: Zoom und Mitte schrittweise anpassen.
+  var TILT = 50;          // Schrägansicht («3D»); beim Start zeigt die Karte die Schweiz von oben, wie eine gewöhnliche Karte
+  function homeCamera(pitch) {
+    // Ansicht, in der die ganze Schweiz neben dem Bedienfeld Platz hat: Zoom und Mitte schrittweise anpassen.
     var pad = panelPadding(), box = map.getContainer();
     var w = box.clientWidth, h = box.clientHeight;
     var area = { l: pad.left + 22, r: w - 58, t: 70, b: h - 70 };
@@ -5890,7 +5925,7 @@ window.ALPINAV_CONFIG = {
       if (area.b - area.t < 150) area.t = Math.max(104, area.b - 150);
     }
     var keep = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
-    var cam = { center: [8.22, 46.8], zoom: 9, pitch: 50, bearing: 0, padding: pad };
+    var cam = { center: [8.22, 46.8], zoom: 9, pitch: pitch === undefined ? 0 : pitch, bearing: 0, padding: pad };
     for (var i = 0; i < 160; i++) {
       map.jumpTo(cam);
       var xs = [], ys = [];
@@ -5906,7 +5941,7 @@ window.ALPINAV_CONFIG = {
     return cam;
   }
   function goHome(animate) {
-    var cam = homeCamera();
+    var cam = homeCamera(map.getPitch() > 5 ? TILT : 0);          // von oben bleibt von oben, schräg bleibt schräg
     if (animate === false) map.jumpTo(cam); else kam.fly(cam, 2000);
   }
 
@@ -5916,9 +5951,12 @@ window.ALPINAV_CONFIG = {
    * Bildrand statt in der Mitte, bis man die Karte von Hand bewegt. Darum wird die Höhe der Mitte nachgeführt, sobald die Karte steht
    * und wenn neue Höhenkacheln eintreffen, bei grossen Sprüngen in einer kurzen, weichen Bewegung. */
   var lifting = 0, lifts = 0, LIFT = { alpiLift: true };          // lifts: Nachführungen seit der letzten Fahrt der Kamera
+  // Jede Nachführung ist für MapLibre ein Sprung der Kamera, und ein Sprung bricht eine Geste ab, die eben erst beginnt: wer die Karte
+  // gerade anfasst (Maustaste oder Finger unten, die Bewegung noch nicht erkannt), verlöre sie. Solange bleibt die Höhe, wie sie ist.
+  var grabbed = 0;
   var groundSoon = debounce(groundCenter, 120);
   function groundCenter() {
-    if (!map || !dem || lifting || map.isMoving() || !map.getCenterClampedToGround() || document.body.classList.contains('flying')) return;
+    if (!map || !dem || lifting || grabbed || map.isMoving() || !map.getCenterClampedToGround() || document.body.classList.contains('flying')) return;
     // In der Übersicht spielt die Höhe der Mitte keine Rolle, und die groben Höhenkacheln liefern dort je nach Höhe der Kamera einen
     // anderen Wert: die Kamera pendelte sonst endlos auf und ab. Darum erst ab Zoom 7 und je Fahrt der Kamera höchstens dreimal.
     if (map.getZoom() < 7 || lifts >= 3) return;
@@ -5927,7 +5965,7 @@ window.ALPINAV_CONFIG = {
     var t0 = 0, ms = Math.abs(want - have) > 60 ? camMs(450) : 0;
     var step = function (now) {
       if (!t0) t0 = now;
-      if (!map || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
+      if (!map || grabbed || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
       var k = ms ? Math.min(1, (now - t0) / ms) : 1;
       map.setCenterElevation(have + (want - have) * easeInOut(k), LIFT);
       if (k < 1) { lifting = requestAnimationFrame(step); return; }
@@ -6952,6 +6990,13 @@ window.ALPINAV_CONFIG = {
     map.on('moveend', function () { if (!popup || popupUser || lifting) return; if (popupInView()) popupSeen = true; else if (popupSeen) popupUser = true; });
     map.on('movestart', function (e) { if (!e || !e.alpiLift) lifts = 0; });          // eine neue Fahrt: die Höhe darf wieder nachgeführt werden
     map.on('moveend', groundSoon);
+    // Finger oder Maustaste auf der Karte: siehe grabbed. Losgelassen ohne Bewegung (ein Klick) holt die Nachführung nach.
+    var pointers = {};
+    map.getCanvasContainer().addEventListener('pointerdown', function (ev) { pointers[ev.pointerId] = 1; grabbed = Object.keys(pointers).length; }, true);
+    ['pointerup', 'pointercancel'].forEach(function (t) {
+      window.addEventListener(t, function (ev) { if (!pointers[ev.pointerId]) return; delete pointers[ev.pointerId]; grabbed = Object.keys(pointers).length; if (!grabbed) groundSoon(); }, true);
+    });
+    window.addEventListener('blur', function () { if (grabbed) { pointers = {}; grabbed = 0; groundSoon(); } });
     map.on('sourcedata', function (e) { if (e && e.sourceId === 'dem' && e.tile) groundSoon(); });
     map.on('error', function (e) {
       // Kacheln ausserhalb der Abdeckung oder ein Dienst, der gerade nicht antwortet: kein Abbruch
@@ -7045,7 +7090,7 @@ window.ALPINAV_CONFIG = {
     try { useHash = window.top === window.self; } catch (e) { useHash = false; }
     map = new maplibregl.Map({
       container: 'map', style: buildStyle(),
-      center: [8.23, 46.62], zoom: 7.2, pitch: 50, bearing: 0,
+      center: [8.23, 46.62], zoom: 7.2, pitch: 0, bearing: 0,
       minZoom: 5.6, maxZoom: ARTIFACT ? 13.4 : 17, maxPitch: 80,
       maxBounds: ARTIFACT ? [[2.2, 42.4], [14.3, 51.0]] : [[0.8, 41.6], [15.9, 51.6]],          // in der Höhe grosszügig: auf einem hohen Handybildschirm hat sonst nicht die ganze Schweiz Platz
       hash: useHash, attributionControl: false, fadeDuration: 150, cancelPendingTileRequestsWhileZooming: true
@@ -7063,7 +7108,7 @@ window.ALPINAV_CONFIG = {
     map.addControl(new ButtonControl([
       { title: 'Ganze Schweiz zeigen', svg: iconHome, run: function () { goHome(true); } },
       { title: 'Zwischen Ansicht von oben und Schrägansicht wechseln', text: '3D',
-        init: function (b) { map.on('pitchend', function () { b.setAttribute('aria-pressed', String(map.getPitch() > 5)); }); b.setAttribute('aria-pressed', 'true'); },
+        init: function (b) { var mark = function () { b.setAttribute('aria-pressed', String(map.getPitch() > 5)); }; map.on('pitchend', mark); map.on('moveend', mark); mark(); },
         run: function () { kam.ease({ pitch: map.getPitch() > 5 ? 0 : 60 }, 1100); } }
     ], 'ctrl-view'), 'top-right');
     if (document.fullscreenEnabled) map.addControl(new maplibregl.FullscreenControl(), 'top-right');
@@ -7121,7 +7166,7 @@ window.ALPINAV_CONFIG = {
       setMouse: setMouse, openSection: openSection, closeMenus: closeMenus,
       extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
       layers: { basemaps: BASEMAPS, overlays: OVERLAYS, poi: POI_TOGGLES, thumb: basemapThumb, iconUrl: ICON_URL },
-      gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
+      gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, grabbed: function () { return grabbed > 0; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
       state: function () { return { dem: dem ? dem.id : null, swisstopo: swisstopoOk, period: period, gafor: gafor, settings: settings, selectedRoute: selectedRoute }; } };
   }
 
@@ -8316,16 +8361,17 @@ window.ALPINAV_CONFIG = {
     }
     return any ? b.done() : [];
   }
+  /* Die vierte Zahl je Schale: wie stark sie mit dem Wind zieht. Höhere Wolken ziehen schneller, der Hochnebel zieht nicht. */
   function cloudMeshes(f) {
     var out = [], s;
     // von unten nach oben: so mischen sich die Schalen richtig, wenn man von oben auf die Wolken schaut
     for (s = 0; s < LOW.shells; s++) (function (t) {
-      out = out.concat(shell([t, LOW.opacity, LOW.cell, 0], LOW.color, function (k) { return f.lowAlt[k] + (260 + 620 * f.low[k]) * t; }, function (k) { return f.low[k]; }, 0));
+      out = out.concat(shell([t, LOW.opacity, LOW.cell, 1], LOW.color, function (k) { return f.lowAlt[k] + (260 + 620 * f.low[k]) * t; }, function (k) { return f.low[k]; }, 0));
     })(s / (LOW.shells - 1));
     for (s = 0; s < MID.shells; s++) (function (t) {
-      out = out.concat(shell([t, MID.opacity, MID.cell, 0], MID.color, function (k) { return f.midAlt[k] + MID.thick * t; }, function (k) { return f.mid[k]; }, 311));
+      out = out.concat(shell([t, MID.opacity, MID.cell, 1.25], MID.color, function (k) { return f.midAlt[k] + MID.thick * t; }, function (k) { return f.mid[k]; }, 311));
     })(s / (MID.shells - 1));
-    out = out.concat(shell([0.5, HIGH.opacity, HIGH.cell, 0], HIGH.color, function () { return HIGH.alt; }, function (k) { return f.high[k] * 0.85; }, 733));
+    out = out.concat(shell([0.5, HIGH.opacity, HIGH.cell, 1.6], HIGH.color, function () { return HIGH.alt; }, function (k) { return f.high[k] * 0.85; }, 733));
     return out;
   }
   /* Der gemessene Hochnebel: eine geschlossene Decke in drei Schalen von der Unter- bis zur Obergrenze. Das Gelände ragt heraus. */
@@ -8446,6 +8492,20 @@ window.ALPINAV_CONFIG = {
     } catch (e) { /* ohne Bodenbild bleiben die Körper */ }
   }
   function shown() { return usable() && prefs.on && !!app.dem(); }
+  /* Zug der Wolken: der mittlere Wind der Bergstationen, auf der Karte rund 15-mal so schnell wie in Wirklichkeit, damit man es
+   * sieht. Bei Windstille oder ohne Messwerte ziehen sie nicht, sie verändern nur langsam ihre Form. Ergebnis in km/s (Ost, Nord). */
+  var DRIFT = 0.0075;          // km/s je Knoten
+  function drift() {
+    var T = window.AlpiTurb, list = T && window.ALPINAV_STATIONS && W.state.obs ? T.winds(window.ALPINAV_STATIONS, W.state.obs, Date.now()) : [];
+    if (list.length < 3) return [0, 0];
+    var u = 0, v = 0;
+    list.forEach(function (w) { var r = w.dir * Math.PI / 180; u -= Math.sin(r) * w.kt; v -= Math.cos(r) * w.kt; });          // wohin der Wind weht
+    u /= list.length; v /= list.length;
+    var kt = Math.sqrt(u * u + v * v);
+    if (kt < 3) return [0, 0];
+    var s = Math.min(kt, 45) / kt * DRIFT;
+    return [u * s, v * s];
+  }
   /* Der Hochnebel ist gemessen und gilt für jetzt: bei den Stunden der Vorhersage zeigt die Karte wieder die Wolken des Modells */
   function fogShown() { return shown() && prefs.fog && hour === 0 && !!fogNow && fogNow.any ? fogNow : null; }
   function sync() {
@@ -8458,8 +8518,9 @@ window.ALPINAV_CONFIG = {
     var deck = ff && ff.any ? fogMeshes(ff) : [], clouds = model && prefs.clouds ? cloudMeshes(f) : [], rain = model && prefs.rain ? rainMeshes(f) : [], ground = groundImage(f, deck.length ? fog : null);
     // Von unten nach oben: zuerst das Nebelmeer, dann die Wolken. Der Niederschlag wird danach gezeichnet: so bleiben die Schleier
     // auch beim Blick von oben durch die Wolkendecke sichtbar.
-    M.set('fog', deck, { z: 18, opacity: 1 });
-    M.set('clouds', clouds, { z: 20, opacity: 1 });
+    if (M.wind) M.wind.apply(null, drift());
+    M.set('fog', deck, { z: 18, opacity: 1, moving: 240 });          // Wolken und Nebel bewegen sich langsam: wenige Bilder je Sekunde genügen
+    M.set('clouds', clouds, { z: 20, opacity: 1, moving: 160 });
     M.set('rain', rain, { z: 25, opacity: 1, moving: true });
     setGround(ground);
     built = { clouds: clouds.length, rain: rain.length, fog: deck.length, ground: !!ground };
@@ -9645,7 +9706,8 @@ window.ALPINAV_CONFIG = {
   /* Die Karte läuft mit der Position mit, gleichmässig von Meldung zu Meldung. Solange jemand zoomt oder dreht, wartet sie. */
   function followCamera(prev) {
     var f = S.fix;
-    if (S.follow === 'off' || !f || userBusy || document.body.classList.contains('flying')) return;
+    // Hält jemand die Karte eben fest (Taste oder Finger unten), wartet sie auf die nächste Meldung: eine Fahrt der Kamera bräche die Geste ab
+    if (S.follow === 'off' || !f || userBusy || (app.grabbed && app.grabbed()) || document.body.classList.contains('flying')) return;
     var o = { center: [f.lon, f.lat], duration: prev ? clamp(f.time - prev.time, 400, 1500) : 1800, essential: true };
     if (prev) o.easing = function (t) { return t; };
     else o.zoom = Math.max(map.getZoom(), 11);
