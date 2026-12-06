@@ -84,24 +84,42 @@
   var saved = store.get('trails', {}) || {};
   var prefs = { hike: saved.hike === true, ferrata: saved.ferrata === true };          // beide Ebenen sind aus, bis man sie einschaltet
   var app = null, map = null, ui = {}, list = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, loading = null;
-  var hike = { errors: 0, ok: false, wms: false }, route = null, routeBusy = false, hinted = false;
+  var hike = { errors: 0, ok: false, wms: false, bound: false }, route = null, routeBusy = false, hinted = false;
 
   function savePrefs() { store.set('trails', prefs); }
   function usable() { return !!app && !app.artifact; }
   function before() { return map.getLayer('route-glow') ? 'route-glow' : undefined; }          // unter den Routenlinien, im Stapel der Ebenen auf dem Gelände
 
   /* ---------- Wanderwege ---------- */
+  function hikeSpec(url) {
+    return { type: 'raster', tiles: [url], tileSize: 256, minzoom: 8, maxzoom: 17, bounds: [5.9, 45.8, 10.52, 47.83],
+      attribution: 'Wanderwege: © <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>' };
+  }
+  function hikeLayer() {
+    map.addLayer({ id: 'trails-hike', type: 'raster', source: 'trails-hike', minzoom: HIKE_FROM, layout: { visibility: prefs.hike ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 150 } }, before());
+  }
   function addHike() {
     if (map.getSource('trails-hike')) return;
-    map.addSource('trails-hike', { type: 'raster', tiles: [HIKE_WMTS], tileSize: 256, minzoom: 8, maxzoom: 17, bounds: [5.9, 45.8, 10.52, 47.83],
-      attribution: 'Wanderwege: © <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>' });
-    map.addLayer({ id: 'trails-hike', type: 'raster', source: 'trails-hike', minzoom: HIKE_FROM, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 150 } }, before());
+    map.addSource('trails-hike', hikeSpec(hike.wms ? HIKE_WMS : HIKE_WMTS));
+    hikeLayer();
+    if (hike.bound) return;
+    hike.bound = true;
     // Antwortet der Kacheldienst nicht, liefert der Kartendienst (WMS) dieselbe Ebene
     map.on('sourcedata', function (e) { if (e && e.sourceId === 'trails-hike' && e.tile && e.tile.state === 'loaded') hike.ok = true; });
     map.on('error', function (e) {
       if (!e || e.sourceId !== 'trails-hike' || hike.ok || hike.wms) return;
-      if (++hike.errors >= 6) { hike.wms = true; try { map.getSource('trails-hike').setTiles([HIKE_WMS]); } catch (err) { /* bleibt beim Kacheldienst */ } }
+      if (++hike.errors >= 6) { hike.wms = true; setTimeout(swapHike, 0); }
     });
+  }
+  /* Auf den Kartendienst wechseln: die Quelle neu anlegen und nicht nur ihre Adresse tauschen. Sonst zeichnet die Karte die Kacheln,
+   * die nie geladen waren, als wären sie da, und stolpert darüber. */
+  function swapHike() {
+    try {
+      if (map.getLayer('trails-hike')) map.removeLayer('trails-hike');
+      if (map.getSource('trails-hike')) map.removeSource('trails-hike');
+      map.addSource('trails-hike', hikeSpec(HIKE_WMS));
+      hikeLayer();
+    } catch (err) { /* die Ebene bleibt leer, die Karte läuft weiter */ }
   }
   function hikeHint() {          // eingeschaltet, aber zu weit weg: sagen, warum nichts zu sehen ist
     var far = prefs.hike && map.getZoom() < HIKE_FROM;

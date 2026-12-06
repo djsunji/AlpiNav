@@ -1,9 +1,10 @@
 # AlpiNav – VFR-Karte Schweiz in 3D
 
 VFR-Planungshilfe auf der Basis von swisstopo: die ganze Schweiz als 3D-Karte mit Flugplätzen, Orten, Pässen, Gipfeln,
-den 27 GAFOR-Routen und 18 weiteren Passrouten. Dazu Lufträume und Wetter als Körper in 3D, Live-Wetter, die eigene
-Position, Webcams, ein Routenplaner mit Export für ForeFlight, Garmin und andere Apps, ein Flugmodus zum Einprägen des
-Geländes und ein Konto für die eigenen Routen.
+den 27 GAFOR-Routen und 18 weiteren Passrouten. Dazu Lufträume und Wetter als Körper in 3D, Live-Wetter mit Hochnebel
+und einer Schätzung der Turbulenz im Lee der Berge, die eigene Position, Webcams, Wanderwege und Klettersteige, ein
+Suchfenster für alles, ein Routenplaner mit Export für ForeFlight, Garmin und andere Apps, ein Flugmodus zum Einprägen
+des Geländes und ein Konto für die eigenen Routen.
 
 **Nicht für die Navigation.** Massgebend sind die amtlichen Unterlagen (ICAO-Karte, VFR Manual, DABS, NOTAM) und das
 aktuelle Flugwetter.
@@ -17,13 +18,27 @@ Karten, Luftbild, Gelände und Wetter werden beim Betrachten aus dem Internet ge
 
 | Reiter | Inhalt |
 | --- | --- |
-| **GAFOR** | Die Routen mit Referenzhöhe, Länge und Geländeprofil. Die Farben kommen aus dem eingefügten GAFOR-Bulletin oder aus einer Schätzung mit Modelldaten. In der 3D-Ansicht schwebt jede Route als Band auf ihrer Referenzhöhe, mit einem Vorhang bis zum Boden. Jede Route lässt sich abfliegen oder in den Routenplaner übernehmen. |
-| **Wetter** | METAR und TAF der Flugplätze, im Klartext entschlüsselt, Flugplätze nach Flugwetter eingefärbt. Ebenen auf der Karte: Regenradar als Film, Messwerte von MeteoSchweiz, Höhenwind. Wetter in 3D: Wolken in drei Stockwerken und Niederschlag aus dem Modell ICON-CH1 als Körper über dem Gelände, mit Schatten am Boden und einem Zeitschieber für die nächsten sechs Stunden. Rechner für Dichtehöhe, Seitenwind, Sonne und Dämmerung. |
+| **GAFOR** | Die Routen mit Referenzhöhe, Länge und Geländeprofil. Die Farben kommen aus dem eingefügten GAFOR-Bulletin oder aus einer Schätzung mit Modelldaten. In der 3D-Ansicht schwebt jede Route als Band auf ihrer Referenzhöhe, mit einem Vorhang bis zum Boden. Die Linien sind geglättet: Bögen statt Knicke, ohne Stichstrecken. Jede Route lässt sich abfliegen oder in den Routenplaner übernehmen. Bulletin einfügen, Beispiel laden und Zurücksetzen stehen im Menü «Bulletin und mehr». |
+| **Wetter** | METAR und TAF der Flugplätze, im Klartext entschlüsselt, Flugplätze nach Flugwetter eingefärbt. Ebenen auf der Karte: Regenradar als Film, Messwerte von MeteoSchweiz, Höhenwind. Wetter in 3D, von Anfang an eingeschaltet: Wolken in drei Stockwerken und Niederschlag aus dem Modell ICON-CH1 als Körper über dem Gelände, mit Schatten am Boden und einem Zeitschieber für die nächsten sechs Stunden. Hochnebel als Nebelmeer: die Obergrenze kommt aus den Messwerten der Stationen (Sonne, Feuchte, Temperatur), die Untergrenze aus den METAR. Turbulenz und Rotoren: aus dem Wind der Bergstationen und der Form des Geländes geschätzt, als Farbe im Lee der Kämme, mit Wirbelzeichen an steilen Leehängen und Windpfeilen an den Stationen. Beides sind Schätzungen und ersetzen kein Flugwetter. Rechner für Dichtehöhe, Seitenwind, Sonne und Dämmerung. |
 | **Route** | Routenplaner: Start, Ziel und Zwischenpunkte über die Suche, per Klick in die Karte oder als Koordinaten. Punkte lassen sich mit Maus oder Finger ziehen: die Marke auf der Karte verschieben, den Griff in der Mitte eines Abschnitts herausziehen, um einen Punkt einzufügen, oder die Liste am Griff umsortieren. Flugdurchführungsplan mit Kursen, Missweisung, Wind, Zeit und Treibstoff. Jeder Abschnitt kann eine eigene Flughöhe bekommen (Höhenstufen): mit Steig- und Sinkrate entsteht daraus die Flugbahn, die in 3D über der Karte schwebt und im Höhenprofil über dem Gelände steht, gelb und rot, wo sie ihm zu nahe kommt. Lufträume entlang der Route. Export als Garmin FPL, GPX, KML (mit der Flugbahn in 3D für Google Earth) und Routentext, dazu ein Link, der die Route direkt in ForeFlight öffnet. Import von FPL, GPX, KML und der eigenen Sicherung. Für Jeppesen gibt es keinen eigenen Export mehr: Mobile FliteDeck (2024) und Mobile FliteDeck VFR (2020) sind eingestellt, Nachfolger ist ForeFlight Mobile. |
 | **Flug** | Virtuell über das 3D-Gelände fliegen: frei ab Kartenmitte, über einem Flugplatz oder entlang einer Route mit Autopilot, der bei der eigenen Route die geplante Flugbahn mit ihren Höhenstufen abfliegt. Die Anzeige nennt markante Punkte links, voraus und rechts. |
-| **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Lufträume in 3D (Kontrollzonen, Nahkontrollbezirke und Fluginformationszonen als Körper zwischen Unter- und Obergrenze), eigene Position, Webcams, Markierungen, Überhöhung, Meter oder Fuss, Tempo der Kamera (Ruhig, Normal, Zügig), hell oder dunkel. Ab der Landesgrenze ist die Karte weisslich abgeblendet (abschaltbar). |
+| **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Lufträume in 3D (Kontrollzonen, Nahkontrollbezirke und Fluginformationszonen als Körper zwischen Unter- und Obergrenze), eigene Position, Webcams, Wandern und Klettern (Wanderwege von swisstopo und Klettersteige aus OpenStreetMap, beide zuerst ausgeschaltet), Markierungen, Überhöhung, Meter oder Fuss, Belegung der Maustasten, Tempo der Kamera (Ruhig, Normal, Zügig), hell oder dunkel. Ab der Landesgrenze ist die Karte stark abgedunkelt (abschaltbar). |
 | **Konto** | Anmelden mit E-Mail und Passwort, gespeicherte Routen auf allen Geräten, Sicherung als Datei. |
 | **Info** | Bedienung, Quellen und Lizenzen. |
+
+Die Reiter sind in Abschnitte gegliedert, die sich auf- und zuklappen lassen. Im Titel steht, wie viele Schalter eines
+Abschnitts an sind, und das Gerät merkt sich, was offen war. Am Handy stehen in der Leiste unten GAFOR, Wetter, Route
+und Flug, der Rest liegt unter «Mehr». Aus der Übersicht zeigt die Karte dort nur die Routenlinien, die Wetterpunkte der
+Flugplätze und die grossen Orte, alles Weitere erscheint beim Heranzoomen.
+
+**Suchfenster** (oben): ein Feld für alles. Orte und Adressen von swisstopo, Flugplätze, Gipfel, Pässe, Seen, GAFOR- und
+Passrouten, gespeicherte Routen, Wanderrouten von Wanderland Schweiz, Klettersteige, Webcams (auch mit dem Wort
+«Roundshot»), Koordinaten (Grad oder LV95) und die Ebenen und Funktionen der App. Die Treffer stehen nach Art gruppiert,
+die Knöpfe darüber schränken ein. Die Taste «/» oder Ctrl+K setzt die Eingabe ins Feld.
+
+**Maus:** Die linke Taste dreht und neigt die Karte, die rechte Taste (oder Ctrl mit der linken) verschiebt sie. Der
+Schalter «Maus» unter «Gelände und Ansicht» im Reiter «Karte» stellt auf die übliche Belegung zurück. Am Handy bleibt
+alles wie gewohnt: ein Finger verschiebt, zwei Finger drehen und neigen.
 
 Auf der Karte selbst stehen rechts oben die wichtigsten Knöpfe:
 
@@ -37,7 +52,13 @@ Auf der Karte selbst stehen rechts oben die wichtigsten Knöpfe:
   einer sicheren Seite frei (https oder die Datei auf dem eigenen Rechner).
 - **Webcams**: Kamerasymbole auf der Karte. Ein Klick öffnet ein Fenster mit dem aktuellen Bild, wo die Kamera eines
   liefert, und mit dem Knopf «Webcam öffnen». Flugplätze, Pässe und Gipfel mit einer Webcam in der Nähe tragen ein kleines
-  Kamerazeichen und bieten sie in ihrem Fenster an.
+  Kamerazeichen und bieten sie in ihrem Fenster an. Panoramakameras von Roundshot tragen ein eigenes Symbol mit Ring:
+  enthalten sind alle, die OpenStreetMap mit Standort und einer Adresse bei roundshot.com kennt. Ein offenes Verzeichnis
+  des Herstellers gibt es nicht.
+- **Wandern und Klettern**: Die Wanderwege (gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg) erscheinen ab einer
+  mittleren Zoomstufe. Klettersteige tragen ein eigenes Zeichen mit Name und Schwierigkeit (Hüsler-Skala K1 bis K6), ein
+  Klick zeigt Länge und Quelle. Beide Ebenen sind aus, bis man sie einschaltet: im Reiter «Karte», in der Kartenauswahl
+  oder über das Suchfenster.
 
 ## Konto einrichten (Firebase)
 
@@ -84,9 +105,10 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 
 | Datei in `src/` | Aufgabe |
 | --- | --- |
-| `lib.js` | Hilfen: Rechnen auf der Kugel, Koordinaten, Speicher, Netz, Dateien sichern |
+| `lib.js` | Hilfen: Rechnen auf der Kugel, Koordinaten, Linien glätten, Speicher, Netz, Dateien sichern |
 | `tiles.js` | Kacheln der Grundkarten auf das Gebiet der Kartenblätter begrenzen |
-| `app.js` | Karte, Ebenen, Suche, Routenkarte mit ihren Schildern, Bedienfeld, Kameraführung, weisslicher Schleier über dem Ausland |
+| `app.js` | Karte, Ebenen, Routenkarte mit ihren Schildern, Bedienfeld mit Abschnitten und Menüs, Kameraführung, Maustasten, dunkler Schleier über dem Ausland |
+| `search.js` | Suchfenster: Orte, Flugplätze, Routen, Wanderrouten, Klettersteige, Webcams, Koordinaten, Ebenen und Funktionen |
 | `gafor.js` | GAFOR-Bulletin lesen und auswerten |
 | `metar.js` | METAR und TAF entschlüsseln |
 | `aero.js` | Flugrechnungen: Dichtehöhe, Winddreieck, Missweisung, Tageslicht |
@@ -95,9 +117,12 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 | `route3d.js` | Routen in 3D: Bänder auf ihrer Höhe mit Vorhang bis zum Boden, als eigene Ebene der Karte (WebGL) |
 | `mesh3d.js` | Körper in 3D: Flächen aus Dreiecken über dem Gelände (WebGL), für Lufträume, Wolken und Niederschlag |
 | `airspace3d.js` | Lufträume in 3D: Umrisse und Grenzen des BAZL holen, als Körper bauen, beschriften, Auskunft beim Klick |
-| `wx3d.js` | Wetter in 3D: Wolken und Niederschlag aus den Modelldaten, Schatten und Niederschlag als Bild am Boden |
+| `wx3d.js` | Wetter in 3D: Wolken und Niederschlag aus den Modelldaten, Nebelmeer, Schatten und Niederschlag als Bild am Boden |
+| `fog.js` | Hochnebel: Obergrenze, Untergrenze und Ausdehnung aus den Messwerten der Stationen und den METAR |
+| `turb.js`, `wxlive.js` | Turbulenz und Rotoren: Schätzung aus Bergwind und Gelände, Bild auf der Karte, Wirbelzeichen und Windpfeile |
 | `gps.js` | Eigene Position: Standort des Geräts oder NMEA-Empfänger am seriellen Anschluss, Marke, Spur, Mitführen der Karte |
-| `webcams.js` | Webcams: Standorte aus OpenStreetMap und von MeteoSchweiz, Symbole auf der Karte, Fenster mit Bild und Link |
+| `webcams.js` | Webcams: Standorte aus OpenStreetMap und von MeteoSchweiz, Symbole auf der Karte (Roundshot mit Ring), Fenster mit Bild und Link |
+| `trails.js` | Wandern und Klettern: Wanderwege von swisstopo, Klettersteige aus OpenStreetMap, Wanderrouten von Wanderland Schweiz |
 | `mapmenu.js` | Kartenauswahl auf der Karte: Kartentyp und Ebenen als Kacheln |
 | `vpath.js` | Höhenverlauf der geplanten Route: Höhenstufen, Steig- und Sinkflug, Abstand zum Gelände |
 | `airspace.js` | Lufträume an einem Punkt und entlang einer Linie (geo.admin.ch) |
@@ -155,20 +180,23 @@ node tests/artifact.js                   # Durchlauf unter einer Inhaltsrichtlin
 ```
 node tests/gafor.test.js && node tests/metar.test.js && node tests/export.test.js && node tests/vpath.test.js     # Auswertung, ohne Browser
 node tests/gps.test.js && node tests/webcams.test.js       # NMEA-Sätze lesen, Webcam-Einträge sichten, ohne Browser
+node tests/fog.test.js && node tests/turb.test.js          # Hochnebel und Turbulenz aus Messwerten, ohne Browser
+node tests/trails.test.js && node tests/smooth.test.js     # Klettersteige aufbereiten, Routenlinien glätten, ohne Browser
 node tests/e2e.js                                          # Karte und Bedienung
 node tests/wx.js                                           # Wetter
 node tests/plan.js                                         # Routenplaner
 node tests/route3d.js                                      # Routen in 3D, Höhenstufen und Flugbahn
 node tests/karte3d.js                                      # Lufträume und Wetter in 3D, eigene Position, Webcams, Kartenauswahl
+node tests/bedienung.js                                    # Abschnitte und Menüs, Maustasten, Suchfenster, Wandern und Klettern, Hochnebel, Turbulenz
 node tests/account.js                                      # Konto und Abgleich, mit einem nachgebauten Firebase
 node tests/fly.js                                          # Flugmodus
 ALPINAV_FILE=dist/AlpiNav.html node tests/e2e.js           # dasselbe mit der fertigen Datei
 ```
 
 Die Browser-Durchläufe brauchen Playwright (`npm install playwright`); mit `CHROME_PATH` lässt sich ein vorhandenes
-Chrome angeben. Kartendienste, Wetterdienste, die Lufträume, die Listen der Webcams, der Standort des Geräts, der
-GPS-Empfänger und Firebase sind in diesen Durchläufen durch feste Antworten ersetzt, damit sie auch ohne Zugang zu
-diesen Diensten laufen.
+Chrome angeben. Kartendienste, Wetterdienste, die Lufträume, die Ortssuche, die Wanderrouten, die Listen der Webcams und
+Klettersteige, der Standort des Geräts, der GPS-Empfänger und Firebase sind in diesen Durchläufen durch feste Antworten
+ersetzt, damit sie auch ohne Zugang zu diesen Diensten laufen.
 
 ## Quellen
 
@@ -180,13 +208,20 @@ diesen Diensten laufen.
 - Flugplätze und Pisten: OurAirports (Public Domain)
 - GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz
 - METAR und TAF: MET Norway (api.met.no), Ersatzquelle VATSIM
-- Messwerte der Wetterstationen: MeteoSchweiz (Open Data)
+- Messwerte der Wetterstationen: MeteoSchweiz (Open Data), auch für die Obergrenze des Hochnebels und den Bergwind der
+  Turbulenz-Schätzung
 - Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: Open-Meteo (CC BY 4.0)
 - Webcams: Standorte und Adressen aus OpenStreetMap (© OpenStreetMap-Mitwirkende, ODbL), abgefragt über die Overpass API;
   dazu die Wetterkameras von MeteoSchweiz, soweit deren Liste auf geo.admin.ch abrufbar ist. Die Bilder gehören den
   Betreibern der Kameras und werden von deren Seite geladen.
+- Wanderwege: Wanderwegnetz aus swissTLM3D von swisstopo (Kartenbild von geo.admin.ch); Wanderrouten: Wanderland Schweiz
+  (ASTRA und SchweizMobil) über geo.admin.ch
+- Klettersteige: OpenStreetMap (© OpenStreetMap-Mitwirkende, ODbL), abgefragt über die Overpass API
 - Regenradar: RainViewer
 - Missweisung: Weltmodell des Erdmagnetfelds WMM (NOAA/NCEI)
 - MapLibre GL JS (BSD-3-Clause), Noto Sans (SIL OFL 1.1)
 
-Die Routenlinien folgen dem Talboden und dienen der Übersicht. Sie sind kein vorgeschriebener Flugweg.
+Die Routenlinien folgen dem Talboden und dienen der Übersicht. Sie sind kein vorgeschriebener Flugweg. Beim Start glättet
+die App die Linien (Bögen statt Knicke) und nimmt Stichstrecken weg, auf denen die Linie hin und zurück läuft: das
+verschiebt sie um höchstens rund 200 Meter. Hochnebel, Turbulenz und Rotoren sind Schätzungen aus Messwerten und
+Gelände, keine Vorhersage.

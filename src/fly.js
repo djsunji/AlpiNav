@@ -17,7 +17,7 @@
   var PATH_CLEAR = 165;                                       // m: so nahe darf das Gelände einer geplanten Flugbahn kommen, bevor der Autopilot darüber steigt (gut 500 ft)
   var HANDLERS = ['scrollZoom', 'boxZoom', 'dragRotate', 'dragPan', 'keyboard', 'doubleClickZoom', 'touchZoomRotate', 'touchPitch'];
   var WARPS = [1, 2, 4, 8];
-  var THIN = ['route-glow', 'route-casing-pass', 'route-casing-gafor', 'route-line-pass', 'route-line-gafor', 'plan-casing', 'plan-line'], THIN_BY = 0.5;
+  var THIN = ['route-glow', 'route-shadow', 'route-casing-pass', 'route-casing-gafor', 'route-line-pass', 'route-line-gafor', 'plan-casing', 'plan-line'], THIN_BY = 0.5;
   var app = null, map = null, S = null, raf = 0, keys = {}, ui = {};
 
   function num(v, lo, hi, fallback) { var n = Number(v); return v !== null && v !== '' && v !== undefined && isFinite(n) && n >= lo && n <= hi ? n : fallback; }

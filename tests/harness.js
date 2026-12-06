@@ -59,7 +59,7 @@ async function open(opts = {}) {
     if (opts.swisstopo === false) return route.abort('failed');
     const url = route.request().url();
     const overlay = /ch\.bazl\.luftraeume|sperr-gefahren|gebirgslande|flugplaetze|swisstlm3d-wanderwege/.test(url);
-    if (/swisstlm3d-wanderwege/.test(url)) { count('hike'); if (opts.hikeWmts === false) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'nicht da' }); }
+    if (/swisstlm3d-wanderwege/.test(url)) { count('hike'); if (opts.hikeWmts === false) return route.fulfill({ status: 503, contentType: 'text/plain', body: 'Dienst antwortet nicht' }); }          // 503 und nicht 404: eine fehlende Kachel (404) gilt der Karte nicht als Ausfall
     // opts.tile: eigene Testkachel für die Grundkarten; opts.whiteFrom: ab dieser Zoomstufe kommen ganz weisse Kacheln (wie ausserhalb der Kartenblätter)
     const zm = url.match(/\/3857\/(\d+)\//);
     if (!overlay && opts.whiteFrom && zm && +zm[1] >= opts.whiteFrom) return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: TILE_WHITE });

@@ -89,7 +89,7 @@
       var out = [], MM = window.AlpiMapMenu, s = app.settings;
       var words = { as3d: 'luftraum ctr tma fiz 3d sektor', routes3d: 'routen 3d höhe band', wx3d: 'wolken niederschlag regen schnee 3d wetter', fog: 'hochnebel nebel nebelmeer', turb: 'turbulenz rotor rotoren lee wind berg föhn',
         'wx-radar': 'regen radar niederschlag', 'wx-wind': 'wind höhenwind', 'wx-obs': 'messwerte stationen temperatur wind', webcams: 'webcam kamera', gps: 'gps standort position', hike: 'wanderwege wandern bergweg', ferrata: 'klettersteig via ferrata klettern',
-        veil: 'ausland schleier grenze' };
+        veil: 'ausland schleier grenze abdunkeln dunkel' };
       (MM && MM.items ? MM.items() : []).forEach(function (it) {
         out.push({ name: it.label, sub: it.hint, n: norm(it.label + ' ' + it.hint + ' ' + (words[it.id] || '')), toggle: true, state: it.get, icon: 'layers', go: function () { it.set(!it.get()); if (MM.refresh) MM.refresh(); } });
       });

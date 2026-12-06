@@ -42,20 +42,24 @@ const menu = async (page, btn, item) => { await page.click(btn); await page.clic
     check('GAFOR-Schilder sichtbar', counts.shields >= 25, counts.shields);
     check('Städte sichtbar', counts.cities >= 14, counts.cities);
 
-    // Ausland: ab der Landesgrenze weisslich, die Schweiz unverändert. Gemessen wird an denselben Bildpunkten mit und ohne Schleier.
+    // Ausland: ab der Landesgrenze sehr dunkel, die Schweiz unverändert. Gemessen wird an denselben Bildpunkten mit und ohne Schleier.
     {
       const abroad = [[6.45, 47.3], [9.85, 47.3], [8.75, 45.82], [7.9, 47.75], [6.6, 46.0]], home = [[8.1, 47.15], [7.3, 46.75], [9.3, 46.75], [8.6, 46.35]];
       const veil = await page.evaluate(() => { const m = window.AlpiNavApp.map, ids = m.getStyle().layers.map(l => l.id);
         return { layer: !!m.getLayer('veil'), vis: m.getLayoutProperty('veil', 'visibility'), below: ids.indexOf('veil') > ids.indexOf('bm-karte') && ids.indexOf('veil') < ids.indexOf('ov-ctr') && ids.indexOf('veil') < ids.indexOf('route-glow'),
           box: document.getElementById('veil').checked, rings: window.ALPINAV_BORDER.rings.map(r => r.length / 2) }; });
       check('Schleier über dem Ausland: Ebene liegt über der Grundkarte und unter Lufträumen und Routen, Schalter ist an', veil.layer && veil.vis === 'visible' && veil.below && veil.box && veil.rings[0] > 3000, JSON.stringify(veil));
-      const light = c => (c ? Math.min(c[0], c[1], c[2]) : -1);
+      const light = c => (c ? Math.max(c[0], c[1], c[2]) : -1);
       const on = await colorsAt(page, abroad.concat(home));
       await page.evaluate(() => window.AlpiNavApp.setVeil(false));
       await settle(page);
       const off = await colorsAt(page, abroad.concat(home));
       const gain = abroad.map((p, i) => light(on[i]) - light(off[i])), same = home.map((p, i) => Math.abs(light(on[abroad.length + i]) - light(off[abroad.length + i])));
-      check('Ausland ist mit Schleier deutlich heller', gain.filter(g => g > 25).length >= 4 && Math.min(...gain) >= 0, JSON.stringify({ gain, on: on.slice(0, 5), off: off.slice(0, 5) }));
+      const dark = abroad.map((p, i) => light(on[i]));
+      check('Ausland ist mit Schleier sehr dunkel: jeder Messpunkt verliert mehr als die Hälfte seiner Helligkeit und bleibt unter 90 von 255', gain.every(g => g < -80) && dark.every(d => d >= 0 && d < 90) && abroad.every((p, i) => light(on[i]) < light(off[i]) * 0.5),
+        JSON.stringify({ gain, on: on.slice(0, 5), off: off.slice(0, 5) }));
+      const paint = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { color: m.getPaintProperty('veil', 'fill-color'), edge: m.getPaintProperty('veil-edge', 'line-color') }; });
+      check('Der Schleier ist fast schwarz, die Landesgrenze eine helle Linie', paint.color === '#070c12' && paint.edge === '#f4f7fa', JSON.stringify(paint));
       check('Die Schweiz bleibt, wie sie ist', Math.max(...same) <= 6, JSON.stringify(same));
       const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('alpinav.settings') || '{}').veil);
       check('Schleier aus ist gemerkt', stored === false, String(stored));
@@ -141,7 +145,7 @@ const menu = async (page, btn, item) => { await page.click(btn); await page.clic
     const veilOff = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), edge: window.AlpiNavApp.map.getLayoutProperty('veil-edge', 'visibility'), set: window.AlpiNavApp.settings.veil }));
     await page.check('#veil');
     const veilOn = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), set: window.AlpiNavApp.settings.veil }));
-    check('Schalter «Ausland weisslich abblenden» im Reiter «Karte» schaltet den Schleier', veilOff.vis === 'none' && veilOff.edge === 'none' && veilOff.set === false && veilOn.vis === 'visible' && veilOn.set === true, JSON.stringify([veilOff, veilOn]));
+    check('Schalter «Ausland abdunkeln» im Reiter «Karte» schaltet den Schleier', (await page.locator('label:has(#veil)').innerText()).trim() === 'Ausland abdunkeln' && veilOff.vis === 'none' && veilOff.edge === 'none' && veilOff.set === false && veilOn.vis === 'visible' && veilOn.set === true, JSON.stringify([veilOff, veilOn]));
     await shot(page, '06-karte-tab-relief');
     check('Seenamen im Relief sichtbar', (await page.evaluate(() => window.AlpiNavApp.map.getLayoutProperty('lake-labels', 'visibility'))) === 'visible');
     const peakField = await page.evaluate(() => JSON.stringify(window.AlpiNavApp.map.getLayoutProperty('peaks', 'text-field')));

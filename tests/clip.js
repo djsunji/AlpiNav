@@ -19,7 +19,7 @@ const isWhite = c => c && c[0] > 240 && c[1] > 240 && c[2] > 240;
     await page.evaluate(() => {
       const app = window.AlpiNavApp, map = app.map;
       app.setBasemap('luftbild'); app.setPanel(false);
-      app.setVeil(false);          // der Schleier über dem Ausland würde die Testkacheln aufhellen
+      app.setVeil(false);          // der Schleier über dem Ausland würde die Testkacheln abdunkeln
       // Linien und Markierungen aus, damit die Messpunkte nur die Grundkarte treffen
       map.getStyle().layers.filter(l => l.type === 'symbol' || l.type === 'line' || l.type === 'circle').forEach(l => map.setLayoutProperty(l.id, 'visibility', 'none'));
     });

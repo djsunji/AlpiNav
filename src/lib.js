@@ -125,6 +125,118 @@
     return { p: L.mix(line.pts[lo], line.pts[hi], f), i: lo, brg: L.bearing(line.pts[lo], line.pts[hi]) };
   };
 
+  /* Linie glätten: gleichmässig abtasten, Sackgassen entfernen, entlang der Länge mit einer Glockenkurve mitteln und wieder ausdünnen.
+   * Aus Knicken werden Bögen, kleine Zacken verschwinden. Anfang und Ende bleiben an ihrem Ort, weil die Linie dort
+   * gespiegelt weitergedacht wird. Eine Sackgasse ist ein Stück, das die Linie hin und auf demselben Weg zurück läuft.
+   * opt: sigma (Breite der Glocke in km, Vorgabe 0.5), step (Abstand der Abtastung in km, 0.1), tol (Ausdünnen: grösste Abweichung
+   * in km, 0.004), spur (Hin- und Rückweg näher als so viele km gelten als Sackgasse, 0.3; 0 lässt sie stehen),
+   * gap (grösster Abstand zweier Punkte in km, 0.8), keep (Indizes von Punkten der Linie, an denen sie später geteilt wird).
+   * Liefert { pts, at, along, cut }: at[k] ist der Index in pts, der zum k-ten Eintrag von keep gehört; along[i] sagt, bei welchem
+   * Kilometer der ursprünglichen Linie der Punkt i liegt; cut ist die Länge der entfernten Sackgassen in km. */
+  L.smoothLine = function (pts, opt) {
+    opt = opt || {};
+    var sigma = opt.sigma > 0 ? opt.sigma : 0.5, step = opt.step > 0 ? opt.step : 0.1, tol = opt.tol >= 0 ? opt.tol : 0.004, spur = opt.spur >= 0 ? opt.spur : 0.3, gap = opt.gap > 0 ? opt.gap : 0.8, keep = opt.keep || [];
+    var src = (pts || []).filter(function (p) { return p && isFinite(p[0]) && isFinite(p[1]); });
+    var plain = function () {
+      var c = [0]; for (var q = 1; q < src.length; q++) c.push(c[q - 1] + L.hav(src[q - 1], src[q]));
+      return { pts: src.map(function (p) { return [p[0], p[1]]; }), at: keep.map(function (k) { return L.clamp(k, 0, Math.max(0, src.length - 1)); }), along: c, cut: 0 };
+    };
+    if (src.length < 3) return plain();
+    var i, k, lat0 = 0;
+    for (i = 0; i < src.length; i++) lat0 += src[i][1];
+    lat0 /= src.length;
+    var kx = 111.32 * Math.cos(lat0 * RAD), ky = 110.57;          // in die Ebene: Kilometer
+    var lengths = function (x, y) { var c = [0]; for (var q = 1; q < x.length; q++) c.push(c[q - 1] + Math.sqrt((x[q] - x[q - 1]) * (x[q] - x[q - 1]) + (y[q] - y[q - 1]) * (y[q] - y[q - 1]))); return c; };
+    /* gleichmässig abtasten; extra: eine Grösse je Punkt, die mit abgetastet wird */
+    var resample = function (x, y, cum, extra) {
+      var len = cum[cum.length - 1], n = Math.max(2, Math.ceil(len / step)), h = len / n, X = [], Y = [], E = [], seg = 0;
+      for (var q = 0; q <= n; q++) {
+        var s = Math.min(len, q * h);
+        while (seg < cum.length - 2 && cum[seg + 1] < s) seg++;
+        var d = cum[seg + 1] - cum[seg], f = d > 0 ? (s - cum[seg]) / d : 0;
+        X.push(x[seg] + (x[seg + 1] - x[seg]) * f); Y.push(y[seg] + (y[seg + 1] - y[seg]) * f);
+        E.push(extra ? extra[seg] + (extra[seg + 1] - extra[seg]) * f : s);
+      }
+      return { X: X, Y: Y, E: E, n: n, h: h };
+    };
+    var x0 = [], y0 = [];
+    for (i = 0; i < src.length; i++) { x0.push(src[i][0] * kx); y0.push(src[i][1] * ky); }
+    var cum0 = lengths(x0, y0), len0 = cum0[cum0.length - 1];
+    if (!(len0 > step * 2)) return plain();
+    var A = resample(x0, y0, cum0, null), X = A.X, Y = A.Y, S0 = A.E, cutKm = 0;          // S0: Ort jedes Punkts auf der ursprünglichen Linie
+    // Sackgassen: an einer Kehre so weit zurückgehen, wie Hin- und Rückweg beieinanderliegen, und dieses Stück herausnehmen
+    if (spur > 0) {
+      var m = Math.max(1, Math.round(0.2 / A.h)), maxK = Math.round(6 / A.h), guard = 0, again = true;
+      while (again && guard++ < 40) {
+        again = false;
+        for (i = m; i < X.length - m; i++) {
+          var ux = X[i] - X[i - m], uy = Y[i] - Y[i - m], vx = X[i + m] - X[i], vy = Y[i + m] - Y[i], ul = Math.sqrt(ux * ux + uy * uy), vl = Math.sqrt(vx * vx + vy * vy);
+          if (!(ul > 0 && vl > 0) || (ux * vx + uy * vy) / (ul * vl) > -0.5) continue;          // Kehre: Richtungswechsel um mehr als 120 Grad
+          k = 0;
+          while (k < maxK && i - k - 1 >= 0 && i + k + 1 < X.length && Math.sqrt((X[i - k - 1] - X[i + k + 1]) * (X[i - k - 1] - X[i + k + 1]) + (Y[i - k - 1] - Y[i + k + 1]) * (Y[i - k - 1] - Y[i + k + 1])) < spur) k++;
+          if (k < 1 || i - k < 1 || i + k > X.length - 2) continue;          // Anfang und Ende der Linie bleiben
+          cutKm += 2 * k * A.h;
+          X.splice(i - k + 1, 2 * k - 1); Y.splice(i - k + 1, 2 * k - 1); S0.splice(i - k + 1, 2 * k - 1);
+          again = true; break;
+        }
+      }
+    }
+    var cumB = lengths(X, Y);
+    if (!(cumB[cumB.length - 1] > step * 2)) return plain();
+    var B = cutKm > 0 ? resample(X, Y, cumB, S0) : { X: X, Y: Y, E: S0, n: A.n, h: A.h }, n = B.n, h = B.h;
+    X = B.X; Y = B.Y; S0 = B.E;
+    // mitteln
+    var R = Math.max(1, Math.ceil(3 * sigma / h)), w = [], sum = 0;
+    for (k = -R; k <= R; k++) { var g = Math.exp(-(k * h) * (k * h) / (2 * sigma * sigma)); w.push(g); sum += g; }
+    var SX = new Float64Array(n + 1), SY = new Float64Array(n + 1);
+    for (i = 0; i <= n; i++) {
+      var ax = 0, ay = 0;
+      for (k = -R; k <= R; k++) {
+        var j = i + k, px, py;
+        if (j < 0) { var a = Math.min(n, -j); px = 2 * X[0] - X[a]; py = 2 * Y[0] - Y[a]; }
+        else if (j > n) { var b = Math.max(0, 2 * n - j); px = 2 * X[n] - X[b]; py = 2 * Y[n] - Y[b]; }
+        else { px = X[j]; py = Y[j]; }
+        ax += px * w[k + R]; ay += py * w[k + R];
+      }
+      SX[i] = ax / sum; SY[i] = ay / sum;
+    }
+    // ausdünnen: gerade Stücke brauchen wenige Punkte, Bögen viele
+    var must = new Uint8Array(n + 1);
+    var cutAt = keep.map(function (ki) {          // der Punkt der neuen Linie, der dem Teilungspunkt auf der alten am nächsten liegt
+      var s = cum0[L.clamp(ki, 0, cum0.length - 1)], best = 0, bd = Infinity;
+      for (var q = 0; q <= n; q++) { var d = Math.abs(S0[q] - s); if (d < bd) { bd = d; best = q; } }
+      must[best] = 1; return best;
+    });
+    must[0] = must[n] = 1;
+    var every = Math.max(1, Math.floor(gap / h));
+    for (i = every; i < n; i += every) must[i] = 1;          // auch auf geraden Stücken regelmässig ein Punkt
+    var stack = [], last = 0;
+    for (i = 1; i <= n; i++) if (must[i]) { stack.push([last, i]); last = i; }
+    while (stack.length) {
+      var r = stack.pop(), a0 = r[0], b0 = r[1];
+      if (b0 - a0 < 2) continue;
+      var dx = SX[b0] - SX[a0], dy = SY[b0] - SY[a0], l2 = dx * dx + dy * dy, worst = -1, wi = -1;
+      for (i = a0 + 1; i < b0; i++) {
+        var ex = SX[i] - SX[a0], ey = SY[i] - SY[a0], t = l2 > 0 ? L.clamp((ex * dx + ey * dy) / l2, 0, 1) : 0, qx = ex - dx * t, qy = ey - dy * t, dd = qx * qx + qy * qy;
+        if (dd > worst) { worst = dd; wi = i; }
+      }
+      if (worst > tol * tol) { must[wi] = 1; stack.push([a0, wi]); stack.push([wi, b0]); }
+    }
+    var out = [], along = [], index = new Int32Array(n + 1), scale = len0 > 0 ? L.lineOf(src).len / len0 : 1;          // S0 ist in der Ebene gemessen: auf die Länge über die Kugel umrechnen
+    for (i = 0; i <= n; i++) { index[i] = out.length; if (must[i]) { out.push([Math.round(SX[i] / kx * 1e5) / 1e5, Math.round(SY[i] / ky * 1e5) / 1e5]); along.push(S0[i] * scale); } }
+    return { pts: out, at: cutAt.map(function (c) { return index[c]; }), along: along, cut: Math.round(cutKm * 100) / 100 };
+  };
+  /* Der Punkt einer Linie, der einem Ort am nächsten liegt: { p, km (Abstand), at (Kilometer entlang der Linie), i (Teilstück) } */
+  L.nearestOnLine = function (line, p) {
+    var pts = line.pts, kx = 111.32 * Math.cos(p[1] * RAD), ky = 110.57, best = null;
+    for (var i = 1; i < pts.length; i++) {
+      var ax = (pts[i - 1][0] - p[0]) * kx, ay = (pts[i - 1][1] - p[1]) * ky, dx = (pts[i][0] - pts[i - 1][0]) * kx, dy = (pts[i][1] - pts[i - 1][1]) * ky, l2 = dx * dx + dy * dy;
+      var t = l2 > 0 ? L.clamp(-(ax * dx + ay * dy) / l2, 0, 1) : 0, qx = ax + dx * t, qy = ay + dy * t, d = Math.sqrt(qx * qx + qy * qy);
+      if (!best || d < best.km) best = { p: L.mix(pts[i - 1], pts[i], t), km: d, at: line.cum[i - 1] + (line.cum[i] - line.cum[i - 1]) * t, i: i - 1 };
+    }
+    return best || (pts.length ? { p: pts[0], km: L.hav(pts[0], p), at: 0, i: 0 } : null);
+  };
+
   /* WGS84 <-> LV95 (Näherungsformeln swisstopo, in der Schweiz rund 1 m genau) */
   L.toLV95 = function (lon, lat) {
     var p = (lat * 3600 - 169028.66) / 10000, l = (lon * 3600 - 26782.5) / 10000;

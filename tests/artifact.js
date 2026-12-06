@@ -166,7 +166,8 @@ const OUT = path.join(__dirname, 'out');
     await page.click('#plan-saved .saved-row .icon-btn');
     await page.click('#plan-saved .saved-row .icon-btn');
     await page.waitForFunction(() => Object.keys(window.__claude.docs).length === 0, null, { timeout: 8000 }).catch(() => {});
-    check('Löschen entfernt die Route aus dem Speicher', await page.evaluate(() => Object.keys(window.__claude.docs).length === 0 && !document.querySelector('#plan-saved .saved-row')));
+    check('Löschen entfernt die Route aus dem Speicher', await page.evaluate(() => Object.keys(window.__claude.docs).length === 0 && !document.querySelector('#plan-saved .saved-row')),
+      await page.evaluate(() => ({ docs: Object.keys(window.__claude.docs), rows: Array.from(document.querySelectorAll('#plan-saved .saved-row')).map(r => r.innerText.replace(/\s+/g, ' ')), fb: document.getElementById('plan-feedback').textContent, tab: window.AlpiNavApp.state().settings.tab, panel: window.AlpiNavApp.state().settings.panel })));
 
     const csp = await page.evaluate(() => window.__csp || []);
     check('Speicher und Flug: nichts Fremdes angefragt', log.external.length === 0, log.external.slice(0, 5).join(' '));

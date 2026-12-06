@@ -44,7 +44,7 @@
     { id: 'peaks', label: 'Berggipfel', icon: 'peak', layers: ['peaks'] },
     { id: 'passes', label: 'Pässe', icon: 'pass', layers: ['passes'] },
     { id: 'places', label: 'Orte', icon: 'place-1', layers: ['places', 'places-major'] },
-    { id: 'gafor', label: 'GAFOR-Routen', swatch: COLOR.route, layers: ['route-casing-gafor', 'route-line-gafor', 'route-shield-gafor'] },
+    { id: 'gafor', label: 'GAFOR-Routen', swatch: COLOR.route, layers: ['route-shadow', 'route-casing-gafor', 'route-line-gafor', 'route-shield-gafor'] },
     { id: 'passroutes', label: 'Passrouten (inoffiziell)', swatch: COLOR.pass, dashed: true, layers: ['route-casing-pass', 'route-line-pass', 'route-shield-pass'] }
   ];
   var AIRPORT_CLASS = { intl: 'Landesflughafen', regional: 'Regionalflugplatz', mil: 'Militärflugplatz', field: 'Flugfeld' };
@@ -91,6 +91,50 @@
   function saveGafor() { store.set('gafor', { cats: gafor.cats, validFrom: gafor.validFrom, enteredAt: gafor.enteredAt, source: gafor.source, note: gafor.note, period: period }); }
   function hasGafor() { return Object.keys(gafor.cats).some(function (id) { var c = gafor.cats[id]; return c && (c[0] || c[1] || c[2]); }); }
   function statusOf(id) { var c = gafor.cats[id]; return (c && c[period]) || ''; }
+
+  /* ---------- Routenlinien glätten ----------
+   * Die Linien der Routen sind Tallinien aus dem Höhenmodell, Stück für Stück von Wegpunkt zu Wegpunkt gesucht: an den Wegpunkten
+   * knicken sie, dazwischen bleiben kleine Zacken, und manche laufen als Sackgasse zu einem Ort und denselben Weg zurück.
+   * Beim Start wird jede Route einmal geglättet: Bögen statt Knicke, keine Sackgassen. Das Geländeprofil wandert mit, die Punkte der
+   * Wegpunkte rücken auf die Linie. Karte, Bänder in 3D, Höhenprofil und Flug brauchen alle diese eine Linie. */
+  function smoothRoute(r) {
+    if (!r || r.smooth || !r.parts || !r.parts.length) return;
+    var all = [], cuts = [];
+    r.parts.forEach(function (p) { p.c.forEach(function (c, i) { if (!(i === 0 && all.length)) all.push(c); }); cuts.push(all.length - 1); });
+    if (all.length < 3) return;
+    var len0 = L.lineOf(all).len, res = L.smoothLine(all, { keep: cuts.slice(0, -1) });
+    if (res.pts.length < 2) return;
+    var line = L.lineOf(res.pts), from = 0, parts = [];
+    r.parts.forEach(function (p, k) {          // dieselben Teilstücke (Spuren) wie vorher, an den neuen Punkten geteilt
+      var to = k < r.parts.length - 1 ? Math.min(res.at[k], res.pts.length - 1) : res.pts.length - 1;
+      if (to > from) { parts.push({ lane: p.lane || 0, c: res.pts.slice(from, to + 1) }); from = to; }
+    });
+    if (!parts.length) return;
+    if (from < res.pts.length - 1) parts[parts.length - 1].c = parts[parts.length - 1].c.concat(res.pts.slice(from + 1));
+    // Geländeprofil: jeder Wert gehört zu einem Ort auf der alten Linie; auf die neue umlegen
+    if (r.prof && r.prof.length > 1 && len0 > 0 && line.len > 0) {
+      var n = r.prof.length, prof = [], seg = 0;
+      for (var j = 0; j < n; j++) {
+        var d = line.len * j / (n - 1);
+        while (seg < line.cum.length - 2 && line.cum[seg + 1] < d) seg++;
+        var span = line.cum[seg + 1] - line.cum[seg], t = span > 0 ? clamp((d - line.cum[seg]) / span, 0, 1) : 0;
+        var f = clamp((res.along[seg] + (res.along[seg + 1] - res.along[seg]) * t) / len0, 0, 1) * (n - 1), i0 = Math.min(n - 2, Math.floor(f));
+        prof.push(Math.round(r.prof[i0] + (r.prof[i0 + 1] - r.prof[i0]) * (f - i0)));
+      }
+      r.prof = prof;
+    }
+    r.parts = parts;
+    r.len_km = Math.round(line.len * 10) / 10;
+    var mid = L.lineAt(line, line.len / 2).p;
+    r.mid = [Math.round(mid[0] * 1e5) / 1e5, Math.round(mid[1] * 1e5) / 1e5];
+    // Wegpunkte: wo die Linie nah vorbeiführt, sitzt der Punkt auf ihr; ein Ort abseits (entfernte Sackgasse) bleibt, wo er ist
+    r.wpsAt = (r.wps || []).map(function (w) {
+      var q = L.nearestOnLine(line, w);
+      return { name: w[2], frac: q && line.len ? q.at / line.len : 0, off: q ? q.km : 0, show: q && q.km < 0.6 ? [Math.round(q.p[0] * 1e5) / 1e5, Math.round(q.p[1] * 1e5) / 1e5] : [w[0], w[1]] };
+    });
+    r.smooth = true;
+  }
+  DATA.routes.forEach(smoothRoute);
 
   var routeById = {};
   DATA.routes.forEach(function (r) { routeById[r.id] = r; });
@@ -160,7 +204,7 @@
     return { type: 'raster', tiles: [clipped ? window.AlpiTiles.url(def.layer, def.ext) : wmts(def.layer, def.ext || 'png')], tileSize: 256, bounds: SWISS_BOUNDS, maxzoom: def.maxzoom,
       attribution: def.attr || (def.layer.indexOf('ch.bazl') === 0 ? ATTR_BAZL : ATTR_SWISSTOPO) };
   }
-  /* ---------- Ausland: ab der Landesgrenze liegt ein weisslicher Schleier über der Karte ---------- */
+  /* ---------- Ausland: ab der Landesgrenze liegt ein fast schwarzer Schleier über der Karte, die Grenze selbst ist eine helle Linie ---------- */
   var BORDER = (function () {      // Ringe [[Länge, Breite], ...]: zuerst die Schweiz, dann die Enklaven im Landesinnern
     var B = window.ALPINAV_BORDER;
     if (!B || !Array.isArray(B.rings) || !B.rings.length || !(B.scale > 0)) return null;
@@ -179,9 +223,11 @@
       return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [r] }, properties: {} };
     })));
   }
-  function veilOpacity() {         // herausgezoomt deutlich, nah an der Grenze bleibt die Karte dahinter lesbar
-    var k = veilDim ? 0.4 : 1;
-    return ['interpolate', ['linear'], ['zoom'], 6, 0.66 * k, 9, 0.62 * k, 12, 0.5 * k, 15, 0.4 * k];
+  /* Das Ausland ist stark abgedunkelt: die Schweiz steht hell davor. Nah an der Grenze bleibt die Karte dahinter noch lesbar. */
+  var VEIL_COLOR = '#070c12', VEIL_EDGE = '#f4f7fa';
+  function veilOpacity() {
+    var k = veilDim ? 0.45 : 1;
+    return ['interpolate', ['linear'], ['zoom'], 6, 0.86 * k, 9, 0.82 * k, 12, 0.74 * k, 15, 0.64 * k];
   }
   function setVeil(on) {
     settings.veil = !!on; saveSettings();
@@ -223,10 +269,10 @@
       sources['veil-edge'] = { type: 'geojson', tolerance: 0.2,
         data: fc(BORDER.map(function (r) { return { type: 'Feature', geometry: { type: 'LineString', coordinates: r }, properties: {} }; })) };
       layers.push({ id: 'veil', type: 'fill', source: 'veil', layout: { visibility: veilVis },
-        paint: { 'fill-color': '#ffffff', 'fill-opacity': veilOpacity(), 'fill-antialias': false } });
+        paint: { 'fill-color': VEIL_COLOR, 'fill-opacity': veilOpacity(), 'fill-antialias': false } });
       layers.push({ id: 'veil-edge', type: 'line', source: 'veil-edge', layout: { visibility: veilVis, 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#55626e', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.9, 10, 1.3, 14, 1.8],
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.55, 11, 0.45, 14, 0] } });
+        paint: { 'line-color': VEIL_EDGE, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1, 10, 1.4, 14, 2],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.7, 11, 0.6, 14, 0.35] } });
     }
     OVERLAYS.forEach(function (o) {
       if (ARTIFACT) return;
@@ -415,7 +461,7 @@
   // Seenamen nur dort, wo das Kartenbild selber keine Namen trägt
   function lakeLabelVis() { return (settings.basemap === 'relief' || settings.basemap === 'luftbild' || !swisstopoOk) ? 'visible' : 'none'; }
   function waypointData(r) {
-    return fc(r ? r.wps.map(function (w) { return pt(w[0], w[1], { name: w[2] }); }) : []);
+    return fc(r ? r.wps.map(function (w, i) { var at = r.wpsAt && r.wpsAt[i] ? r.wpsAt[i].show : w; return pt(at[0], at[1], { name: w[2] }); }) : []);
   }
 
   /* ---------- Kartenebenen ---------- */
@@ -433,7 +479,10 @@
 
     var W = ['interpolate', ['linear'], ['zoom'], 5.5, 1.7, 7, 2.5, 9, 3.6, 12, 5.4, 15, 8];
     var WP = ['interpolate', ['linear'], ['zoom'], 6, 1.6, 9, 2.6, 12, 4.2, 15, 6];
-    var WC = ['interpolate', ['linear'], ['zoom'], 5.5, 3.1, 7, 4.3, 9, 5.8, 12, 8.2, 15, 11.4];
+    var WC = ['interpolate', ['linear'], ['zoom'], 5.5, 2.9, 7, 4, 9, 5.4, 12, 7.6, 15, 10.6];
+    var WS = ['interpolate', ['linear'], ['zoom'], 5.5, 5, 7, 7, 9, 9.5, 12, 13, 15, 17];
+    // Rand in einem dunkleren Ton der Linie statt in Dunkelblau: die Farbe der Kategorie bleibt klar, die Linie wirkt ruhiger
+    var EDGE = ['match', ['get', 'status'], 'O', '#0e5a2a', 'D', '#8a6600', 'M', '#8c4300', 'X', '#7c0b18', '#6b0d5d'];
     var WCP = ['interpolate', ['linear'], ['zoom'], 6, 3.2, 9, 4.6, 12, 6.8, 15, 9];
     var WG = ['interpolate', ['linear'], ['zoom'], 6, 11, 9, 14, 12, 18, 15, 22];
     var OFF = ['interpolate', ['linear'], ['zoom'], 6, ['*', ['get', 'lane'], 5.2], 9, ['*', ['get', 'lane'], 7], 12, ['*', ['get', 'lane'], 9.2], 15, ['*', ['get', 'lane'], 12]];
@@ -443,10 +492,13 @@
     map.addLayer({ id: 'route-glow', type: 'line', source: 'routes', filter: ['==', ['get', 'id'], ''],
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#ffffff', 'line-width': WG, 'line-opacity': 0.95, 'line-blur': 2, 'line-offset': OFF } });
+    // weicher Schatten unter den Linien des amtlichen Netzes: hebt sie leicht vom Kartenbild ab
+    map.addLayer({ id: 'route-shadow', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'gafor'], layout: lineLayout('gafor'),
+      paint: { 'line-color': '#0a1320', 'line-width': WS, 'line-opacity': 0.2, 'line-blur': 3.5, 'line-offset': OFF, 'line-translate': [0, 1.5] } });
     map.addLayer({ id: 'route-casing-pass', type: 'line', source: 'routes', minzoom: PASS_FROM, filter: ['==', ['get', 'kind'], 'pass'], layout: lineLayout('passroutes'),
       paint: { 'line-color': '#ffffff', 'line-width': WCP, 'line-opacity': 0.92, 'line-offset': OFF } });
     map.addLayer({ id: 'route-casing-gafor', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'gafor'], layout: lineLayout('gafor'),
-      paint: { 'line-color': '#14233a', 'line-width': WC, 'line-opacity': 0.92, 'line-offset': OFF } });
+      paint: { 'line-color': EDGE, 'line-width': WC, 'line-opacity': 0.95, 'line-offset': OFF } });
     map.addLayer({ id: 'route-line-pass', type: 'line', source: 'routes', minzoom: PASS_FROM, filter: ['==', ['get', 'kind'], 'pass'],
       layout: { 'line-join': 'round', 'line-cap': 'butt', visibility: vis('passroutes') },
       paint: { 'line-color': COLOR.pass, 'line-width': WP, 'line-dasharray': [2.2, 1.3], 'line-offset': OFF } });
@@ -595,7 +647,7 @@
   }
   function route3dPaths(r, selected) {
     var isG = r.kind === 'gafor', st = isG ? statusOf(r.id) : '', geo = route3dGeometry(r), out = [];
-    var base = { id: r.id, color: isG ? (COLOR[st] || COLOR.route) : COLOR.pass, width: isG ? 1.9 : 1.4, casing: isG ? 1.3 : 1.1, light: !isG, dash: isG ? null : [15, 0.63], curtain: [0.2, 0.03] };
+    var base = { id: r.id, color: isG ? (COLOR[st] || COLOR.route) : COLOR.pass, width: isG ? 1.9 : 1.4, casing: isG ? 1.05 : 1.1, light: isG ? 'shade' : true, dash: isG ? null : [15, 0.63], curtain: [0.2, 0.03] };
     if (selected) {
       // Stangen von den Wegpunkten am Boden hinauf zum Band
       waypointFractions(r).forEach(function (w) {
@@ -638,6 +690,7 @@
     var line = air ? [0.8, 0.26, 0.5] : [1, 0.4, 1], casing = air ? [0.6, 0.14, 0.34] : [0.95, 0.28, 0.92];      // gewählt, übrige, ohne Auswahl
     ['route-line-gafor', 'route-line-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, line[0], line[1]] : line[2]); });
     ['route-casing-gafor', 'route-casing-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, casing[0], casing[1]] : casing[2]); });
+    if (map.getLayer('route-shadow')) map.setPaintProperty('route-shadow', 'line-opacity', selectedRoute ? ['case', isSel, 0, 0.07] : air ? 0.16 : 0.2);          // die gewählte Route trägt statt des Schattens ihren hellen Saum
     map.setPaintProperty('route-glow', 'line-opacity', air ? 0.6 : 0.95);
     ['route-shield-gafor', 'route-shield-pass'].forEach(function (l) { map.setPaintProperty(l, 'icon-opacity', selectedRoute ? ['case', isSel, 1, 0.62] : 1); });
   }
@@ -718,15 +771,39 @@
     if (animate === false) map.jumpTo(cam); else kam.fly(cam, 2000);
   }
 
+  /* ---------- Kamera auf dem Gelände ----------
+   * Nach einer Fahrt der Kamera (flyTo, easeTo) hält MapLibre die Höhe der Kartenmitte fest, auf dem Stand am Ende der Fahrt. Waren die
+   * Höhenkacheln am Ziel da noch nicht geladen, bleibt die Kamera zu tief oder zu hoch: ein Ort in den Bergen steht dann am oberen
+   * Bildrand statt in der Mitte, bis man die Karte von Hand bewegt. Darum wird die Höhe der Mitte nachgeführt, sobald die Karte steht
+   * und wenn neue Höhenkacheln eintreffen, bei grossen Sprüngen in einer kurzen, weichen Bewegung. */
+  var lifting = 0;
+  var groundSoon = debounce(groundCenter, 120);
+  function groundCenter() {
+    if (!map || !dem || lifting || map.isMoving() || !map.getCenterClampedToGround() || document.body.classList.contains('flying')) return;
+    var want = map.queryTerrainElevation(map.getCenter()), have = map.getCenterElevation();
+    if (want === null || !isFinite(want) || !isFinite(have) || Math.abs(want - have) < 3) return;
+    var t0 = 0, ms = Math.abs(want - have) > 60 ? camMs(450) : 0;
+    var step = function (now) {
+      if (!t0) t0 = now;
+      if (!map || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
+      var k = ms ? Math.min(1, (now - t0) / ms) : 1;
+      map.setCenterElevation(have + (want - have) * easeInOut(k));
+      if (k < 1) { lifting = requestAnimationFrame(step); return; }
+      lifting = 0; groundSoon();          // inzwischen könnten feinere Kacheln da sein
+    };
+    lifting = requestAnimationFrame(step);
+  }
+
   /* ---------- Popups ---------- */
-  var fitTimer = 0, popupWatch = null;
+  var fitTimer = 0, popupWatch = null, popupUser = false;          // ob die Karte seit dem Öffnen des Fensters von Hand bewegt wurde
   function closePopup() { if (popup) { popup.remove(); popup = null; } }
   /* Die Karte so weit schieben, dass das Fenster ganz zu sehen ist (neben dem Bedienfeld, unter dem Lagebild) */
   function fitPopup() {
     clearTimeout(fitTimer);
     fitTimer = setTimeout(function () {
-      if (!popup || !map || document.body.classList.contains('flying')) return;
-      if (map.isMoving()) { map.once('moveend', fitPopup); return; }
+      if (!popup || !map || document.body.classList.contains('flying') || popupUser) return;          // nachdem die Karte von Hand bewegt wurde, nicht mehr eingreifen
+      // erst wenn die Karte steht und das Gelände geladen ist: vorher steht die Kamera noch nicht auf ihrer Höhe
+      if (map.isMoving() || !map.loaded()) { map.once('idle', fitPopup); return; }
       var node = popup.getElement(); if (!node) return;
       var r = node.getBoundingClientRect(), box = map.getContainer().getBoundingClientRect(), pad = panelPadding();
       var left = box.left + pad.left + 8, right = box.right - (wide() ? 54 : 8);
@@ -743,6 +820,7 @@
     popup = new maplibregl.Popup({ offset: offset || 14, maxWidth: '340px', closeButton: true, focusAfterOpen: false })
       .setLngLat(lngLat).setDOMContent(node).addTo(map);
     var mine = popup;
+    popupUser = false;
     popup.on('close', function () { if (popup === mine) popup = null; if (popupWatch) { popupWatch.disconnect(); popupWatch = null; } });
     if (popupWatch) { popupWatch.disconnect(); popupWatch = null; }
     if (window.ResizeObserver) { popupWatch = new ResizeObserver(fitPopup); popupWatch.observe(node); }      // Inhalt, der nachgeladen wird, zählt mit
@@ -832,16 +910,10 @@
     var seg = L.cum[hi] - L.cum[lo], f = seg ? (d - L.cum[lo]) / seg : 0;
     return [L.pts[lo][0] + (L.pts[hi][0] - L.pts[lo][0]) * f, L.pts[lo][1] + (L.pts[hi][1] - L.pts[lo][1]) * f];
   }
-  function waypointFractions(r) {
-    var L = routeLine(r);
-    return r.wps.map(function (w) {
-      var best = 0, bd = Infinity;
-      for (var i = 0; i < L.pts.length; i++) {
-        var dx = (L.pts[i][0] - w[0]) * 0.69, dy = L.pts[i][1] - w[1], d = dx * dx + dy * dy;
-        if (d < bd) { bd = d; best = i; }
-      }
-      return { name: w[2], frac: L.len ? L.cum[best] / L.len : 0 };
-    });
+  function waypointFractions(r) {          // wo auf der Linie die Wegpunkte liegen (nächster Punkt der Linie, auch mitten in einem Teilstück)
+    if (r.wpsAt) return r.wpsAt.map(function (w) { return { name: w.name, frac: w.frac }; });
+    var line = routeLine(r);
+    return r.wps.map(function (w) { var q = L.nearestOnLine(line, w); return { name: w[2], frac: q && line.len ? q.at / line.len : 0 }; });
   }
 
   function selectRoute(id, opts) {
@@ -1718,6 +1790,13 @@
     map.on('mousemove', function (e) { pending = e; if (!raf) raf = window.requestAnimationFrame(update); });
     map.on('moveend', debounce(sunStrip, 400)); sunStrip(); setInterval(sunStrip, 600000);
     map.on('mouseout', function () { map.getCanvas().style.cursor = ''; });
+    /* Die Karte rechnet die Lage eines Auskunftsfensters nur während einer Bewegung neu. Lädt das Gelände erst danach, hebt sich die Kamera
+     * auf die Höhe des Geländes, ohne dass sich die Karte bewegt: das Fenster stünde dann in geneigter Ansicht neben seinem Punkt.
+     * Darum folgt es bei jedem Bild, solange die Karte still steht. */
+    map.on('render', function () { if (popup && popup.isOpen() && !map.isMoving()) popup.setLngLat(popup.getLngLat()); });
+    map.on('movestart', function (e) { if (e && e.originalEvent) popupUser = true; });
+    map.on('moveend', groundSoon);
+    map.on('sourcedata', function (e) { if (e && e.sourceId === 'dem' && e.tile) groundSoon(); });
     map.on('error', function (e) {
       // Kacheln ausserhalb der Abdeckung oder ein Dienst, der gerade nicht antwortet: kein Abbruch
       if (window.console && e && e.error && !/AJAXError|Failed to fetch|NetworkError|aborted|404|400|Load failed|tile/i.test(String(e.error.message || e.error))) console.warn('AlpiNav:', e.error);

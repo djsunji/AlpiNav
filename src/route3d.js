@@ -74,7 +74,8 @@
     '  if (v_dash.y > 0.0 && fract(v_dash.x / v_dash.y) > v_dash.z) inner = 0.0;',      // Lücke der gestrichelten Linie: nur der Rand bleibt
     '  float alpha = outer * v_color.a * v_misc.y * u_opacity;',
     '  if (alpha < 0.02) discard;',
-    '  vec3 rgb = mix(mix(vec3(0.051, 0.09, 0.153), vec3(1.0), v_misc.x), v_color.rgb, inner);',
+    '  vec3 edge = v_misc.x > 0.75 ? vec3(1.0) : (v_misc.x > 0.25 ? v_color.rgb * 0.5 : vec3(0.051, 0.09, 0.153));',      // Rand: weiss, ein dunklerer Ton der Linie oder Dunkelblau
+    '  vec3 rgb = mix(edge, v_color.rgb, inner);',
     '  gl_FragColor = vec4(rgb * alpha, alpha);',
     '}'].join('\n');
   var CUR_VS = [
@@ -159,7 +160,7 @@
     }
     var col = rgb(p.color);
     return { id: p.id === undefined ? '' : p.id, n: n, xy: xy, dist: dist, ll: ll, col: col, opacity: p.opacity === undefined ? 1 : +p.opacity,
-      width: p.width === undefined ? 2 : +p.width, casing: p.casing === undefined ? 1.3 : +p.casing, light: p.light ? 1 : 0, lane: +p.lane || 0,
+      width: p.width === undefined ? 2 : +p.width, casing: p.casing === undefined ? 1.3 : +p.casing, light: p.light === 'shade' ? 0.5 : p.light ? 1 : 0, lane: +p.lane || 0,
       dash: p.dash ? [+p.dash[0] || 14, p.dash[1] === undefined ? 0.6 : +p.dash[1]] : null, ghost: +p.ghost || 0,
       curtain: p.curtain ? [+p.curtain[0] || 0, +p.curtain[1] || 0] : null, curtainColor: p.curtainColor ? rgb(p.curtainColor) : col,
       pick: p.pick !== false, proj: null, projFrame: -1 };

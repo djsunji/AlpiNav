@@ -58,7 +58,7 @@
     app.layers.poi.forEach(function (t) {
       marks.push({ id: 'poi-' + t.id, icon: t.id, label: t.label.replace(' (inoffiziell)', ''), hint: t.label, get: function () { return s.show[t.id] !== false; }, set: function (on) { app.setShow(t.id, on); } });
     });
-    if (app.hasBorder) marks.push({ id: 'veil', icon: 'veil', label: 'Ausland hell', hint: 'Ab der Landesgrenze liegt ein weisslicher Schleier über der Karte', get: function () { return s.veil !== false; }, set: function (on) { app.setVeil(on); } });
+    if (app.hasBorder) marks.push({ id: 'veil', icon: 'veil', label: 'Ausland dunkel', hint: 'Ab der Landesgrenze ist die Karte stark abgedunkelt', get: function () { return s.veil !== false; }, set: function (on) { app.setVeil(on); } });
     if (file && TR && TR.state) {
       walk.push({ id: 'hike', icon: 'hike', label: 'Wanderwege', hint: 'Wanderwegnetz von swisstopo: gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg', get: function () { return TR.state().hike; }, set: function (on) { TR.set('hike', on); } });
       walk.push({ id: 'ferrata', icon: 'ferrata', label: 'Klettersteige', hint: 'Klettersteige aus OpenStreetMap mit Name und Schwierigkeit', get: function () { return TR.state().ferrata; }, set: function (on) { TR.set('ferrata', on); } });
