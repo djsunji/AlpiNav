@@ -370,8 +370,12 @@ const M2FT = 3.28084;
   if (want('handy')) {
     const { browser, page, log } = await open({ mapterhorn: 'aws', viewport: { width: 390, height: 844 }, touch: true, mobile: true, dark: true, dpr: 2 });
     await settle(page);
-    const st = await stats(page);
-    check('Handy: die Bänder zeichnen ohne Fehler', st.attached && st.enabled && !st.error && st.groups.gafor.paths === 89, st);
+    const st = await stats(page), z = await page.evaluate(() => window.AlpiNavApp.map.getZoom());
+    // in der Übersicht (unter Zoom 6.6) nur das amtliche Netz: die 69 Teilstücke der GAFOR-Routen, ohne die 20 der Passrouten
+    check('Handy: die Bänder zeichnen ohne Fehler, in der Übersicht nur die GAFOR-Routen', st.attached && st.enabled && !st.error && z < 6.6 && st.groups.gafor.paths === 69, { z, st });
+    await page.evaluate(() => window.AlpiNavApp.map.jumpTo({ zoom: 7 }));
+    await settle(page);
+    check('Handy: näher dazu auch die Passrouten', (await stats(page)).groups.gafor.paths === 89, (await stats(page)).groups.gafor);
     await page.evaluate(() => {
       const app = window.AlpiNavApp, ap = id => { const a = app.data.airports.find(x => x.icao === id); return { name: a.icao + ' ' + a.name, id: a.icao, kind: 'airport', lon: a.lon, lat: a.lat, elev_m: a.elev_ft / 3.28084 }; };
       window.AlpiPlan.set({ name: 'Stufenflug', tas: 100, burn: 30, alt_ft: 5500, wps: [ap('LSZB'), { name: 'Thun', kind: 'place', lon: 7.628, lat: 46.757, elev_m: 560, alt_ft: 7500 }, { name: 'Brienz', kind: 'place', lon: 8.03, lat: 46.75, elev_m: 566 }, ap('LSMM')] });

@@ -208,8 +208,13 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     s = await G();
     check('In der Luft: Höhe, Geschwindigkeit und Kurs über Grund in der Fusszeile', s.chip === '1’900 m · 101 kt · 070°' && /auf rund 8 m genau, 11 Satelliten/.test(s.box), [s.chip, s.box]);
     check('Das Flugzeug steht auf seiner Höhe über der Karte, mit Lot zum Boden und Spur', s.r3.indexOf('gps-post') >= 0 && s.r3.indexOf('gps-trail') >= 0 && s.feats.join() === 'dot+' && s.g.trail >= 3, [s.r3, s.feats, s.g.trail]);
-    const lift = await page.evaluate(() => { const R = window.AlpiRoute3D, m = window.AlpiNavApp.map, a = R.project(7.5, 46.93, 1900), g = m.project([7.5, 46.93]), n = document.querySelector('.gps-plane').style.transform.match(/translate\(([\d.]+)px, ([\d.]+)px\)/); return { air: [a.x, a.y], ground: [g.x, g.y], node: n ? [+n[1], +n[2]] : null }; });
-    check('Die Marke sitzt am Ort in der Luft, über dem Punkt am Boden', lift.node && Math.abs(lift.node[0] - lift.air[0]) < 1.5 && Math.abs(lift.node[1] - lift.air[1]) < 1.5 && lift.ground[1] - lift.air[1] > 3, lift);
+    const liftAt = () => page.evaluate(() => { const R = window.AlpiRoute3D, m = window.AlpiNavApp.map, a = R.project(7.5, 46.93, 1900), g = m.project([7.5, 46.93]), n = document.querySelector('.gps-plane').style.transform.match(/translate\(([\d.]+)px, ([\d.]+)px\)/); return { air: [a.x, a.y], ground: [g.x, g.y], node: n ? [+n[1], +n[2]] : null }; });
+    // Beim Start zeigt die Karte die Schweiz von oben: da sitzt die Marke auf dem Punkt am Boden. In der Schrägansicht steht sie darüber.
+    let lift = await liftAt();
+    check('Von oben gesehen sitzt die Marke auf dem Punkt am Boden', lift.node && Math.abs(lift.node[0] - lift.ground[0]) < 1.5 && Math.abs(lift.node[1] - lift.ground[1]) < 1.5, lift);
+    await jump(page, { center: [7.5, 46.93], zoom: 10, pitch: 55, bearing: 0 });
+    lift = await liftAt();
+    check('Die Marke sitzt am Ort in der Luft, über dem Punkt am Boden', lift.node && Math.abs(lift.node[0] - lift.air[0]) < 1.5 && Math.abs(lift.node[1] - lift.air[1]) < 1.5 && lift.ground[1] - lift.air[1] > 10, lift);
     await click(page, '#unit-seg button[data-unit="ft"]');
     s = await G();
     check('Einheit Fuss gilt auch für die Position', s.chip === '6’230 ft · 101 kt · 070°', s.chip);
@@ -268,7 +273,8 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     {
       const lines = [nmea('GPGGA,120000,4656.0000,N,00727.0000,E,1,09,0.9,545.4,M,48.0,M,,'), nmea('GPRMC,120000,A,4656.0000,N,00727.0000,E,098.0,084.0,061226,,,A'), nmea('GPGSA,A,3,04,05,09,12,,,,,,,,,1.6,0.9,1.3')];
       const { browser, page, log } = await open({ mapterhorn: 'aws', serial: { baud: 4800, lines }, store: { gps: { on: true, source: 'serial' } } });
-      await page.waitForFunction(() => window.AlpiGps.state().status === 'fix', null, { timeout: 20000 }).catch(() => {});
+      // GGA bringt Ort und Höhe, der RMC-Satz gleich danach Geschwindigkeit und Kurs: auf beide warten
+      await page.waitForFunction(() => { const g = window.AlpiGps.state(); return g.status === 'fix' && g.fix && g.fix.spd_ms !== null && g.fix.spd_ms !== undefined; }, null, { timeout: 20000 }).catch(() => {});
       const s = await page.evaluate(() => ({ g: window.AlpiGps.state(), chip: document.getElementById('ro-gps-text').textContent, box: document.getElementById('gps-state').textContent, ser: window.__serial,
         seg: Array.from(document.querySelectorAll('#gps-box .seg button')).map(b => b.getAttribute('data-src') + ':' + b.getAttribute('aria-pressed')), pick: !document.getElementById('gps-pick').hidden, title: document.getElementById('ro-gps').title }));
       check('Empfänger am seriellen Anschluss: die Geschwindigkeit des Anschlusses wird selber gefunden', s.g.status === 'fix' && s.g.baud === 4800 && s.ser.opens[0] === 9600 && s.ser.opens[1] === 4800 && s.ser.requested === 0, [s.g.status, s.g.baud, s.ser]);
@@ -492,7 +498,10 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     console.log('        Handy:', JSON.stringify(v));
     check('Handy: die ganze Schweiz hat in der Breite Platz', v.x[0] >= 0 && v.x[1] <= v.W && v.x[1] - v.x[0] > v.W * 0.9 && v.y[0] > 150 && v.y[1] < v.H - 150, v);
     // Übersicht ohne Kleinkram: erst näher kommen Schilder, Flugplätze, Gipfel und Pässe dazu
-    const seen = () => page.evaluate(() => { const map = window.AlpiNavApp.map, n = l => (map.getLayer(l) ? map.queryRenderedFeatures({ layers: [l] }).length : -1);
+    // queryRenderedFeatures liefert auch Objekte einer Ebene, die beim jetzigen Zoom gar nicht gezeichnet wird (aus Kacheln einer höheren
+    // Stufe, wie sie in der Schrägansicht nahe der Kamera geladen sind). Gezählt wird nur, was MapLibre auch zeichnet.
+    const seen = () => page.evaluate(() => { const map = window.AlpiNavApp.map, z = map.getZoom(),
+      n = l => { const L = map.getLayer(l); if (!L) return -1; if (z < L.minzoom || z >= L.maxzoom || map.getLayoutProperty(l, 'visibility') === 'none') return 0; return map.queryRenderedFeatures({ layers: [l] }).length; };
       return { zoom: +map.getZoom().toFixed(2), shields: n('route-shield-gafor'), airports: n('airports'), peaks: n('peaks'), passes: n('passes'), lines: n('route-line-gafor'), passLines: n('route-line-pass'), cities: n('places-major'), wx: n('wx-ap'),
         kinds: map.listImages().filter(i => i.indexOf('rs|') === 0).map(i => i.split('|')[4]).filter((k, i, a) => a.indexOf(k) === i).join('') }; });
     const lean = await seen();

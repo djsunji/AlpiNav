@@ -348,7 +348,8 @@
   /* Die Karte läuft mit der Position mit, gleichmässig von Meldung zu Meldung. Solange jemand zoomt oder dreht, wartet sie. */
   function followCamera(prev) {
     var f = S.fix;
-    if (S.follow === 'off' || !f || userBusy || document.body.classList.contains('flying')) return;
+    // Hält jemand die Karte eben fest (Taste oder Finger unten), wartet sie auf die nächste Meldung: eine Fahrt der Kamera bräche die Geste ab
+    if (S.follow === 'off' || !f || userBusy || (app.grabbed && app.grabbed()) || document.body.classList.contains('flying')) return;
     var o = { center: [f.lon, f.lat], duration: prev ? clamp(f.time - prev.time, 400, 1500) : 1800, essential: true };
     if (prev) o.easing = function (t) { return t; };
     else o.zoom = Math.max(map.getZoom(), 11);

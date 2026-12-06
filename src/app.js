@@ -740,8 +740,9 @@
   }
 
   var CH_EXTREMES = [[5.956, 46.13], [6.87, 47.5], [7.56, 47.6], [8.57, 47.808], [9.67, 47.55], [10.492, 46.61], [10.13, 46.22], [9.02, 45.818], [7.04, 45.87], [6.14, 46.2]];
-  function homeCamera() {
-    // Schrägansicht, in der die ganze Schweiz neben dem Bedienfeld Platz hat: Zoom und Mitte schrittweise anpassen.
+  var TILT = 50;          // Schrägansicht («3D»); beim Start zeigt die Karte die Schweiz von oben, wie eine gewöhnliche Karte
+  function homeCamera(pitch) {
+    // Ansicht, in der die ganze Schweiz neben dem Bedienfeld Platz hat: Zoom und Mitte schrittweise anpassen.
     var pad = panelPadding(), box = map.getContainer();
     var w = box.clientWidth, h = box.clientHeight;
     var area = { l: pad.left + 22, r: w - 58, t: 70, b: h - 70 };
@@ -751,7 +752,7 @@
       if (area.b - area.t < 150) area.t = Math.max(104, area.b - 150);
     }
     var keep = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
-    var cam = { center: [8.22, 46.8], zoom: 9, pitch: 50, bearing: 0, padding: pad };
+    var cam = { center: [8.22, 46.8], zoom: 9, pitch: pitch === undefined ? 0 : pitch, bearing: 0, padding: pad };
     for (var i = 0; i < 160; i++) {
       map.jumpTo(cam);
       var xs = [], ys = [];
@@ -767,7 +768,7 @@
     return cam;
   }
   function goHome(animate) {
-    var cam = homeCamera();
+    var cam = homeCamera(map.getPitch() > 5 ? TILT : 0);          // von oben bleibt von oben, schräg bleibt schräg
     if (animate === false) map.jumpTo(cam); else kam.fly(cam, 2000);
   }
 
@@ -777,9 +778,12 @@
    * Bildrand statt in der Mitte, bis man die Karte von Hand bewegt. Darum wird die Höhe der Mitte nachgeführt, sobald die Karte steht
    * und wenn neue Höhenkacheln eintreffen, bei grossen Sprüngen in einer kurzen, weichen Bewegung. */
   var lifting = 0, lifts = 0, LIFT = { alpiLift: true };          // lifts: Nachführungen seit der letzten Fahrt der Kamera
+  // Jede Nachführung ist für MapLibre ein Sprung der Kamera, und ein Sprung bricht eine Geste ab, die eben erst beginnt: wer die Karte
+  // gerade anfasst (Maustaste oder Finger unten, die Bewegung noch nicht erkannt), verlöre sie. Solange bleibt die Höhe, wie sie ist.
+  var grabbed = 0;
   var groundSoon = debounce(groundCenter, 120);
   function groundCenter() {
-    if (!map || !dem || lifting || map.isMoving() || !map.getCenterClampedToGround() || document.body.classList.contains('flying')) return;
+    if (!map || !dem || lifting || grabbed || map.isMoving() || !map.getCenterClampedToGround() || document.body.classList.contains('flying')) return;
     // In der Übersicht spielt die Höhe der Mitte keine Rolle, und die groben Höhenkacheln liefern dort je nach Höhe der Kamera einen
     // anderen Wert: die Kamera pendelte sonst endlos auf und ab. Darum erst ab Zoom 7 und je Fahrt der Kamera höchstens dreimal.
     if (map.getZoom() < 7 || lifts >= 3) return;
@@ -788,7 +792,7 @@
     var t0 = 0, ms = Math.abs(want - have) > 60 ? camMs(450) : 0;
     var step = function (now) {
       if (!t0) t0 = now;
-      if (!map || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
+      if (!map || grabbed || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
       var k = ms ? Math.min(1, (now - t0) / ms) : 1;
       map.setCenterElevation(have + (want - have) * easeInOut(k), LIFT);
       if (k < 1) { lifting = requestAnimationFrame(step); return; }
@@ -1813,6 +1817,13 @@
     map.on('moveend', function () { if (!popup || popupUser || lifting) return; if (popupInView()) popupSeen = true; else if (popupSeen) popupUser = true; });
     map.on('movestart', function (e) { if (!e || !e.alpiLift) lifts = 0; });          // eine neue Fahrt: die Höhe darf wieder nachgeführt werden
     map.on('moveend', groundSoon);
+    // Finger oder Maustaste auf der Karte: siehe grabbed. Losgelassen ohne Bewegung (ein Klick) holt die Nachführung nach.
+    var pointers = {};
+    map.getCanvasContainer().addEventListener('pointerdown', function (ev) { pointers[ev.pointerId] = 1; grabbed = Object.keys(pointers).length; }, true);
+    ['pointerup', 'pointercancel'].forEach(function (t) {
+      window.addEventListener(t, function (ev) { if (!pointers[ev.pointerId]) return; delete pointers[ev.pointerId]; grabbed = Object.keys(pointers).length; if (!grabbed) groundSoon(); }, true);
+    });
+    window.addEventListener('blur', function () { if (grabbed) { pointers = {}; grabbed = 0; groundSoon(); } });
     map.on('sourcedata', function (e) { if (e && e.sourceId === 'dem' && e.tile) groundSoon(); });
     map.on('error', function (e) {
       // Kacheln ausserhalb der Abdeckung oder ein Dienst, der gerade nicht antwortet: kein Abbruch
@@ -1906,7 +1917,7 @@
     try { useHash = window.top === window.self; } catch (e) { useHash = false; }
     map = new maplibregl.Map({
       container: 'map', style: buildStyle(),
-      center: [8.23, 46.62], zoom: 7.2, pitch: 50, bearing: 0,
+      center: [8.23, 46.62], zoom: 7.2, pitch: 0, bearing: 0,
       minZoom: 5.6, maxZoom: ARTIFACT ? 13.4 : 17, maxPitch: 80,
       maxBounds: ARTIFACT ? [[2.2, 42.4], [14.3, 51.0]] : [[0.8, 41.6], [15.9, 51.6]],          // in der Höhe grosszügig: auf einem hohen Handybildschirm hat sonst nicht die ganze Schweiz Platz
       hash: useHash, attributionControl: false, fadeDuration: 150, cancelPendingTileRequestsWhileZooming: true
@@ -1924,7 +1935,7 @@
     map.addControl(new ButtonControl([
       { title: 'Ganze Schweiz zeigen', svg: iconHome, run: function () { goHome(true); } },
       { title: 'Zwischen Ansicht von oben und Schrägansicht wechseln', text: '3D',
-        init: function (b) { map.on('pitchend', function () { b.setAttribute('aria-pressed', String(map.getPitch() > 5)); }); b.setAttribute('aria-pressed', 'true'); },
+        init: function (b) { var mark = function () { b.setAttribute('aria-pressed', String(map.getPitch() > 5)); }; map.on('pitchend', mark); map.on('moveend', mark); mark(); },
         run: function () { kam.ease({ pitch: map.getPitch() > 5 ? 0 : 60 }, 1100); } }
     ], 'ctrl-view'), 'top-right');
     if (document.fullscreenEnabled) map.addControl(new maplibregl.FullscreenControl(), 'top-right');
@@ -1982,7 +1993,7 @@
       setMouse: setMouse, openSection: openSection, closeMenus: closeMenus,
       extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
       layers: { basemaps: BASEMAPS, overlays: OVERLAYS, poi: POI_TOGGLES, thumb: basemapThumb, iconUrl: ICON_URL },
-      gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
+      gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, grabbed: function () { return grabbed > 0; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
       state: function () { return { dem: dem ? dem.id : null, swisstopo: swisstopoOk, period: period, gafor: gafor, settings: settings, selectedRoute: selectedRoute }; } };
   }
 
