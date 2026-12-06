@@ -3,7 +3,8 @@
  * Wie die Routen in 3D zeichnet diese Schicht selbst, mit den Kameradaten und dem Tiefenbild des Geländes: Berge verdecken,
  * was hinter ihnen liegt. Gezeichnet werden Dreiecksnetze mit Farbe je Eckpunkt. Vier Arten:
  *   0 Fläche          Farbe und Deckkraft wie angegeben
- *   1 Wolke           fleckiges Muster, die Deckkraft je Eckpunkt ist der Bedeckungsgrad
+ *   1 Wolke           fleckiges Muster, die Deckkraft je Eckpunkt ist der Bedeckungsgrad; das Muster zieht leise mit dem Wind
+ *                     und verändert dabei langsam seine Form
  *   2 Niederschlag    fallende Streifen auf senkrechten Flächen
  *   3 Wand            wie Fläche, mit feiner senkrechter Schraffur (Luftraumgrenzen)
  * Gruppen (zum Beispiel «airspace», «clouds», «rain») werden einzeln gesetzt, ein- und ausgeblendet. */
@@ -13,7 +14,13 @@
   var ID = 'meshes-3d', MAX_VERTS = 65000;
   var map = null, gl = null, res = null, attached = false, before = null, enabled = true;
   var groups = {}, order = [];
-  var info = { frames: 0, draws: 0, tris: 0, error: '' }, t0 = Date.now(), animate = true, timer = 0;
+  var info = { frames: 0, draws: 0, tris: 0, error: '' }, animate = true, timer = 0;
+  /* Bewegung: eine eigene Uhr, die nur läuft, solange sich etwas bewegen darf. Die Wolken ziehen mit dem Wind (flow[0], flow[1]
+   * in km nach Ost und Nord) und verformen sich dabei langsam (flow[2]). Nach einer Pause geht es ohne Sprung weiter. Keine
+   * Bewegung bei «Bewegung reduzieren» im System, im Hintergrund und nach drei Minuten ohne Bedienung: das schont den Akku. */
+  var clock = 0, last = 0, flow = [0, 0, 0], wind = [0, 0], idleAt = Date.now(), asleep = false;
+  var IDLE_MS = 180000, EVO = 0.006;
+  var calmQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   var VS = [
     'precision highp float;',
@@ -23,7 +30,7 @@
     'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; }'].join('\n');
   var FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
-    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param;',
+    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow;',
     'varying vec4 v_color; varying vec2 v_uv; varying float v_alt;',
     'float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }',
     'float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
@@ -31,8 +38,10 @@
     'float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.0, 31.0); a *= 0.5; } return v; }',
     'void main() {',
     '  vec3 rgb = v_color.rgb; float alpha = v_color.a;',
-    '  if (u_mode > 0.5 && u_mode < 1.5) {',                         // Wolke: u_param = (Schale 0 unten .. 1 oben, Deckkraft, Grösse der Flecken in km, Zug)
-    '    vec2 p = v_uv / u_param.z + vec2(u_time * u_param.w, 0.0);',
+    '  if (u_mode > 0.5 && u_mode < 1.5) {',                         // Wolke: u_param = (Schale 0 unten .. 1 oben, Deckkraft, Grösse der Flecken in km, Anteil am Zug)
+    '    vec2 q = (v_uv - u_flow.xy * u_param.w) / u_param.z;',          // das Muster zieht mit dem Wind
+    '    float sw = noise(q * 0.4 + u_flow.z) * 6.2832;',               // und verformt sich dabei langsam: jede Stelle wandert ein wenig im Kreis
+    '    vec2 p = q + vec2(cos(sw), sin(sw)) * 0.22;',
     '    float n = fbm(p) + 0.07 * (noise(p * 6.0 + 3.7) - 0.5);',
     '    float cover = v_color.a;',                                 // Bedeckungsgrad 0..1: so viel der Fläche soll Wolke sein
     '    float t = 0.47 - (cover - 0.5) * 0.40 - smoothstep(0.85, 1.0, cover) * 0.22 + u_param.x * 0.13;',     // obere Schalen sind kleiner: so wölben sich die Wolken
@@ -72,7 +81,7 @@
     gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
     var u = {};
-    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
     var vao = null;
     if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
     else {
@@ -118,12 +127,14 @@
     list.sort(function (a, b) { return a.z - b.z; });
     var m = R.matrixFrom(main), zoom = map.getZoom(), lat = map.getCenter().lat, cam = R.camera();
     var px = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, zoom));
+    advance(px);
     px = Math.pow(2, Math.round(Math.log(px) / Math.LN2 * 2) / 2);                 // in halben Stufen, damit Muster beim Zoomen nicht fliessen
     var saved = null;
     if (!res.vao) { saved = []; for (var i = 0; i < 3; i++) saved.push(gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_ENABLED)); }
     gl.useProgram(res.p);
     gl.uniformMatrix4fv(res.u.u_matrix, false, new Float32Array(m));
-    gl.uniform1f(res.u.u_time, animate ? ((Date.now() - t0) / 1000) % 3600 : 0);
+    gl.uniform1f(res.u.u_time, clock % 3600);
+    gl.uniform3f(res.u.u_flow, flow[0], flow[1], flow[2]);
     gl.uniform1f(res.u.u_px, px);
     gl.uniform1f(res.u.u_camalt, cam ? cam.alt_m : 1e9);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
@@ -220,17 +231,33 @@
 
   /* ---------- Schnittstelle ---------- */
   function group(name) {
-    if (!groups[name]) { groups[name] = { name: name, meshes: [], gpu: null, opacity: 1, visible: true, z: order.length, moving: false }; order.push(name); }
+    if (!groups[name]) { groups[name] = { name: name, meshes: [], gpu: null, opacity: 1, visible: true, z: order.length, moving: 0 }; order.push(name); }
     return groups[name];
   }
   function repaint() { if (map && attached) map.triggerRepaint(); }
-  function tick() {            // bewegte Muster (Niederschlag) brauchen laufend neue Bilder
+  /* Darf sich gerade etwas bewegen? */
+  function live() { return animate && attached && enabled && !asleep && !document.hidden && !(calmQuery && calmQuery.matches); }
+  /* Die Uhr der Bewegung weiterstellen, bei jedem Bild. mpp: Meter je Bildpunkt in der Mitte der Karte. */
+  function advance(mpp) {
+    var now = performance.now(), dt = last ? Math.min(0.25, Math.max(0, (now - last) / 1000)) : 0;
+    last = now;
+    if (!dt || !live()) return;
+    var k = Math.max(0.4, Math.min(2.4, Math.sqrt(mpp / 100)));          // herausgezoomt etwas schneller, aus der Nähe langsamer: so bleibt der Zug überall dezent
+    clock += dt; flow[0] += wind[0] * k * dt; flow[1] += wind[1] * k * dt; flow[2] += EVO * dt;
+  }
+  function tick() {            // bewegte Muster brauchen laufend neue Bilder: Niederschlag öfter, Wolken und Nebel seltener
     clearTimeout(timer); timer = 0;
-    if (!animate || !attached || !enabled || document.hidden) return;
-    var need = order.some(function (n) { var g = groups[n]; return g.moving && g.visible && g.opacity > 0.003 && g.meshes.length; });
-    if (!need) return;
+    if (!live()) return;
+    if (Date.now() - idleAt > IDLE_MS) { asleep = true; return; }          // lange keine Bedienung: anhalten
+    var ms = 0;
+    order.forEach(function (n) { var g = groups[n]; if (g.moving && g.visible && g.opacity > 0.003 && g.meshes.length) ms = ms ? Math.min(ms, g.moving) : g.moving; });
+    if (!ms) return;
     repaint();
-    timer = setTimeout(tick, 90);
+    timer = setTimeout(tick, ms);
+  }
+  function wake() {            // jemand bedient die App: die Bewegung läuft (wieder)
+    idleAt = Date.now();
+    if (asleep) { asleep = false; last = 0; tick(); }
   }
   function set(name, meshes, opts) {
     var g = group(name);
@@ -243,7 +270,7 @@
     if (o && typeof o.opacity === 'number' && isFinite(o.opacity)) g.opacity = Math.max(0, Math.min(1, o.opacity));
     if (o && o.visible !== undefined) g.visible = !!o.visible;
     if (o && typeof o.z === 'number') g.z = o.z;
-    if (o && o.moving !== undefined) g.moving = !!o.moving;
+    if (o && o.moving !== undefined) g.moving = o.moving === true ? 90 : Math.max(0, +o.moving || 0);          // Abstand der Bilder in ms, 0: steht still
     repaint(); tick();
   }
   function attach(m, beforeId) {
@@ -257,7 +284,10 @@
     add();
     map.on('webglcontextrestored', function () { res = null; order.forEach(function (n) { groups[n].gpu = null; }); setTimeout(function () { add(); repaint(); }, 0); });
     map.on('styledata', function () { if (attached && !map.getLayer(ID)) add(); });
-    document.addEventListener('visibilitychange', tick);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) tick(); else wake(); });
+    ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart'].forEach(function (t) { window.addEventListener(t, wake, { passive: true, capture: true }); });
+    map.on('movestart', wake);
+    if (calmQuery) { if (calmQuery.addEventListener) calmQuery.addEventListener('change', tick); else if (calmQuery.addListener) calmQuery.addListener(tick); }
     return attached;
   }
 
@@ -265,11 +295,14 @@
     id: ID, attach: attach, set: set, style: style, builder: builder, triangulate: triangulate,
     clear: function (name) { set(name, []); },
     ready: function () { return attached && enabled; },
-    /* Bewegte Muster anhalten (für Bildschirmfotos und Tests) oder wieder laufen lassen */
-    animate: function (on) { animate = !!on; repaint(); tick(); },
+    /* Bewegte Muster anhalten und auf den Anfang stellen (für Bildschirmfotos und Tests) oder wieder laufen lassen */
+    animate: function (on) { animate = !!on; if (!animate) { clock = 0; flow = [0, 0, 0]; } last = 0; repaint(); tick(); },
+    /* Zug der Wolken in km/s nach Ost und Nord, bei rund 100 m je Bildpunkt; [0, 0]: sie ziehen nicht, verformen sich nur */
+    wind: function (vx, vy) { wind = [isFinite(vx) ? +vx : 0, isFinite(vy) ? +vy : 0]; },
     stats: function () {
-      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, tris: info.tris, animate: animate, groups: {} };
-      order.forEach(function (n) { var g = groups[n]; o.groups[n] = { meshes: g.meshes.length, verts: g.meshes.reduce(function (s, m) { return s + m.verts; }, 0), tris: g.meshes.reduce(function (s, m) { return s + m.idx.length / 3; }, 0), opacity: g.opacity, visible: g.visible }; });
+      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, tris: info.tris, animate: animate, groups: {},
+        motion: { live: live(), ticking: !!timer, asleep: asleep, calm: !!(calmQuery && calmQuery.matches), clock: clock, flow: flow.slice(), wind: wind.slice() } };
+      order.forEach(function (n) { var g = groups[n]; o.groups[n] = { meshes: g.meshes.length, verts: g.meshes.reduce(function (s, m) { return s + m.verts; }, 0), tris: g.meshes.reduce(function (s, m) { return s + m.idx.length / 3; }, 0), opacity: g.opacity, visible: g.visible, moving: g.moving }; });
       return o;
     }
   };

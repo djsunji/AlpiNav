@@ -156,16 +156,17 @@
     }
     return any ? b.done() : [];
   }
+  /* Die vierte Zahl je Schale: wie stark sie mit dem Wind zieht. Höhere Wolken ziehen schneller, der Hochnebel zieht nicht. */
   function cloudMeshes(f) {
     var out = [], s;
     // von unten nach oben: so mischen sich die Schalen richtig, wenn man von oben auf die Wolken schaut
     for (s = 0; s < LOW.shells; s++) (function (t) {
-      out = out.concat(shell([t, LOW.opacity, LOW.cell, 0], LOW.color, function (k) { return f.lowAlt[k] + (260 + 620 * f.low[k]) * t; }, function (k) { return f.low[k]; }, 0));
+      out = out.concat(shell([t, LOW.opacity, LOW.cell, 1], LOW.color, function (k) { return f.lowAlt[k] + (260 + 620 * f.low[k]) * t; }, function (k) { return f.low[k]; }, 0));
     })(s / (LOW.shells - 1));
     for (s = 0; s < MID.shells; s++) (function (t) {
-      out = out.concat(shell([t, MID.opacity, MID.cell, 0], MID.color, function (k) { return f.midAlt[k] + MID.thick * t; }, function (k) { return f.mid[k]; }, 311));
+      out = out.concat(shell([t, MID.opacity, MID.cell, 1.25], MID.color, function (k) { return f.midAlt[k] + MID.thick * t; }, function (k) { return f.mid[k]; }, 311));
     })(s / (MID.shells - 1));
-    out = out.concat(shell([0.5, HIGH.opacity, HIGH.cell, 0], HIGH.color, function () { return HIGH.alt; }, function (k) { return f.high[k] * 0.85; }, 733));
+    out = out.concat(shell([0.5, HIGH.opacity, HIGH.cell, 1.6], HIGH.color, function () { return HIGH.alt; }, function (k) { return f.high[k] * 0.85; }, 733));
     return out;
   }
   /* Der gemessene Hochnebel: eine geschlossene Decke in drei Schalen von der Unter- bis zur Obergrenze. Das Gelände ragt heraus. */
@@ -286,6 +287,20 @@
     } catch (e) { /* ohne Bodenbild bleiben die Körper */ }
   }
   function shown() { return usable() && prefs.on && !!app.dem(); }
+  /* Zug der Wolken: der mittlere Wind der Bergstationen, auf der Karte rund 15-mal so schnell wie in Wirklichkeit, damit man es
+   * sieht. Bei Windstille oder ohne Messwerte ziehen sie nicht, sie verändern nur langsam ihre Form. Ergebnis in km/s (Ost, Nord). */
+  var DRIFT = 0.0075;          // km/s je Knoten
+  function drift() {
+    var T = window.AlpiTurb, list = T && window.ALPINAV_STATIONS && W.state.obs ? T.winds(window.ALPINAV_STATIONS, W.state.obs, Date.now()) : [];
+    if (list.length < 3) return [0, 0];
+    var u = 0, v = 0;
+    list.forEach(function (w) { var r = w.dir * Math.PI / 180; u -= Math.sin(r) * w.kt; v -= Math.cos(r) * w.kt; });          // wohin der Wind weht
+    u /= list.length; v /= list.length;
+    var kt = Math.sqrt(u * u + v * v);
+    if (kt < 3) return [0, 0];
+    var s = Math.min(kt, 45) / kt * DRIFT;
+    return [u * s, v * s];
+  }
   /* Der Hochnebel ist gemessen und gilt für jetzt: bei den Stunden der Vorhersage zeigt die Karte wieder die Wolken des Modells */
   function fogShown() { return shown() && prefs.fog && hour === 0 && !!fogNow && fogNow.any ? fogNow : null; }
   function sync() {
@@ -298,8 +313,9 @@
     var deck = ff && ff.any ? fogMeshes(ff) : [], clouds = model && prefs.clouds ? cloudMeshes(f) : [], rain = model && prefs.rain ? rainMeshes(f) : [], ground = groundImage(f, deck.length ? fog : null);
     // Von unten nach oben: zuerst das Nebelmeer, dann die Wolken. Der Niederschlag wird danach gezeichnet: so bleiben die Schleier
     // auch beim Blick von oben durch die Wolkendecke sichtbar.
-    M.set('fog', deck, { z: 18, opacity: 1 });
-    M.set('clouds', clouds, { z: 20, opacity: 1 });
+    if (M.wind) M.wind.apply(null, drift());
+    M.set('fog', deck, { z: 18, opacity: 1, moving: 240 });          // Wolken und Nebel bewegen sich langsam: wenige Bilder je Sekunde genügen
+    M.set('clouds', clouds, { z: 20, opacity: 1, moving: 160 });
     M.set('rain', rain, { z: 25, opacity: 1, moving: true });
     setGround(ground);
     built = { clouds: clouds.length, rain: rain.length, fog: deck.length, ground: !!ground };

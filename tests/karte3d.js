@@ -57,7 +57,14 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     await jump(page, { center: [7.5, 46.91], zoom: 9.6, pitch: 55, bearing: -20 });
     const labels = await page.evaluate(() => Array.from(document.querySelectorAll('.as-label:not([hidden])')).map(n => [n.querySelector('b').textContent, n.querySelector('span').textContent, n.className]));
     check('Aus der Nähe trägt der Körper seinen Namen und seine Grenzen', labels.some(l => l[0] === 'CTR Bern' && l[1] === 'Boden – 5’500 ft' && /ctr/.test(l[2])), labels);
-    const spot = [[7.44, 46.95, 1676], [7.56, 46.95, 1676], [7.44, 46.87, 1676]];          // auf dem Deckel der Kontrollzone, neben Flugplatz und Beschriftung
+    // drei Punkte auf dem Deckel der Kontrollzone, an denen kein Schild, keine Beschriftung und keine Markierung liegt (die decken das Bild ab)
+    const spot = await page.evaluate(() => {
+      const m = window.AlpiNavApp.map, R = window.AlpiRoute3D, layers = m.getStyle().layers.filter(l => l.type === 'symbol' || l.type === 'circle').map(l => l.id);
+      const cand = [], k = Math.cos(46.914 * Math.PI / 180);
+      [6, 4.5].forEach(km => { for (let deg = 15; deg < 360; deg += 30) cand.push([7.499 + Math.cos(deg * Math.PI / 180) * km / 111.32 / k, 46.914 + Math.sin(deg * Math.PI / 180) * km / 111.32]); });          // Ringe um den Flugplatz Bern-Belp
+      return cand.map(c => [c[0], c[1], 1676]).filter(p => { const q = R.project(p[0], p[1], p[2]); return q && !m.queryRenderedFeatures([[q.x - 10, q.y - 10], [q.x + 10, q.y + 10]], { layers }).length; }).slice(0, 3);
+    });
+    check('Drei freie Punkte auf dem Deckel der Kontrollzone gefunden', spot.length === 3, spot);
     const withAs = await colorsAt(page, spot);
     await shot(page, 'a1-luftraum-bern');
     await click(page, '.as-label');

@@ -1,5 +1,5 @@
-/* Bedienung, Suchfenster, Wandern und Klettern, Hochnebel und Turbulenz im Browser prüfen:
- *   node tests/bedienung.js [seite|suche|handy|wetter|modell]
+/* Bedienung, Suchfenster, Wandern und Klettern, Hochnebel, Turbulenz und bewegte Wolken im Browser prüfen:
+ *   node tests/bedienung.js [seite|suche|handy|wetter|modell|wolken]
  * Alle Dienste sind durch feste Antworten ersetzt (siehe harness.js): die Ortssuche und die Wanderrouten von geo.admin.ch,
  * die Klettersteige und Webcams aus OpenStreetMap, die Messwerte der Stationen, die METAR und das Wettermodell.
  * Die Geländehöhen kommen von den offenen AWS-Kacheln. */
@@ -494,6 +494,8 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
       const s = await page.evaluate(() => ({ wx: window.AlpiWx3D.state(), live: window.AlpiWxLive.state(), now: document.getElementById('wx-now').hidden, fog: document.getElementById('wn-fog') ? document.getElementById('wn-fog').hidden : true, turb: document.getElementById('wn-turb') ? document.getElementById('wn-turb').hidden : true,
         note3d: document.querySelector('#wx3d-box > p').textContent, noteLive: document.querySelector('#wxlive-box > p').textContent, rotors: window.AlpiNavApp.map.getSource('turb-rotor') ? window.AlpiNavApp.map.getSource('turb-rotor').serialize().data.features.length : 0 }));
       check('Ohne Nebellage: keine Decke, kein Nebelmeer, und der Hinweis sagt es', s.wx.decks.length === 0 && s.wx.meshes.fog === 0 && s.fog && /In den Messwerten ist im Moment kein Hochnebel zu erkennen/.test(s.note3d), [s.wx.decks, s.wx.meshes, s.note3d]);
+      const mw = await page.evaluate(() => window.AlpiMesh3D.stats().motion.wind);
+      check('Schwacher Wind aus Südwest: die Wolken ziehen langsam nach Nordosten', Math.abs(mw[0] - 0.039) < 0.002 && Math.abs(mw[1] - 0.0225) < 0.002, mw);
       check('Schwacher Wind: keine Turbulenz eingezeichnet, die Karte bleibt frei', s.live.level === 0 && s.live.rotors === 0 && s.live.zones === 0 && s.rotors === 0 && s.turb && s.now && /im Lee ist kaum Turbulenz zu erwarten/.test(s.noteLive), [s.live, s.noteLive]);
       noErrors(log, 'Ruhige Lage: keine Fehler in der Konsole');
       await browser.close();
@@ -509,6 +511,58 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
       check('Ohne Wetterdienste: keine Fehler ausser den abgewiesenen Abfragen', errs.length === 0, errs.slice(0, 5));
       await browser.close();
     }
+  }
+
+  /* ================= Wolken: ziehen leise mit dem Wind und verändern langsam ihre Form ================= */
+  if (want('wolken')) {
+    const { browser, page, log } = await open({ mapterhorn: 'aws', wind: { dir: 270, kt: 20, gust: 26 }, store: { wx3d: null, wxlive: null } });
+    await still(page);
+    await page.waitForFunction(() => window.AlpiWx3D.state().state === 'ready' && window.AlpiWx3D.state().meshes.clouds > 0 && window.AlpiWxLive.state().at > 0, null, { timeout: 90000 }).catch(() => {});
+    await jump(page, { center: [8.3, 46.8], zoom: 9, pitch: 45, bearing: 0 });
+    const S = () => page.evaluate(() => { const s = window.AlpiMesh3D.stats(), m = window.AlpiNavApp.map; return { m: s.motion, f: s.frames, clouds: s.groups.clouds, fog: s.groups.fog, rain: s.groups.rain, lat: m.getCenter().lat, zoom: m.getZoom() }; });
+    // die Bewegung über eine Weile messen: Zug in km und Verformung je Sekunde der Uhr
+    const measure = async ms => { const a = await S(); await page.waitForTimeout(ms); const b = await S(), dt = b.m.clock - a.m.clock, per = i => (dt > 0 ? (b.m.flow[i] - a.m.flow[i]) / dt : 0); return { a, b, dt, vx: per(0), vy: per(1), evo: per(2) }; };
+    let s = await S();
+    check('Zug der Wolken aus dem Wind der Bergstationen: 20 kt aus West ergibt 0,15 km/s nach Osten', Math.abs(s.m.wind[0] - 0.15) < 0.002 && Math.abs(s.m.wind[1]) < 0.002, s.m);
+    check('Wolken und Nebel brauchen nur wenige Bilder je Sekunde, der Niederschlag mehr', s.clouds && s.clouds.moving === 160 && s.fog && s.fog.moving === 240 && (!s.rain || !s.rain.meshes || s.rain.moving === 90), [s.clouds, s.fog, s.rain]);
+    let r = await measure(2500);
+    const k = Math.max(0.4, Math.min(2.4, Math.sqrt(40075016.686 * Math.cos(r.b.lat * Math.PI / 180) / (512 * Math.pow(2, r.b.zoom)) / 100)));
+    console.log('        Bewegung:', JSON.stringify({ dt: +r.dt.toFixed(2), vx: +r.vx.toFixed(4), vy: +r.vy.toFixed(4), evo: +r.evo.toFixed(4), k: +k.toFixed(3), bilder: r.b.f - r.a.f }));
+    check('Die Uhr läuft, solange die Karte offen ist', r.b.m.live && r.b.m.ticking && r.dt > 0.4, [r.dt, r.b.m]);
+    check('Die Wolken ziehen nach Osten, bei Zoom 9 mit rund 0,15 km je Sekunde, und verändern langsam ihre Form', Math.abs(r.vx - 0.15 * k) < 0.003 && Math.abs(r.vy) < 0.002 && Math.abs(r.evo - 0.006) < 0.0005 && Math.abs(k - 1.02) < 0.05, [r.vx, r.vy, r.evo, k]);
+    // «Bewegung reduzieren» im System
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForTimeout(300);
+    const cPause = (await S()).m.clock;
+    r = await measure(1500);
+    check('«Bewegung reduzieren» im System: die Wolken stehen still', r.b.m.calm && !r.b.m.live && !r.b.m.ticking && r.dt === 0 && r.b.m.flow.join() === r.a.m.flow.join(), r.b.m);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.waitForTimeout(300);
+    r = await measure(1500);
+    check('Ohne diese Einstellung ziehen sie weiter, ohne Sprung', !r.b.m.calm && r.b.m.live && r.dt > 0.2 && r.b.m.clock - cPause < 2.6, [r.dt, r.b.m.clock - cPause]);
+    // drei Minuten ohne Bedienung: die Uhr der Seite vorstellen
+    await page.evaluate(() => { window.__realNow = Date.now; Date.now = () => window.__realNow.call(Date) + 240000; });
+    await page.waitForTimeout(700);
+    s = await S();
+    const c0 = s.m.clock, slept = s.m.asleep && !s.m.ticking;
+    await page.waitForTimeout(800);
+    s = await S();
+    check('Drei Minuten ohne Bedienung: die Bewegung hält an und schont den Akku', slept && s.m.asleep && s.m.clock === c0, [slept, s.m]);
+    await page.mouse.move(700, 450); await page.mouse.move(730, 470);
+    await page.waitForTimeout(700);
+    s = await S();
+    check('Eine Bewegung der Maus weckt sie wieder, ohne Sprung', !s.m.asleep && s.m.ticking && s.m.clock > c0 && s.m.clock - c0 < 1.2, [c0, s.m]);
+    await page.evaluate(() => { Date.now = window.__realNow; });
+    // für Bildschirmfotos und Tests
+    await page.evaluate(() => window.AlpiMesh3D.animate(false));
+    s = await S();
+    check('Angehalten für Bildschirmfotos: Uhr und Zug stehen am Anfang', !s.m.live && !s.m.ticking && s.m.clock === 0 && s.m.flow.join() === '0,0,0', s.m);
+    await page.evaluate(() => window.AlpiMesh3D.animate(true));
+    await page.waitForTimeout(600);
+    s = await S();
+    check('Und wieder frei: sie ziehen weiter', s.m.live && s.m.ticking && s.m.clock > 0, s.m);
+    noErrors(log, 'Bewegte Wolken: keine Fehler in der Konsole, keine Warnung der Grafik');
+    await browser.close();
   }
 
   console.log(fails.length ? '\n' + fails.length + ' Prüfung(en) fehlgeschlagen:\n - ' + fails.join('\n - ') : '\nAlle Prüfungen bestanden.');
