@@ -180,14 +180,17 @@
     map.addLayer({ id: 'ap3d-bars', type: 'fill', source: 'ap3d-bars', minzoom: 12.5, paint: { 'fill-color': '#f8fafc' } }, under);
     map.addLayer({ id: 'ap3d-center', type: 'line', source: 'ap3d-marks', minzoom: 12.5, layout: { 'line-cap': 'butt' },
       paint: { 'line-color': '#f8fafc', 'line-width': exp2(0.7, 6), 'line-dasharray': [5, 4] } }, under);
+    // Nummern und Gebäude sind keine Ebenen am Boden: sie kommen nach allen Ebenen auf dem Gelände (siehe drapeBefore in app.js), sonst
+    // teilen sie deren Stapel, und die Karte zeichnet das Gelände in jedem Bild neu
+    var top = app.drapeBefore ? app.drapeBefore() : under;
     map.addLayer({ id: 'ap3d-labels', type: 'symbol', source: 'ap3d-labels', minzoom: 13,
       layout: { 'text-field': ['get', 't'], 'text-font': [BOLD], 'text-size': exp2(7, 110), 'text-rotate': ['get', 'rot'], 'text-rotation-alignment': 'map', 'text-pitch-alignment': 'map',
         'text-allow-overlap': true, 'text-ignore-placement': true, 'text-anchor': 'bottom' },
-      paint: { 'text-color': '#f8fafc' } }, under);
-    // Gebäude: über den Flächen, unter den Markierungen der App
+      paint: { 'text-color': '#f8fafc' } }, top);
+    // Gebäude: über den Flächen und Linien am Boden, unter den Markierungen der App
     map.addLayer({ id: 'ap3d-bld', type: 'fill-extrusion', source: 'ap3d-bld', minzoom: 12.5,
       paint: { 'fill-extrusion-color': ['match', ['get', 'class'], 'tower', '#cbd5e1', '#e7e2d9'], 'fill-extrusion-height': ['coalesce', ['get', 'h'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'b'], 0],
-        'fill-extrusion-opacity': 0.94, 'fill-extrusion-vertical-gradient': true } }, under);
+        'fill-extrusion-opacity': 0.94, 'fill-extrusion-vertical-gradient': true } }, top);
     return true;
   }
   function visibility() {

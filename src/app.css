@@ -1400,3 +1400,199 @@ body.sorting-wps { user-select: none; -webkit-user-select: none; }
 .school-src { margin: 8px 0 0; overflow-wrap: anywhere; }
 .school-links { margin-top: 10px; }
 .school-links .btn { min-height: 32px; padding: 0 12px; }
+
+/* ================= Entwurf C: Karte zuerst =================
+ * Die Karte füllt den ganzen Bildschirm, alles andere schwebt darüber als weisse Karten mit grossen Rundungen und weichem
+ * Schatten: die Leiste der Bereiche, das Bedienfeld, Suche, Lagebild und die Knöpfe auf der Karte. Schrift Plus Jakarta Sans,
+ * Akzent Indigo, zu Fuss Petrol. Der aktive Bereich ist eine dunkle Pille. Diese Schicht legt sich über die Grundregeln oben. */
+:root {
+  --paper: #ffffff; --paper-2: #f1f4f9; --paper-3: #e5eaf1; --line: #e2e8f0;
+  --ink: #0f172a; --ink-2: #334155; --ink-3: #64748b;
+  --accent: #4353e0; --accent-ink: #ffffff; --accent-soft: #eef0ff; --accent-hover: #3443c9;
+  --f-display: var(--f-start); --f-body: var(--f-start);
+  --glass: rgba(255, 255, 255, .9); --glass-strong: rgba(255, 255, 255, .96); --blur: saturate(1.4) blur(20px);
+  --shadow: 0 10px 30px rgba(15, 23, 42, .14), 0 1px 2px rgba(15, 23, 42, .08);
+  --shadow-s: 0 6px 18px rgba(15, 23, 42, .12), 0 1px 2px rgba(15, 23, 42, .06);
+  --radius: 20px; --radius-s: 14px; --radius-card: 26px;
+  --edge: 12px; --rail-w: 72px; --rail-gap: 10px;
+  --left: calc(var(--edge) + var(--rail-w) + var(--rail-gap) + var(--panel-w));
+  --pill-on: #0f172a; --pill-on-ink: #ffffff;
+  --good: #157f3c; --good-bg: #e3f6ea; --warn: #9a5b00; --warn-bg: #fff4dc; --bad: #b42318; --bad-bg: #fdecea;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #111a2e; --paper-2: #1b2539; --paper-3: #263248; --line: #2a3650;
+    --ink: #f1f5f9; --ink-2: #cbd5e1; --ink-3: #94a3b8;
+    --accent: #8f9bff; --accent-ink: #0f172a; --accent-soft: #252d55; --accent-hover: #a9b2ff;
+    --glass: rgba(17, 26, 46, .9); --glass-strong: rgba(17, 26, 46, .97);
+    --shadow: 0 12px 34px rgba(0, 0, 0, .45), 0 1px 2px rgba(0, 0, 0, .3); --shadow-s: 0 6px 18px rgba(0, 0, 0, .38);
+    --pill-on: #f1f5f9; --pill-on-ink: #0f172a;
+    --good: #7ddba0; --good-bg: #173527; --warn: #ffcf70; --warn-bg: #3a2c10; --bad: #ff9c94; --bad-bg: #3d1a19;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #111a2e; --paper-2: #1b2539; --paper-3: #263248; --line: #2a3650;
+  --ink: #f1f5f9; --ink-2: #cbd5e1; --ink-3: #94a3b8;
+  --accent: #8f9bff; --accent-ink: #0f172a; --accent-soft: #252d55; --accent-hover: #a9b2ff;
+  --glass: rgba(17, 26, 46, .9); --glass-strong: rgba(17, 26, 46, .97);
+  --shadow: 0 12px 34px rgba(0, 0, 0, .45), 0 1px 2px rgba(0, 0, 0, .3); --shadow-s: 0 6px 18px rgba(0, 0, 0, .38);
+  --pill-on: #f1f5f9; --pill-on-ink: #0f172a;
+  --good: #7ddba0; --good-bg: #173527; --warn: #ffcf70; --warn-bg: #3a2c10; --bad: #ff9c94; --bad-bg: #3d1a19;
+}
+body { font-family: var(--f-start); letter-spacing: -.003em; }
+
+/* ---------- Leiste der Bereiche: eine schwebende Pille ---------- */
+.rail {
+  left: var(--edge); top: var(--edge); bottom: var(--edge); width: var(--rail-w); padding: 8px 0;
+  border: 0; border-radius: var(--radius-card); background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  box-shadow: var(--shadow); color: var(--ink-3);
+}
+.rail-logo { height: 46px; }
+.logo { border-radius: 12px; }
+.rail .tabs button, .rail-btn, .rail-more {
+  margin: 0 7px; min-height: 52px; border-radius: 18px; gap: 4px;
+  font-family: var(--f-start); font-stretch: normal; font-size: 10.5px; font-weight: 700; letter-spacing: 0; text-transform: none;
+}
+.rail .tabs button:hover, .rail-btn:hover, .rail-more:hover { color: var(--ink); background: var(--paper-2); }
+.rail .tabs button[aria-selected="true"], .rail-more.on { color: var(--pill-on-ink); background: var(--pill-on); }
+.rail .tabs button[aria-selected="true"]::before { display: none; }
+.rail .tabs button .dot { box-shadow: 0 0 0 2px var(--paper); }
+.rail :focus-visible { outline-color: var(--accent); outline-offset: -2px; }
+:root[data-mode="fuss"] .rail .tabs button[aria-selected="true"] { background: var(--walk); color: #fff; }
+
+/* ---------- Bedienfeld: eine Karte neben der Leiste ---------- */
+.panel {
+  top: var(--edge); bottom: var(--edge); left: calc(var(--edge) + var(--rail-w) + var(--rail-gap));
+  border: 0; border-radius: var(--radius-card); overflow: hidden;
+  background: var(--glass-strong); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow);
+}
+.panel.closed { transform: translateX(calc(-100% - var(--rail-w) - 2 * var(--edge))); }
+.panel-head { padding: 18px 12px 10px 20px; }
+.panel-head h1 { font-family: var(--f-start); font-stretch: normal; font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.icon-btn { border-radius: 50%; background: var(--paper-2); color: var(--ink-2); }
+.icon-btn:hover { background: var(--paper-3); }
+.panel-head .icon-btn { width: 36px; height: 36px; }
+.fab { top: var(--edge); left: calc(var(--edge) + var(--rail-w) + var(--rail-gap)); width: 48px; height: 48px; border: 0; background: var(--glass); box-shadow: var(--shadow); }
+:root { --pad-x: 18px; }
+.tab-body h2 {
+  margin: 24px 0 10px; padding-bottom: 6px; border-bottom-color: var(--line);
+  font-family: var(--f-start); font-stretch: normal; font-size: 13.5px; font-weight: 800; letter-spacing: -.005em; text-transform: none; color: var(--ink);
+}
+.tab-body h2 .count { letter-spacing: 0; font-weight: 700; }
+.sec { border-color: var(--line); }
+.sec-t { font-weight: 800; font-size: 14.5px; letter-spacing: -.01em; }
+.sec > summary { min-height: 52px; }
+
+/* ---------- Oben: Modus, Suche, Lagebild ---------- */
+.panel.closed ~ .topbar { left: calc(var(--edge) + var(--rail-w) + var(--rail-gap) + 48px + var(--gap)); }
+.topbar .search, .mode-btn { height: 48px; border: 0; border-radius: 24px; background: var(--glass); box-shadow: var(--shadow); }
+.topbar .search:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow); }
+.topbar .search input { font-weight: 600; }
+.mode-btn { padding: 0 14px 0 15px; font-weight: 800; }
+.strip {
+  background: var(--glass); color: var(--ink); border: 0; border-radius: 24px; box-shadow: var(--shadow);
+}
+.strip .cell { height: 48px; padding: 4px 14px 3px; border-left-color: var(--line); }
+.strip .cell { border-left-color: var(--line); }
+.strip button.cell:hover { background: var(--paper-2); }
+.strip .k { font-family: var(--f-start); font-stretch: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: none; color: var(--ink-3); }
+.strip .v { font-family: var(--f-start); font-stretch: normal; font-size: 15px; font-weight: 800; letter-spacing: -.01em; }
+.strip .v.warn { color: var(--warn); }
+.strip .v.bad { color: var(--bad); }
+.strip .v.good { color: var(--good); }
+.strip :focus-visible { outline-color: var(--accent); }
+/* Das Lagebild behält seine Breite und das Suchfeld gibt nach. Wird die Leiste eng, fallen zuerst Sonne und Lokalzeit weg,
+   dann zeigt der Modusknopf nur sein Zeichen, dann fallen Föhn und Wetter weg und zuletzt das ganze Lagebild. */
+.strip { flex: none; }
+.strip .cell { min-width: 0; padding: 4px 11px 3px; }
+.topbar .search { min-width: 160px; }
+@media (min-width: 761px) { .topbar { container: topbar / inline-size; } }
+@container topbar (max-width: 788px) { #st-sun-cell { display: none; } }
+@container topbar (max-width: 672px) { #st-lt-cell { display: none; } }
+@container topbar (max-width: 608px) {
+  .mode-btn { width: 48px; padding: 0; justify-content: center; }
+  .mode-btn .mode-t, .mode-btn .chev { display: none; }
+}
+@container topbar (max-width: 513px) { #st-foehn-cell { display: none; } }
+@container topbar (max-width: 457px) { #st-wx-cell { display: none; } }
+@container topbar (max-width: 384px) { .strip { display: none; } }
+.results { border: 0; border-radius: 20px; box-shadow: var(--shadow); }
+.results li { border-radius: 12px; }
+
+/* ---------- Unten: Anzeige unter dem Zeiger ---------- */
+.readout { background: var(--glass); color: var(--ink); border: 0; box-shadow: var(--shadow-s); font-weight: 600; }
+.readout .sep { background: var(--line); }
+.readout .warn { color: var(--bad); }
+.readout b { font-weight: 800; }
+/* wird die Zeile zu lang, kürzt sich der Hinweis oder die Lage des Zeigers, nicht die GAFOR-Route am Ende */
+.readout > * { flex: none; }
+.readout #ro-pos { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ro-gps { background: var(--glass); color: var(--ink); border: 0; box-shadow: var(--shadow-s); font-weight: 700; }
+.ro-gps:hover { background: var(--paper-2); }
+.ro-gps.g-off { color: var(--ink-3); }
+.ro-gps.follow { box-shadow: 0 0 0 2px #3aa0ff, var(--shadow-s); }
+.ro-gps:focus-visible { outline-color: var(--accent); }
+
+/* ---------- Knöpfe auf der Karte: runde Pillen ---------- */
+.maplibregl-ctrl-group { border-radius: 24px; background: var(--glass) !important; -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow-s) !important; padding: 3px; }
+.maplibregl-ctrl-group button { width: 40px; height: 40px; border-radius: 50%; }
+.maplibregl-ctrl-group button + button { border-top: 0; }
+.maplibregl-ctrl-group button:not(:disabled):hover { background-color: var(--paper-2); }
+.maplibregl-ctrl-group button.txt { width: 40px; min-width: 40px; font: 800 13px var(--f-start); letter-spacing: 0; }
+.maplibregl-ctrl-group button.txt[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hover); }
+:root[data-theme="dark"] .maplibregl-ctrl-group button.txt[aria-pressed="true"] { color: var(--accent); }
+
+/* ---------- Fenster auf der Karte und Hinweise ---------- */
+.maplibregl-popup-content { padding: 14px 16px 12px; border-radius: 22px; font: 13px/1.45 var(--f-start); }
+.maplibregl-popup-close-button { width: 30px; height: 30px; top: 8px; right: 8px; border-radius: 50%; background: var(--paper-2); }
+.pop h4 { font-size: 16px; font-weight: 800; letter-spacing: -.01em; margin-right: 34px; }
+.pop .kind { font-family: var(--f-start); font-stretch: normal; font-size: 11.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--accent); }
+:root[data-mode="fuss"] .pop .kind { color: var(--walk); }
+.pop .btn { min-height: 34px; padding: 4px 13px; border-radius: 12px; font-size: 13px; }
+.notice { border-radius: 18px; background: var(--glass-strong); color: var(--ink); box-shadow: var(--shadow); font-weight: 600; border-left: 4px solid var(--warn); }
+
+/* ---------- Bausteine ---------- */
+.btn { min-height: 38px; border: 0; border-radius: 14px; background: var(--paper-2); font-weight: 700; }
+.btn:hover { background: var(--paper-3); border-color: transparent; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: none; background: var(--accent-hover); }
+.btn.ghost { background: transparent; }
+.btn.ghost:hover { background: var(--paper-2); }
+.btn.big { min-height: 48px; border-radius: 16px; font-weight: 800; }
+.btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hover); }
+.btn.danger { border: 0; }
+.badge { font-weight: 800; }
+.checks input[type="checkbox"]:checked { background: var(--accent); }
+.chip { border: 0; background: var(--paper-2); color: var(--ink-2); font-weight: 600; }
+.chip b { font-weight: 800; }
+.chip:hover { background: var(--paper-3); }
+.chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hover); }
+.chip[aria-pressed="true"] b { color: var(--accent-hover); }
+.school, .route-card { border: 0; border-radius: 20px; background: var(--paper-2); box-shadow: none; }
+.hike-facts > div, .school-prices { border-radius: 16px; }
+.hp-end { border-color: var(--line); border-radius: 16px; }
+.trail-route { border: 0; border-radius: 16px; }
+.mapmenu { border-radius: var(--radius-card); }
+.splash h1 { font-family: var(--f-start); font-stretch: normal; font-weight: 800; letter-spacing: -.02em; }
+
+/* ---------- Handy: Leiste unten als schwebende Pille, Bedienfeld als Karte darüber ---------- */
+@media (max-width: 760px) {
+  :root { --rail-w: 0px; --edge: 0px; --left: 0px; --bar-h: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .rail {
+    left: 8px; right: 8px; top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; height: 60px; padding: 0 4px;
+    border: 0; border-radius: 30px; background: var(--glass); box-shadow: var(--shadow);
+  }
+  .rail .tabs button, .rail-more { margin: 6px 2px; border-radius: 24px; font-size: 10.5px; }
+  .panel { left: 8px; right: 8px; bottom: var(--bar-h); width: auto; border-radius: 26px; }
+  .panel.closed { transform: translateY(calc(100% + var(--bar-h))); }
+  .topbar, .panel.closed ~ .topbar { left: 10px; right: 10px; }
+  .topbar .search, .mode-btn { height: 48px; border-radius: 24px; }
+  .mode-btn { width: 48px; padding: 0; }
+  .strip-toggle { background: var(--paper-2); font: 800 13.5px var(--f-start); letter-spacing: 0; }
+  .strip .cell { border-top-color: var(--line); }
+  .strip .cell:not(:nth-child(3n+1)) { border-left-color: var(--line); }
+  .topbar .search.open { border-radius: 0; background: var(--paper); box-shadow: none; }
+  /* die Hinweiszeile ist eine kleine Pille über der Leiste */
+  .footer, .panel.closed ~ .footer { display: flex; justify-content: center; bottom: calc(var(--bar-h) + 2px); padding: 0 10px; }
+  .readout { max-width: 100%; padding: 4px 12px; border-radius: 999px; background: var(--glass); box-shadow: var(--shadow-s); }
+}

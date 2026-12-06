@@ -844,8 +844,11 @@
 
   /* ---------- Ansicht ---------- */
   function wide() { return window.innerWidth > 760; }
-  function panelPadding() {       // der Kartenmittelpunkt liegt in der Mitte der sichtbaren Fläche neben dem Bedienfeld
-    return { top: 0, right: 0, bottom: 0, left: wide() ? (settings.panel ? 440 : 68) : 0 };
+  function panelPadding() {       // der Kartenmittelpunkt liegt in der Mitte der sichtbaren Fläche neben dem Bedienfeld (oder der Leiste)
+    if (!wide()) return { top: 0, right: 0, bottom: 0, left: 0 };
+    var n = $(settings.panel ? 'panel' : 'rail');          // Lage ohne die Verschiebung beim Auf- und Zuklappen
+    var right = n && n.offsetWidth ? n.offsetLeft + n.offsetWidth : settings.panel ? 466 : 84;
+    return { top: 0, right: 0, bottom: 0, left: Math.round(right) };
   }
   /* ---------- Kameraführung: jede Fahrt der Kamera läuft über diese Helfer, ruhig und mit weichem Anfahren und Abbremsen ---------- */
   var CAM_PACE = { ruhig: 1.5, normal: 1, schnell: 0.65 };          // Faktor auf die Dauer aller Fahrten

@@ -151,7 +151,9 @@
     map.addSource('huts', { type: 'geojson', data: data(), attribution: 'Hütten: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' });
     var under = ['lake-labels', 'places'].filter(function (l) { return map.getLayer(l); })[0];
     map.addLayer({ id: 'huts-sym', type: 'symbol', source: 'huts', minzoom: FROM,
+      // die Hütte steht immer da und verdrängt nichts (Webcams, Orte): nur ihr Name weicht aus
       layout: { 'icon-image': ['get', 'icon'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8.5, 0.62, 11, 0.86, 14, 1.04], 'icon-padding': 2, 'symbol-sort-key': ['get', 'pri'],
+        'icon-allow-overlap': true, 'icon-ignore-placement': true,
         'text-field': ['step', ['zoom'], '', 11, ['get', 'label']], 'text-font': [REG], 'text-size': 11.5, 'text-offset': [0, 1.15], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
       paint: { 'text-color': '#5b1a12', 'text-halo-color': 'rgba(255,255,255,0.94)', 'text-halo-width': 1.5 } }, under);
     if (app.extraHit) app.extraHit.push('huts-sym');

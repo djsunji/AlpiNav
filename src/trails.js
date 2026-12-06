@@ -803,6 +803,7 @@
       if (my !== plan.seq || !r) return false;
       plan.res = r; plan.busy = false;
       drawPlan(); renderPlan(); fitPlan();
+      if (!app.wide()) app.notice('Wanderung: ' + kmText(r.km) + ', ' + hoursText(r.m.hours) + (r.m.up !== null ? ', ' + L.int(r.m.up) + ' m Aufstieg' : '') + '. Einzelheiten im Reiter «Wandern».', 'trails-plan');          // am Handy ist das Bedienfeld zu
       L.emit('trails', 'planned', true);
       return true;
     }, function (e) {

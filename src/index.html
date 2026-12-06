@@ -581,9 +581,10 @@
       <li class="only-file">Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
       <li class="only-file">Webcams: Standorte und Adressen aus <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API, dazu Wetterkameras von MeteoSchweiz. Als Roundshot-Kamera gilt jeder Eintrag mit einer Adresse bei roundshot.com. Die Bilder gehören den Betreibern der Kameras.</li>
       <li class="only-file">Regenradar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a></li>
-      <li class="only-file">Wanderwege und Wanderland-Routen: swisstopo (swissTLM3D) und ASTRA mit SchweizMobil (geo.admin.ch). Klettersteige: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API</li>
+      <li class="only-file">Wanderwege mit ihren Kategorien, dazu Pisten, Rollwege, Vorfelder und Gebäude der Flugplätze in 3D: Basiskarte von swisstopo als Vektordaten (aus swissTLM3D, geo.admin.ch). Wanderland-Routen: ASTRA mit SchweizMobil (geo.admin.ch). Klettersteige, Hütten und deren Kontakt: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API</li>
+      <li>Flugschulen, Flugzeuge und Preise: Websites und Preislisten der Schulen, abgerufen am 6.12.2026, die Quelle steht bei jeder Schule. Verbindlich ist die Preisliste der Schule.</li>
       <li>Missweisung: Weltmodell des Erdmagnetfelds WMM (NOAA/NCEI)</li>
-      <li>Kartendarstellung: <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a>, Schrift Noto Sans</li>
+      <li>Kartendarstellung: <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a>, Schrift Noto Sans auf der Karte und Plus Jakarta Sans in der Bedienung</li>
     </ul>
       </div>
     </details>
@@ -612,7 +613,7 @@
   </div>
   <div id="strip" class="strip" role="group" aria-label="Lagebild">
     <div class="cell"><span class="k">UTC</span><b id="st-utc" class="v">--:--</b></div>
-    <div class="cell"><span class="k">Lokal</span><b id="st-lt" class="v">--:--</b></div>
+    <div class="cell" id="st-lt-cell"><span class="k">Lokal</span><b id="st-lt" class="v">--:--</b></div>
     <div class="cell" id="st-sun-cell" title="Sonnenaufgang und Sonnenuntergang in der Kartenmitte"><span class="k">Sonne</span><b id="st-sun" class="v">–</b></div>
     <button class="cell" id="st-qnh-cell" type="button" title="QNH des nächsten Flugplatzes mit METAR"><span class="k" id="st-qnh-k">QNH</span><b id="st-qnh" class="v">–</b></button>
     <button class="cell" id="st-foehn-cell" type="button" title="Druckunterschied Lugano minus Zürich auf Meereshöhe. Ab etwa 4 hPa ist mit Südföhn zu rechnen, ab −4 hPa mit Nordföhn."><span class="k">Föhn</span><b id="st-foehn" class="v">–</b></button>
