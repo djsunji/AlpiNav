@@ -65,7 +65,8 @@
     unit: saved.unit === 'ft' ? 'ft' : 'm',
     panel: saved.panel !== false,
     tab: saved.tab || 'gafor',
-    gaforAuto: saved.gaforAuto !== false
+    gaforAuto: saved.gaforAuto !== false,
+    routes3d: saved.routes3d !== false
   };
   if (!BASEMAPS.some(function (b) { return b.id === settings.basemap; })) settings.basemap = 'karte';
   var basemapWanted = null;      // gespeicherte Grundkarte, solange wegen fehlender swisstopo-Verbindung das Relief gezeigt wird
@@ -436,6 +437,84 @@
     if (!map || !map.getSource('routes')) return;
     map.getSource('routes').setData(routeLineData());
     map.getSource('route-labels').setData(routeLabelData());
+    sync3d();
+  }
+
+  /* ---------- Routen in 3D: Band auf der Höhe der Route, darunter ein Vorhang bis zum Boden ---------- */
+  var R3 = window.AlpiRoute3D || null;
+  function in3d() { return !!(R3 && R3.ready() && dem && settings.routes3d); }
+  /* Höhe des Bands in Fuss: die amtliche Referenzhöhe, bei den inoffiziellen Passrouten der höchste Punkt, auf volle 100 ft gerundet */
+  function routeAltFt(r) {
+    return r.kind === 'gafor' ? r.ref_ft : Math.ceil(Math.max(r.max_m, r.top ? r.top.elev_m : 0) * M2FT / 100) * 100;
+  }
+  var geo3d = {};
+  function route3dGeometry(r) {       // je Teilstück Punkte [Länge, Breite, Höhe, Boden], höchstens 600 m auseinander
+    if (geo3d[r.id]) return geo3d[r.id];
+    var alt = routeAltFt(r) / M2FT, prof = r.prof, n = prof.length, len = routeLine(r).len || 1, km = 0, parts = [];
+    var ground = function (d) { var f = clamp(d / len, 0, 1) * (n - 1), i = Math.floor(f), t = f - i; return i >= n - 1 ? prof[n - 1] : prof[i] * (1 - t) + prof[i + 1] * t; };
+    // Wo das Gelände an die Referenzhöhe heranreicht, bleibt das Band knapp darüber, damit es nicht im Boden verschwindet
+    var point = function (c, d) { var g = ground(d); return [c[0], c[1], Math.max(alt, g + 45), g]; };
+    r.parts.forEach(function (p) {
+      var pts = [];
+      p.c.forEach(function (c, i) {
+        if (i > 0) {
+          var a = p.c[i - 1], d = hav(a, c), steps = Math.ceil(d / 0.6);
+          for (var s = 1; s < steps; s++) pts.push(point([a[0] + (c[0] - a[0]) * s / steps, a[1] + (c[1] - a[1]) * s / steps], km + d * s / steps));
+          km += d;
+        }
+        pts.push(point(c, km));
+      });
+      parts.push({ pts: pts, lane: p.lane || 0 });
+    });
+    geo3d[r.id] = { parts: parts, point: point, len: len };
+    return geo3d[r.id];
+  }
+  function route3dPaths(r, selected) {
+    var isG = r.kind === 'gafor', st = isG ? statusOf(r.id) : '', geo = route3dGeometry(r), out = [];
+    var base = { id: r.id, color: isG ? (COLOR[st] || COLOR.route) : COLOR.pass, width: isG ? 1.9 : 1.4, casing: isG ? 1.3 : 1.1, light: !isG, dash: isG ? null : [15, 0.63], curtain: [0.2, 0.03] };
+    if (selected) {
+      // Stangen von den Wegpunkten am Boden hinauf zum Band
+      waypointFractions(r).forEach(function (w) {
+        var top = geo.point(pointAt(r, w.frac), w.frac * geo.len);
+        out.push({ id: r.id, pts: [[top[0], top[1], top[3]], [top[0], top[1], top[2]]], color: '#ffffff', width: 0.75, casing: 0.7, pick: false });
+      });
+      base.width *= 1.3; base.casing = 2.3; base.light = true; base.ghost = 0.45; base.curtain = [0.34, 0.1];
+    }
+    geo.parts.forEach(function (g) { out.push(Object.assign({ pts: g.pts, lane: g.lane }, base)); });
+    return out;
+  }
+  function sync3d() {
+    if (!R3 || !R3.ready()) return;
+    var on = in3d();
+    R3.enable(on);
+    applyRouteOpacity();
+    if (!on) return;
+    var paths = [];
+    DATA.routes.forEach(function (r) {
+      if (settings.show[r.kind === 'gafor' ? 'gafor' : 'passroutes']) paths = paths.concat(route3dPaths(r, false));
+    });
+    R3.set('gafor', paths);
+    sync3dSelection();
+  }
+  function sync3dSelection() {
+    if (!in3d()) return;
+    var r = selectedRoute ? routeById[selectedRoute] : null;
+    if (r && !settings.show[r.kind === 'gafor' ? 'gafor' : 'passroutes']) r = null;
+    R3.set('sel', r ? route3dPaths(r, true) : []);
+    R3.style('gafor', { opacity: r ? 0.42 : 1, curtain: r ? 0.45 : 1 });
+  }
+  /* Linien am Boden: mit den Bändern in 3D bleiben sie als blasse Spur stehen. Die gewählte Route tritt hervor. */
+  function applyRouteOpacity() {
+    if (!map || !map.getLayer('route-glow')) return;
+    var air = in3d(), isSel = ['==', ['get', 'id'], selectedRoute || ''];
+    var line = air ? [0.8, 0.26, 0.5] : [1, 0.4, 1], casing = air ? [0.6, 0.14, 0.34] : [0.95, 0.28, 0.92];      // gewählt, übrige, ohne Auswahl
+    ['route-line-gafor', 'route-line-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, line[0], line[1]] : line[2]); });
+    ['route-casing-gafor', 'route-casing-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, casing[0], casing[1]] : casing[2]); });
+    map.setPaintProperty('route-glow', 'line-opacity', air ? 0.6 : 0.95);
+    ['route-shield-gafor', 'route-shield-pass'].forEach(function (l) {
+      map.setPaintProperty(l, 'icon-opacity', selectedRoute ? ['case', isSel, 1, 0.6] : 1);
+      map.setPaintProperty(l, 'text-opacity', selectedRoute ? ['case', isSel, 1, 0.75] : 1);
+    });
   }
 
   /* ---------- Ansicht ---------- */
@@ -603,13 +682,8 @@
     if (map && map.getLayer('route-glow')) {
       map.setFilter('route-glow', ['==', ['get', 'id'], selectedRoute || '']);
       map.getSource('route-wps').setData(waypointData(r));
-      var isSel = ['==', ['get', 'id'], selectedRoute || ''];
-      ['route-line-gafor', 'route-line-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, 1, 0.4] : 1); });
-      ['route-casing-gafor', 'route-casing-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, 0.95, 0.28] : 0.92); });
-      ['route-shield-gafor', 'route-shield-pass'].forEach(function (l) {
-        map.setPaintProperty(l, 'icon-opacity', selectedRoute ? ['case', isSel, 1, 0.6] : 1);
-        map.setPaintProperty(l, 'text-opacity', selectedRoute ? ['case', isSel, 1, 0.75] : 1);
-      });
+      applyRouteOpacity();
+      sync3dSelection();
     }
     Array.prototype.forEach.call(document.querySelectorAll('.route-row'), function (row) {
       row.classList.toggle('selected', row.getAttribute('data-id') === selectedRoute);
@@ -644,6 +718,7 @@
     var fact = function (label, value) { facts.appendChild(el('span', null, [label + ' ', el('b', { text: value })])); };
     if (isG) fact('Referenzhöhe', ftBoth(r.ref_ft));
     else if (r.top) fact('Höchster Pass', r.top.name + ' ' + elevBoth(r.top.elev_m));
+    if (!isG && in3d()) fact('Band in 3D auf', ftBoth(routeAltFt(r)));
     fact('Länge', int(r.len_km) + ' km (' + int(r.len_km * KM2NM) + ' NM)');
     fact('Gelände bis', elevBoth(r.max_m));
     card.appendChild(facts);
@@ -1035,11 +1110,12 @@
   function setupPoiToggles() {
     var box = $('poi-toggles'); clear(box);
     POI_TOGGLES.forEach(function (t) {
-      var input = el('input', { type: 'checkbox' });
+      var input = el('input', { type: 'checkbox', 'data-poi': t.id });
       input.checked = !!settings.show[t.id];
       input.addEventListener('change', function () {
         settings.show[t.id] = input.checked; saveSettings();
         t.layers.forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', input.checked ? 'visible' : 'none'); });
+        if (t.id === 'gafor' || t.id === 'passroutes') sync3d();
         L.emit('show', t.id, input.checked);
       });
       var ico;
@@ -1047,6 +1123,13 @@
       else ico = el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:0;border-top:4px ' + (t.dashed ? 'dashed ' : 'solid ') + t.swatch + ';border-radius:2px' })]);
       box.appendChild(el('label', null, [input, ico, el('span', { text: t.label })]));
     });
+    // Routen auf ihrer Höhe in der Luft statt nur als Linie am Boden
+    var air = el('input', { type: 'checkbox', id: 'routes3d' });
+    air.checked = !!settings.routes3d; air.disabled = !dem || !R3;
+    air.addEventListener('change', function () { settings.routes3d = air.checked; saveSettings(); sync3d(); renderRouteCard(); L.emit('routes3d', in3d()); });
+    box.appendChild(el('label', { title: 'GAFOR-Routen auf ihrer Referenzhöhe und die geplante Route auf ihrer Flughöhe zeigen, mit einem Vorhang bis zum Boden' }, [air,
+      el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:11px;border-top:4px solid ' + COLOR.route + ';border-radius:2px;background:linear-gradient(' + COLOR.route + '55,' + COLOR.route + '08)' })]),
+      el('span', { text: 'Routen in 3D auf ihrer Höhe' })]));
   }
   function setUnit(u) {
     settings.unit = u === 'ft' ? 'ft' : 'm'; saveSettings();
@@ -1332,17 +1415,29 @@
     var layers = HIT.filter(function (l) { return map.getLayer(l); });
     var box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
     var feats = map.queryRenderedFeatures(box, { layers: layers });
-    if (!feats.length) return null;
     feats.sort(function (a, b) { return HIT.indexOf(a.layer.id) - HIT.indexOf(b.layer.id); });
-    return feats[0];
+    var top = feats[0] || null;
+    if (top && HIT.indexOf(top.layer.id) < 7) return top;          // Markierungen und Routenschilder liegen zuoberst
+    var air = in3d() ? R3.hit(point, { groups: ['sel', 'gafor'] }) : null;      // Band einer Route in der Luft
+    if (air && routeById[air.id]) return { layer: { id: 'route-3d' }, properties: { id: air.id } };
+    return top;
+  }
+  /* Ort im Gelände unter einem Bildpunkt. MapLibre liest ihn aus einem Hilfsbild des Geländes. Nach einem Kamerasprung (Suche, Route wählen,
+   * Flug) gehört dieses Bild manchmal noch zum alten Ausschnitt: dann läge der Ort auf Meereshöhe hinter dem Hang statt am Hang.
+   * Darum das Hilfsbild als veraltet melden, bevor gelesen wird. */
+  function stalePick() { var f = map && map.painter && map.painter.terrainFacilitator; if (dem && f && map.terrain) { f.depthDirty = true; return true; } return false; }
+  function groundAt(point, fallback) {
+    try { if (stalePick()) return map.unproject(point); } catch (e) { /* dann der Ort, den MapLibre geliefert hat */ }
+    return fallback;
   }
   function setupMapEvents() {
+    map.on('moveend', function () { if (stalePick()) map.triggerRepaint(); });          // auch die Anzeige unter dem Zeiger liest dann wieder das richtige Gelände
     map.on('click', function (e) {
       if (document.body.classList.contains('flying')) return;
-      var f = hitAt(e.point);
-      var ev = { lngLat: e.lngLat, point: e.point, feature: f, handled: false, target: e.originalEvent ? e.originalEvent.target : null };
+      var f = hitAt(e.point), here = groundAt(e.point, e.lngLat);
+      var ev = { lngLat: here, point: e.point, feature: f, handled: false, target: e.originalEvent ? e.originalEvent.target : null };
       L.emit('map-click', ev); if (ev.handled) return;
-      if (!f) { openPosition(e.lngLat); return; }
+      if (!f) { openPosition(here); return; }
       var p = f.properties, id = f.layer.id;
       if (id === 'airports') openAirport(DATA.airports[p.idx]);
       else if (id === 'peaks') openPoi('peak', DATA.peaks[p.idx]);
@@ -1481,6 +1576,7 @@
       setupPoiToggles();
       setupMapEvents();
       L.fireApp(window.AlpiNavApp);          // Wetter, Routenplaner, Flugmodus und Konto hängen sich hier ein
+      if (R3) { R3.attach(map, 'route-wps'); sync3d(); L.emit('routes3d', in3d()); }      // über allen Linien am Boden, unter den Beschriftungen
       $('splash').classList.add('done');
       setTimeout(function () { $('splash').hidden = true; }, 500);
       if (ARTIFACT) {
@@ -1507,7 +1603,7 @@
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
       search: { local: localSearch, remote: swisstopoSearch },
-      extraHit: EXTRA_HIT, gafor: gaforApi, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
+      extraHit: EXTRA_HIT, gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
       state: function () { return { dem: dem ? dem.id : null, swisstopo: swisstopoOk, period: period, gafor: gafor, settings: settings, selectedRoute: selectedRoute }; } };
   }
 

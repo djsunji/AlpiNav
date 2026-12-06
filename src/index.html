@@ -195,11 +195,15 @@
     <div class="fields">
       <label for="plan-tas">Eigengeschwindigkeit<span><input id="plan-tas" type="number" inputmode="numeric" min="40" max="400" step="5" value="100"> kt</span></label>
       <label for="plan-burn">Verbrauch<span><input id="plan-burn" type="number" inputmode="numeric" min="0" max="500" step="1" value="30"> l/h</span></label>
-      <label for="plan-alt">Flughöhe<span><input id="plan-alt" type="number" inputmode="numeric" min="1000" max="19500" step="500" value="6500"> ft</span></label>
+      <label for="plan-alt">Flughöhe<span><input id="plan-alt" type="number" inputmode="numeric" min="500" max="19500" step="500" value="6500"> ft</span></label>
+      <label for="plan-climb">Steigen<span><input id="plan-climb" type="number" inputmode="numeric" min="100" max="3000" step="50" value="500"> ft/min</span></label>
+      <label for="plan-sink">Sinken<span><input id="plan-sink" type="number" inputmode="numeric" min="100" max="3000" step="50" value="500"> ft/min</span></label>
     </div>
     <div class="checks" style="margin-top:6px">
       <label><input id="plan-wind" type="checkbox"><span>Höhenwind aus der Vorhersage einrechnen</span></label>
     </div>
+    <p class="note" id="plan-alt-note">Die Flughöhe gilt für die ganze Route. Im Flugdurchführungsplan bekommt jeder Abschnitt auf Wunsch eine eigene Höhe:
+      so entstehen Höhenstufen, die Karte zeigt die Flugbahn in 3D mit Steig- und Sinkflug.</p>
 
     <h2>Flugdurchführungsplan</h2>
     <div id="plan-sum" class="facts"></div>
@@ -340,6 +344,12 @@
     <p class="small">Die 27 nummerierten Routen entsprechen dem GAFOR-Routennetz der Schweiz mit den amtlichen Referenzhöhen.
       Der Verlauf ist dem Talboden nachgeführt und dient der Übersicht, er ist kein vorgeschriebener Flugweg.
       Die gestrichelten Passrouten mit Buchstaben sind eine inoffizielle Ergänzung.</p>
+    <p class="small">In der 3D-Ansicht schwebt jede Route als Band auf ihrer Referenzhöhe, ein Vorhang reicht bis zum Boden:
+      so zeigt sich, wo das Gelände an die Referenzhöhe heranreicht. Passrouten ohne amtliche Referenzhöhe liegen auf der Höhe
+      ihres höchsten Punkts. Abschalten lässt sich das im Reiter «Karte» mit «Routen in 3D auf ihrer Höhe».</p>
+    <p class="small">Die eigene Route aus dem Planer erscheint als Flugbahn: mit den Höhenstufen der Abschnitte, dem Steigflug
+      ab dem Startplatz und dem Sinkflug zum Zielplatz. Gelb heisst weniger als 1000 ft, rot weniger als 500 ft über dem Gelände
+      unter der Kurslinie.</p>
 
     <h2>Wetterfarben</h2>
     <p class="small">Flugplätze mit METAR werden nach Sicht und Hauptwolkenuntergrenze über dem Platz eingefärbt, mit denselben
@@ -426,8 +436,10 @@
 <script src="metar.js"></script>
 <script src="aero.js"></script>
 <script src="exporter.js"></script>
+<script src="vpath.js"></script>
 <script src="tiles.js"></script>
 <script src="dem.js"></script>
+<script src="route3d.js"></script>
 <script src="app.js"></script>
 <script src="wx.js"></script>
 <script src="wxui.js"></script>

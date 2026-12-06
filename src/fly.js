@@ -5,7 +5,7 @@
  * gezeigt, so wie es draussen aussieht. Die Kamera sitzt knapp hinter dem Flugzeug oder im Cockpit. */
 (function () {
   'use strict';
-  var L = window.AlpiLib, D = window.AlpiDem;
+  var L = window.AlpiLib, D = window.AlpiDem, V = window.AlpiVPath;
   var $ = L.$, el = L.el, svgEl = L.svgEl, clear = L.clear, int = L.int, dec = L.dec, clamp = L.clamp, store = L.store;
   var RAD = Math.PI / 180, M2FT = L.M2FT, KM2NM = L.KM2NM, KT = 0.514444, G = 9.80665, EARTH = 40075016.686;
   var AREA = [5.2, 45.3, 11.3, 48.3];                         // Fluggebiet: West, Süd, Ost, Nord
@@ -14,6 +14,7 @@
    * Von aussen neigt sich die Kamera nur zum Teil mit, den Rest zeigt das Flugzeugbild. */
   var PPD = 5.2, TAPE_W = 520;                                // Kursband: Bildpunkte pro Grad und Breite
   var MIN_AGL = 45, CEILING = 6100;                           // m
+  var PATH_CLEAR = 165;                                       // m: so nahe darf das Gelände einer geplanten Flugbahn kommen, bevor der Autopilot darüber steigt (gut 500 ft)
   var HANDLERS = ['scrollZoom', 'boxZoom', 'dragRotate', 'dragPan', 'keyboard', 'doubleClickZoom', 'touchZoomRotate', 'touchPitch'];
   var WARPS = [1, 2, 4, 8];
   var THIN = ['route-glow', 'route-casing-pass', 'route-casing-gafor', 'route-line-pass', 'route-line-gafor', 'plan-casing', 'plan-line'], THIN_BY = 0.5;
@@ -39,11 +40,22 @@
     best.d = Math.sqrt(best.d) * 111.2;
     return best;
   }
-  function planRoute(r) {                         // Route aus dem Planer: gerade Strecken, geplante Flughöhe
+  function planRoute(r) {                         // Route aus dem Planer: gerade Strecken, geflogen wird die geplante Flugbahn mit ihren Höhenstufen
     var pts = r.wps.map(function (w) { return [w.lon, w.lat]; }), line = L.lineOf(pts);
+    var path = V && r.vpath && r.vpath.x && r.vpath.x.length > 1 && Math.abs(r.vpath.len - line.len) < 0.05 ? r.vpath : null, z = path ? V.zones(path) : null;
     return { kind: 'plan', name: r.name, line: line, marks: r.wps.map(function (w, i) { return { name: w.id || w.name, km: line.cum[i] }; }),
-      cruise: r.alt_ft / M2FT, clear: 305, spd: r.tas };
+      cruise: r.alt_ft / M2FT, clear: path ? PATH_CLEAR : 305, spd: r.tas, path: path, dep_km: z ? z.dep_km : 0, arr_km: z ? z.arr_km : line.len,
+      up: path ? Math.max(10, path.climb_fpm * 0.00508 * 1.25) : 10, down: path ? Math.max(5.1, path.descent_fpm * 0.00508 * 1.25) : 5.1 };
   }
+  /* Verlangter Abstand zum Gelände auf einer geplanten Flugbahn. Kurz nach dem Start und kurz vor der Landung ist die Bahn bewusst tief:
+   * dort wächst der Abstand mit der Höhe über dem Platz. */
+  function clearAt(route, km) {
+    var p = route.path;
+    if (p.start_m !== null && km < route.dep_km) return clamp((p.at(km) - p.start_m) * 0.5, MIN_AGL, route.clear);
+    if (p.end_m !== null && km > route.arr_km) return clamp((p.at(km) - p.end_m) * 0.5, MIN_AGL, route.clear);
+    return route.clear;
+  }
+  function nearField(route, km) { var p = route && route.path; return !!p && ((p.start_m !== null && km < route.dep_km) || (p.end_m !== null && km > route.arr_km)); }
   function gaforRoute(r) {                        // GAFOR- oder Passroute: dem Talverlauf nach, rund 1500 ft über dem Gelände
     var rl = app.routeLine(r), line = { pts: rl.pts, cum: rl.cum, len: rl.len };
     var marks = r.wps.map(function (w) { return { name: w[2], km: nearOnLine(line, w, 0, line.pts.length - 2).km }; }).sort(function (a, b) { return a.km - b.km; });
@@ -54,21 +66,29 @@
   function terrain(lon, lat) { var h = D && D.ready() ? D.sampleNow(lon, lat) : null; return h !== null && isFinite(h) ? h : null; }
   function scanAhead() {       // Höhenkacheln voraus anfordern und das höchste Gelände auf den nächsten Kilometern der Route merken
     if (S.route) {
-      var line = S.route.line, max = null;
+      var line = S.route.line, max = null, path = S.route.path, raise = 0;
       [0.3, 0.8, 1.4, 2, 2.8, 3.6, 4.5, 5.5].forEach(function (d) {
         if (S.km + d > line.len + 0.5) return;
-        var p = L.lineAt(line, Math.min(line.len, S.km + d)).p, h = terrain(p[0], p[1]);
-        if (h !== null && (max === null || h > max)) max = h;
+        var at = Math.min(line.len, S.km + d), p = L.lineAt(line, at).p, h = terrain(p[0], p[1]);
+        if (h === null) return;
+        if (max === null || h > max) max = h;
+        if (path) raise = Math.max(raise, h + clearAt(S.route, at) - path.at(at));          // so viel muss die Bahn angehoben werden, damit sie hier durchkommt
       });
-      if (S.ground !== null && (max === null || S.ground > max)) max = S.ground;
-      S.aheadMax = max;
+      if (S.ground !== null) {
+        if (max === null || S.ground > max) max = S.ground;
+        if (path) raise = Math.max(raise, S.ground + clearAt(S.route, S.km) - path.at(S.km));
+      }
+      S.aheadMax = max; S.raise = raise;
     }
     [2, 5].forEach(function (km) { var q = L.destination([S.lon, S.lat], S.hdg, km); terrain(q[0], q[1]); });
   }
   function guide() {           // Autopilot: Kurs auf einen Punkt etwas weiter vorn auf der Route, Höhe mit Abstand zum Gelände
     var line = S.route.line, v = S.spd * KT;
     var look = clamp(v * 10 / 1000, 0.5, 2.5) + Math.min(S.off, 3);
-    var target = L.lineAt(line, Math.min(line.len, S.km + look)).p, here = [S.lon, S.lat];
+    var target = L.lineAt(line, Math.min(line.len, S.km + look)).p, here = [S.lon, S.lat], path = S.route.path;
+    if (path)                  // geplante Flugbahn: ihr folgen (sechs Sekunden vorausgeschaut, damit Steig- und Sinkflug ohne Rückstand beginnen), angehoben nur, wo das Gelände zu nahe kommt
+      return { hdg: L.hav(here, target) > 0.05 ? L.bearing(here, target) : S.hdg, alt: path.at(Math.min(line.len, S.km + v * 6 / 1000)) + S.raise,
+        raised: S.raise - (S.ground !== null ? Math.max(0, S.ground + MIN_AGL - path.at(S.km)) : 0) > 15 };          // am Boden des Platzes zählt der Mindestabstand nicht als Ausweichen
     var floor = S.aheadMax !== null ? S.aheadMax + S.route.clear : (S.ground !== null ? S.ground + S.route.clear : null);
     return { hdg: L.hav(here, target) > 0.05 ? L.bearing(here, target) : S.hdg, alt: Math.max(S.route.cruise, floor === null ? 0 : floor),
       raised: S.route.cruise > 0 && floor !== null && floor > S.route.cruise + 15 };
@@ -88,7 +108,7 @@
     if (S.ap && S.route) {
       var gd = guide();
       bankT = clamp(L.angDiff(gd.hdg, S.hdg) * 1.3, -30, 30);
-      vsT = clamp((gd.alt - S.alt) / 6, -5.1, 10);
+      vsT = clamp((gd.alt - S.alt) / 6, -(S.route.down || 5.1), S.route.up || 10);
       S.raised = gd.raised;
     } else {
       bankT = ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * 30;
@@ -306,6 +326,7 @@
     // Warnung
     var alert = '', cls = '';
     if (S.paused) { alert = 'PAUSE'; cls = 'warn'; }
+    else if (S.ap && nearField(S.route, S.km)) alert = '';          // nach dem Start und vor der Landung auf der geplanten Bahn ist die Nähe zum Boden gewollt
     else if (agl !== null && agl < 500) alert = 'GELÄNDE';
     else if (agl !== null && agl < 1000 && S.vs < -0.5) { alert = 'TIEF'; cls = 'warn'; }
     ui.alert.hidden = !alert; setText(ui.alert, alert); ui.alert.className = 'hud-alert' + (cls ? ' ' + cls : '');
@@ -414,7 +435,7 @@
     var keep = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), maxPitch: map.getMaxPitch(), fov: map.getVerticalFieldOfView(), handlers: {}, hash: null };
     S = { lon: o.lon, lat: o.lat, alt: clamp(o.alt, 0, CEILING), hdg: L.wrap360(o.hdg || 0), spd: clamp(Math.round(o.spd || prefs.speed), 50, 300), vs: 0, bank: 0,
       ground: o.ground === undefined ? null : o.ground, view: prefs.view, warp: 1, paused: false, ap: !!o.route, route: o.route || null, km: 0, seg: 0, off: 0, done: false,
-      flown: 0, scan: 0, aheadMax: null, raised: false, cues: null, lookAt: 0, note: '', noteUntil: 0, shade: null, last: 0, hudAt: 0, dirty: false, fov: 50, keep: keep };
+      flown: 0, scan: 0, aheadMax: null, raise: 0, raised: false, cues: null, lookAt: 0, note: '', noteUntil: 0, shade: null, last: 0, hudAt: 0, dirty: false, fov: 50, keep: keep };
     keys = {};
     app.closePopup();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -486,7 +507,8 @@
     var line = route.line;
     if (!line || line.pts.length < 2 || line.len < 0.5) { say('warn', 'Die Route ist zu kurz zum Abfliegen.'); return Promise.resolve(false); }
     var p0 = line.pts[0], p1 = L.lineAt(line, Math.min(line.len, 0.4)).p;
-    return launch({ lon: p0[0], lat: p0[1], alt: route.cruise || 0, minAgl: route.clear, hdg: L.bearing(p0, p1), spd: route.spd || prefs.speed, route: route });
+    return launch({ lon: p0[0], lat: p0[1], alt: route.path ? route.path.at(0) : route.cruise || 0, minAgl: route.path ? clearAt(route, 0) : route.clear,
+      hdg: L.bearing(p0, p1), spd: route.spd || prefs.speed, route: route });
   }
   function startFromPanel() {
     if (prefs.from === 'route') {
@@ -519,7 +541,7 @@
     var planOpt = document.querySelector('#fly-route option[value="plan"]'), P = window.AlpiPlan;
     if (planOpt) { var has = P && P.get().wps.length >= 2; planOpt.textContent = has ? 'Meine Route: ' + P.route().name : 'Meine Route (Planer ist leer)'; }
     var hint = $('fly-route-hint');
-    if (hint) hint.textContent = prefs.from !== 'route' ? '' : prefs.route === 'plan' ? 'Der Autopilot hält die geplante Flughöhe und steigt, wo das Gelände höher ist.'
+    if (hint) hint.textContent = prefs.from !== 'route' ? '' : prefs.route === 'plan' ? 'Der Autopilot fliegt die geplante Flugbahn mit ihren Höhenstufen ab und steigt, wo das Gelände zu nahe kommt.'
       : 'Der Autopilot folgt dem Tal mit rund 1500 ft Abstand zum Gelände.';
     $('fly-alt').disabled = prefs.from !== 'map';
   }
@@ -567,7 +589,8 @@
   window.AlpiFly = {
     running: function () { return !!S; },
     state: function () { return S ? { lon: S.lon, lat: S.lat, alt: S.alt, hdg: S.hdg, spd: S.spd, vs: S.vs, bank: S.bank, ground: S.ground, view: S.view, warp: S.warp, paused: S.paused, ap: S.ap,
-      route: S.route ? S.route.name : null, km: S.km, off: S.off, len: S.route ? S.route.line.len : 0, done: S.done, shade: S.shade, flown: S.flown, cues: S.cues } : null; },
+      route: S.route ? S.route.name : null, km: S.km, off: S.off, len: S.route ? S.route.line.len : 0, done: S.done, shade: S.shade, flown: S.flown, cues: S.cues,
+      path: S.route && S.route.path ? S.route.path.at(S.km) : null, raise: S.raise, raised: S.raised, near: nearField(S.route, S.km) } : null; },
     start: startFromPanel, stop: function () { end(); },
     free: function (o) { return launch({ lon: o.lon, lat: o.lat, alt: o.alt_ft / M2FT, hdg: o.hdg || 0, spd: o.spd }); },
     /* Für Tests: die Zeit von Hand vorstellen (Sekunden im Flug), ohne auf den Bildaufbau zu warten */

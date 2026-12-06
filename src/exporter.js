@@ -83,14 +83,31 @@
       '  <rte>\n    <name>' + esc(defaultName(route)) + '</name>\n' + route.wps.map(function (w, i) { return point('rtept', w, i); }).join('\n') + '\n  </rte>\n</gpx>\n';
   }
 
+  /* Höhe je Abschnitt in Fuss: die eigene Höhe des Wegpunkts, an dem er beginnt, sonst die allgemeine Flughöhe */
+  function okAlt(v) { return v !== null && v !== undefined && v !== '' && isFinite(v) && +v >= 500 && +v <= 19500; }
+  function legAlts(route) {
+    var out = [];
+    for (var i = 0; i < route.wps.length - 1; i++) out.push(okAlt(route.wps[i].alt_ft) ? +route.wps[i].alt_ft : (okAlt(route.alt_ft) ? +route.alt_ft : null));
+    return out;
+  }
+  /* Höchste geplante Höhe: die eine Zahl für Programme, die nur eine Reiseflughöhe kennen */
+  function cruiseFt(route) {
+    var top = null;
+    legAlts(route).forEach(function (a) { if (a !== null && (top === null || a > top)) top = a; });
+    return top === null ? (okAlt(route.alt_ft) ? +route.alt_ft : null) : top;
+  }
+
   /* ---------- KML ---------- */
+  /* Mit route.track (Knickpunkte der Flugbahn als [Länge, Breite, Höhe in m]) wird die Linie zur Flugbahn in 3D:
+   * Stufen, Steig- und Sinkflug, mit einem Vorhang bis zum Boden. Sonst liegt die Kurslinie auf der Flughöhe. */
   function kml(route) {
-    var alt = route.alt_ft ? route.alt_ft / 3.28084 : null;
-    var coords = route.wps.map(function (w) { return w.lon.toFixed(6) + ',' + w.lat.toFixed(6) + ',' + (alt === null ? 0 : alt.toFixed(0)); }).join(' ');
+    var alt = route.alt_ft ? route.alt_ft / 3.28084 : null, track = Array.isArray(route.track) && route.track.length >= 2 ? route.track : null;
+    var coords = track ? track.map(function (p) { return (+p[0]).toFixed(6) + ',' + (+p[1]).toFixed(6) + ',' + Math.round(+p[2] || 0); }).join(' ')
+      : route.wps.map(function (w) { return w.lon.toFixed(6) + ',' + w.lat.toFixed(6) + ',' + (alt === null ? 0 : alt.toFixed(0)); }).join(' ');
     return '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n  <name>' + esc(defaultName(route)) + '</name>\n' +
-      '  <Style id="kurs"><LineStyle><color>ff7a12b5</color><width>4</width></LineStyle></Style>\n' +
-      '  <Placemark><name>' + esc(defaultName(route)) + '</name><styleUrl>#kurs</styleUrl><LineString><tessellate>1</tessellate>' +
-      (alt === null ? '' : '<altitudeMode>absolute</altitudeMode>') + '<coordinates>' + coords + '</coordinates></LineString></Placemark>\n' +
+      '  <Style id="kurs"><LineStyle><color>ff7a12b5</color><width>4</width></LineStyle><PolyStyle><color>407a12b5</color></PolyStyle></Style>\n' +
+      '  <Placemark><name>' + esc(defaultName(route)) + '</name><styleUrl>#kurs</styleUrl><LineString>' + (track ? '<extrude>1</extrude>' : '<tessellate>1</tessellate>') +
+      (alt === null && !track ? '' : '<altitudeMode>absolute</altitudeMode>') + '<coordinates>' + coords + '</coordinates></LineString></Placemark>\n' +
       route.wps.map(function (w) {
         return '  <Placemark><name>' + esc(isIcao(w.id) ? w.id + ' ' + w.name.replace(new RegExp('^' + w.id + '\\s*'), '') : w.name) + '</name><Point><coordinates>' +
           w.lon.toFixed(6) + ',' + w.lat.toFixed(6) + ',0</coordinates></Point></Placemark>';
@@ -117,12 +134,17 @@
   function foreflightUrl(route) {
     var parts = route.wps.map(function (w) { return isIcao(w.id) ? w.id : w.lat.toFixed(4) + '/' + w.lon.toFixed(4); });
     if (route.tas) parts.push(Math.round(route.tas) + 'kts');
-    if (route.alt_ft) parts.push(Math.round(route.alt_ft) + 'ft');
+    var top = cruiseFt(route);
+    if (top) parts.push(Math.round(top) + 'ft');
     return 'foreflightmobile://maps/search?q=' + parts.map(encodeURIComponent).join('+');
   }
+  /* alt_ft an einem Wegpunkt: eigene Flughöhe für den Abschnitt, der dort beginnt (Höhenstufe) */
   function json(route) {
+    var last = route.wps.length - 1;
     return JSON.stringify({ format: 'alpinav-route', version: 1, name: route.name || '', tas: route.tas, burn: route.burn, alt_ft: route.alt_ft,
-      wps: route.wps.map(function (w) { return { name: w.name, id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon.toFixed(6), lat: +w.lat.toFixed(6), elev_m: (w.elev_m === null || w.elev_m === undefined) ? undefined : Math.round(w.elev_m) }; }) }, null, 1);
+      climb: isFinite(route.climb) && route.climb ? +route.climb : undefined, sink: isFinite(route.sink) && route.sink ? +route.sink : undefined,
+      wps: route.wps.map(function (w, i) { return { name: w.name, id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon.toFixed(6), lat: +w.lat.toFixed(6), elev_m: (w.elev_m === null || w.elev_m === undefined) ? undefined : Math.round(w.elev_m),
+        alt_ft: i < last && okAlt(w.alt_ft) ? Math.round(+w.alt_ft) : undefined }; }) }, null, 1);
   }
 
   /* ---------- Einlesen ---------- */
@@ -135,8 +157,13 @@
       var j; try { j = JSON.parse(s); } catch (e) { throw new Error('Die JSON-Datei ist nicht lesbar.'); }
       var list = j.wps || (j.route && j.route.wps);
       if (!Array.isArray(list)) throw new Error('In der JSON-Datei steht keine Route.');
-      list.forEach(function (w) { if (w && okPoint(+w.lat, +w.lon)) wps.push({ name: String(w.name || w.id || 'Punkt'), id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon, lat: +w.lat, elev_m: isFinite(w.elev_m) ? +w.elev_m : null }); });
-      return done({ name: j.name || '', wps: wps, tas: j.tas, burn: j.burn, alt_ft: j.alt_ft }, filename);
+      list.forEach(function (w) {
+        if (!w || !okPoint(+w.lat, +w.lon)) return;
+        var p = { name: String(w.name || w.id || 'Punkt'), id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon, lat: +w.lat, elev_m: isFinite(w.elev_m) ? +w.elev_m : null };
+        if (okAlt(w.alt_ft)) p.alt_ft = Math.round(+w.alt_ft);
+        wps.push(p);
+      });
+      return done({ name: j.name || '', wps: wps, tas: j.tas, burn: j.burn, alt_ft: j.alt_ft, climb: j.climb, sink: j.sink }, filename);
     }
     if (/<flight-plan[\s>]/i.test(s)) {
       var table = {};
@@ -206,5 +233,5 @@
   ];
 
   return { FORMATS: FORMATS, fpl: fpl, gpx: gpx, kml: kml, json: json, routeString: routeString, listing: listing, foreflightUrl: foreflightUrl,
-    parse: parse, fileName: fileName, idents: idents, icaoCoord: icaoCoord, defaultName: defaultName };
+    parse: parse, fileName: fileName, idents: idents, icaoCoord: icaoCoord, defaultName: defaultName, legAlts: legAlts, cruiseFt: cruiseFt };
 });

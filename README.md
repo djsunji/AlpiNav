@@ -16,10 +16,10 @@ Karten, Luftbild, Gelände und Wetter werden beim Betrachten aus dem Internet ge
 
 | Reiter | Inhalt |
 | --- | --- |
-| **GAFOR** | Die Routen mit Referenzhöhe, Länge und Geländeprofil. Die Farben kommen aus dem eingefügten GAFOR-Bulletin oder aus einer Schätzung mit Modelldaten. Jede Route lässt sich abfliegen oder in den Routenplaner übernehmen. |
+| **GAFOR** | Die Routen mit Referenzhöhe, Länge und Geländeprofil. Die Farben kommen aus dem eingefügten GAFOR-Bulletin oder aus einer Schätzung mit Modelldaten. In der 3D-Ansicht schwebt jede Route als Band auf ihrer Referenzhöhe, mit einem Vorhang bis zum Boden. Jede Route lässt sich abfliegen oder in den Routenplaner übernehmen. |
 | **Wetter** | METAR und TAF der Flugplätze, im Klartext entschlüsselt, Flugplätze nach Flugwetter eingefärbt. Ebenen auf der Karte: Regenradar als Film, Messwerte von MeteoSchweiz, Höhenwind. Rechner für Dichtehöhe, Seitenwind, Sonne und Dämmerung. |
-| **Route** | Routenplaner: Start, Ziel und Zwischenpunkte über die Suche, per Klick in die Karte oder als Koordinaten. Flugdurchführungsplan mit Kursen, Missweisung, Wind, Zeit und Treibstoff, Geländeprofil mit Sicherheitsabstand, Lufträume entlang der Route. Export als Garmin FPL, GPX, KML und Routentext, dazu ein Link, der die Route direkt in ForeFlight öffnet. Import von FPL, GPX, KML und der eigenen Sicherung. Für Jeppesen gibt es keinen eigenen Export mehr: Mobile FliteDeck (2024) und Mobile FliteDeck VFR (2020) sind eingestellt, Nachfolger ist ForeFlight Mobile. |
-| **Flug** | Virtuell über das 3D-Gelände fliegen: frei ab Kartenmitte, über einem Flugplatz oder entlang einer Route mit Autopilot. Die Anzeige nennt markante Punkte links, voraus und rechts. |
+| **Route** | Routenplaner: Start, Ziel und Zwischenpunkte über die Suche, per Klick in die Karte oder als Koordinaten. Flugdurchführungsplan mit Kursen, Missweisung, Wind, Zeit und Treibstoff. Jeder Abschnitt kann eine eigene Flughöhe bekommen (Höhenstufen): mit Steig- und Sinkrate entsteht daraus die Flugbahn, die in 3D über der Karte schwebt und im Höhenprofil über dem Gelände steht, gelb und rot, wo sie ihm zu nahe kommt. Lufträume entlang der Route. Export als Garmin FPL, GPX, KML (mit der Flugbahn in 3D für Google Earth) und Routentext, dazu ein Link, der die Route direkt in ForeFlight öffnet. Import von FPL, GPX, KML und der eigenen Sicherung. Für Jeppesen gibt es keinen eigenen Export mehr: Mobile FliteDeck (2024) und Mobile FliteDeck VFR (2020) sind eingestellt, Nachfolger ist ForeFlight Mobile. |
+| **Flug** | Virtuell über das 3D-Gelände fliegen: frei ab Kartenmitte, über einem Flugplatz oder entlang einer Route mit Autopilot, der bei der eigenen Route die geplante Flugbahn mit ihren Höhenstufen abfliegt. Die Anzeige nennt markante Punkte links, voraus und rechts. |
 | **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Markierungen, Überhöhung, Meter oder Fuss, hell oder dunkel. |
 | **Konto** | Anmelden mit E-Mail und Passwort, gespeicherte Routen auf allen Geräten, Sicherung als Datei. |
 | **Info** | Bedienung, Quellen und Lizenzen. |
@@ -77,6 +77,8 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 | `aero.js` | Flugrechnungen: Dichtehöhe, Winddreieck, Missweisung, Tageslicht |
 | `wx.js`, `wxui.js` | Wetterdaten holen und anzeigen |
 | `dem.js` | Geländehöhen aus den Höhenkacheln lesen |
+| `route3d.js` | Routen in 3D: Bänder auf ihrer Höhe mit Vorhang bis zum Boden, als eigene Ebene der Karte (WebGL) |
+| `vpath.js` | Höhenverlauf der geplanten Route: Höhenstufen, Steig- und Sinkflug, Abstand zum Gelände |
 | `airspace.js` | Lufträume an einem Punkt und entlang einer Linie (geo.admin.ch) |
 | `exporter.js` | Routen als FPL, GPX, KML und Text schreiben, FPL und GPX lesen |
 | `plan.js` | Routenplaner |
@@ -122,10 +124,11 @@ node tests/artifact.js                   # Durchlauf unter einer Inhaltsrichtlin
 ## Testen
 
 ```
-node tests/gafor.test.js && node tests/metar.test.js && node tests/export.test.js     # Auswertung, ohne Browser
+node tests/gafor.test.js && node tests/metar.test.js && node tests/export.test.js && node tests/vpath.test.js     # Auswertung, ohne Browser
 node tests/e2e.js                                          # Karte und Bedienung
 node tests/wx.js                                           # Wetter
 node tests/plan.js                                         # Routenplaner
+node tests/route3d.js                                      # Routen in 3D, Höhenstufen und Flugbahn
 node tests/account.js                                      # Konto und Abgleich, mit einem nachgebauten Firebase
 node tests/fly.js                                          # Flugmodus
 ALPINAV_FILE=dist/AlpiNav.html node tests/e2e.js           # dasselbe mit der fertigen Datei

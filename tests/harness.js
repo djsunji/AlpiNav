@@ -333,7 +333,8 @@ async function settle(page, ms = 60000) {
   await page.waitForTimeout(300);
 }
 
-/* Farben an Kartenpunkten aus einem Bildschirmfoto lesen: pts = [[lon, lat], ...] -> [[r, g, b, x, y], ...] */
+/* Farben an Kartenpunkten aus einem Bildschirmfoto lesen: pts = [[lon, lat], ...] -> [[r, g, b, x, y], ...]
+ * Ein Punkt mit Höhe [lon, lat, Meter über Meer] liegt in der Luft, so wie die Routen in 3D. */
 async function colorsAt(page, pts) {
   const png = (await page.screenshot()).toString('base64');
   return page.evaluate(async ({ png, pts }) => {
@@ -343,7 +344,7 @@ async function colorsAt(page, pts) {
     const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
     const map = window.AlpiNavApp.map, box = map.getContainer().getBoundingClientRect();
     return pts.map(p => {
-      const q = map.project(p), x = Math.round(q.x + box.left), y = Math.round(q.y + box.top);
+      const q = p.length > 2 ? window.AlpiRoute3D.project(p[0], p[1], p[2]) : map.project(p), x = Math.round(q.x + box.left), y = Math.round(q.y + box.top);
       if (x < 0 || y < 0 || x >= c.width || y >= c.height) return null;
       const d = g.getImageData(x, y, 1, 1).data;
       return [d[0], d[1], d[2], x, y];

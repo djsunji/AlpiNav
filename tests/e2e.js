@@ -57,6 +57,8 @@ const want = n => !only || only.split(',').includes(n);
     check('Beispiel: 27 Routen', Object.keys(g.gafor.cats).length === 27);
     check('Beispiel als Beispiel markiert', g.gafor.source === 'beispiel' && /Beispiel/.test(await page.locator('#g-badge').innerText()));
     await shot(page, '04-gafor-beispiel');
+    await page.click('#g-periods button:nth-child(1)');          // welches Fenster die App von sich aus zeigt, hängt von der Uhrzeit ab
+    await page.waitForTimeout(400);
     const colors = await page.evaluate(() => {
       const m = window.AlpiNavApp.map; const out = {};
       m.querySourceFeatures('routes').forEach(f => { out[f.properties.id] = f.properties.status; });

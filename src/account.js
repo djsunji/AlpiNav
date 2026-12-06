@@ -28,11 +28,15 @@
       var p = { name: String(w.name || 'Wegpunkt').slice(0, 60), lon: +w.lon, lat: +w.lat, elev_m: (w.elev_m !== null && w.elev_m !== undefined && isFinite(w.elev_m)) ? +w.elev_m : null };
       if (typeof w.id === 'string' && /^[A-Z]{4}$/.test(w.id)) p.id = w.id;
       if (typeof w.kind === 'string' && /^[a-z]{1,12}$/.test(w.kind)) p.kind = w.kind;
+      var alt = num(w.alt_ft, 500, 19500, null);          // eigene Flughöhe für den Abschnitt ab diesem Punkt (Höhenstufe)
+      if (alt !== null) p.alt_ft = Math.round(alt);
       wps.push(p);
     });
     if (wps.length < 2) return null;
+    delete wps[wps.length - 1].alt_ft;
     return { id: typeof o.id === 'string' && ID_RE.test(o.id) ? o.id : L.uid(), name: String(o.name || 'Route').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Route',
-      tas: Math.round(num(o.tas, 40, 400, 100)), burn: num(o.burn, 0, 500, 30), alt_ft: Math.round(num(o.alt_ft, 500, 19500, 6500)), wind: !!o.wind, wps: wps,
+      tas: Math.round(num(o.tas, 40, 400, 100)), burn: num(o.burn, 0, 500, 30), alt_ft: Math.round(num(o.alt_ft, 500, 19500, 6500)),
+      climb: Math.round(num(o.climb, 100, 3000, 500)), sink: Math.round(num(o.sink, 100, 3000, 500)), wind: !!o.wind, wps: wps,
       nm: Math.round(num(o.nm, 0, 99999, 0)), updated: Math.round(num(o.updated, 1, 9e12, Date.now())), cloud: typeof o.cloud === 'string' ? o.cloud.slice(0, 128) : '' };
   }
   function plain(r) { var c = JSON.parse(JSON.stringify(r)); delete c.cloud; return c; }

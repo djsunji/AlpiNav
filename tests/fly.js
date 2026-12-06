@@ -195,15 +195,18 @@ const M2FT = 3.28084;
     await page.evaluate(() => {
       const d = window.AlpiNavApp.data, ap = id => d.airports.find(a => a.icao === id), pass = d.passes.find(p => p.name === 'Grimselpass');
       const wp = a => ({ name: a.name, id: a.icao, kind: 'airport', lon: a.lon, lat: a.lat, elev_m: a.elev_ft / 3.28084 });
-      window.AlpiPlan.set({ name: 'Probeflug Grimsel', tas: 120, burn: 30, alt_ft: 8500, wps: [wp(ap('LSMM')), { name: pass.name, kind: 'pass', lon: pass.lon, lat: pass.lat, elev_m: pass.elev_m }, wp(ap('LSPU'))] });
+      // kräftig steigen, damit die geplante Höhe vor dem Pass erreicht ist: die Flugbahn beginnt am Boden in Meiringen
+      window.AlpiPlan.set({ name: 'Probeflug Grimsel', tas: 120, burn: 30, alt_ft: 8500, climb: 1500, sink: 1000, wps: [wp(ap('LSMM')), { name: pass.name, kind: 'pass', lon: pass.lon, lat: pass.lat, elev_m: pass.elev_m }, wp(ap('LSPU'))] });
     });
     check('Die Auswahl nennt jetzt die geplante Route', /Meine Route: Probeflug Grimsel/.test(await text(page, '#fly-route option[value="plan"]')), await text(page, '#fly-route option[value="plan"]'));
     await tab(page, 'plan');
     await page.click('#plan-fly');
     await running(page);
     st = await state(page);
-    console.log('        Routenflug:', JSON.stringify({ route: st.route, len: +st.len.toFixed(1), ft: Math.round(st.alt * M2FT), hdg: Math.round(st.hdg), spd: st.spd, ap: st.ap }));
-    check('«Abfliegen» im Routenplaner startet am ersten Wegpunkt mit Autopilot', st.route === 'Probeflug Grimsel' && st.ap && st.spd === 120 && Math.abs(st.lon - 8.109) < 0.01 && Math.abs(st.len - 37.5) < 3 && Math.abs(st.alt * M2FT - 8500) < 5, st);
+    console.log('        Routenflug:', JSON.stringify({ route: st.route, len: +st.len.toFixed(1), ft: Math.round(st.alt * M2FT), ground: st.ground && Math.round(st.ground), bahn: st.path && Math.round(st.path), hdg: Math.round(st.hdg), spd: st.spd, ap: st.ap }));
+    check('«Abfliegen» im Routenplaner startet am Boden des ersten Platzes mit Autopilot', st.route === 'Probeflug Grimsel' && st.ap && st.spd === 120 && Math.abs(st.lon - 8.109) < 0.01 && Math.abs(st.len - 37.5) < 3
+      && st.ground !== null && Math.abs(st.alt - st.ground - 45) < 15 && st.path !== null && Math.abs(st.path - 1895 / M2FT) < 12, st);
+    check('Am Platz gibt es keine Warnung wegen der Bodennähe', await page.evaluate(() => document.querySelector('.hud-alert').hidden), await text(page, '.hud-alert'));
     check('Kurs zeigt zum Grimselpass', Math.abs(st.hdg - 139) < 4, st.hdg);
     check('Autopilot-Knopf sichtbar und eingeschaltet', await page.evaluate(() => { const b = document.getElementById('hud-ap'); return !b.hidden && b.getAttribute('aria-pressed') === 'true'; }));
     await flyFor(page, 8, null, 2);
@@ -220,13 +223,20 @@ const M2FT = 3.28084;
     check('Von Hand neben der Route', offManual > 0.15, offManual);
     await page.keyboard.press('a');
     check('Taste A: Autopilot wieder ein', (await state(page)).ap === true);
-    let maxOff = 0, minAgl = 1e9, raised = false, top = 0, n = 0, endState = null;
+    let maxOff = 0, minAgl = 1e9, top = 0, n = 0, endState = null, wasRaised = false;
     await page.setViewportSize(SMALL);
-    endState = await flyFor(page, 1200, s => { n++; if (n > 8) maxOff = Math.max(maxOff, s.off); if (s.ground !== null) minAgl = Math.min(minAgl, s.alt - s.ground); top = Math.max(top, s.alt); }, 8);
+    endState = await flyFor(page, 1200, s => {
+      n++; if (n > 8) maxOff = Math.max(maxOff, s.off);
+      if (s.ground !== null && !s.near) minAgl = Math.min(minAgl, s.alt - s.ground);          // am Platz ist die Bahn mit Absicht tief
+      top = Math.max(top, s.alt);
+      if (s.raised) wasRaised = true;
+    }, 8);
     await page.setViewportSize(BIG);
-    console.log('        Autopilot: grösste Ablage', maxOff.toFixed(2), 'km, kleinster Abstand zum Gelände', Math.round(minAgl), 'm, höchste Höhe', Math.round(top * M2FT), 'ft');
+    console.log('        Autopilot: grösste Ablage', maxOff.toFixed(2), 'km, kleinster Abstand zum Gelände', Math.round(minAgl), 'm, höchste Höhe', Math.round(top * M2FT), 'ft, ausgewichen', wasRaised,
+      '; am Ziel', endState && Math.round(endState.alt), 'm, Bahn', endState && Math.round(endState.path), 'm');
     check('Der Autopilot findet zurück und hält die Route (Ablage unter 400 m)', maxOff < 0.4, maxOff);
-    check('Der Autopilot hält die geplante Höhe und steigt über dem Pass', top * M2FT > 8490 && minAgl > 250, [top * M2FT, minAgl]);
+    check('Im Gebirge steigt er über die geplante Flugbahn, wo das Gelände zu nahe kommt', top * M2FT > 8490 && wasRaised && minAgl > 120, [top * M2FT, wasRaised, minAgl]);
+    check('Zum Ziel hin sinkt er wieder', endState && endState.alt < top - 300, [endState && endState.alt, top]);
     check('Am Ziel hält der Flug an: «Ziel erreicht»', endState && endState.shade === 'end' && endState.done && Math.abs(endState.km - endState.len) < 0.2 && /Ziel erreicht/.test(await text(page, '.hud-shade h2'))
       && /LSPU.*Probeflug Grimsel.*20 NM/.test(await text(page, '.hud-shade p')), [endState && endState.shade, await text(page, '.hud-shade p')]);
     check('Drei Möglichkeiten am Ziel', (await page.evaluate(() => Array.from(document.querySelectorAll('.hud-shade .btn')).map(b => b.textContent).join('|'))) === 'Nochmals abfliegen|Frei weiterfliegen|Flug beenden');
@@ -248,11 +258,12 @@ const M2FT = 3.28084;
     await running(page);
     st = await state(page);
     console.log('        Start am Pass:', JSON.stringify({ ft: Math.round(st.alt * M2FT), ground: st.ground && Math.round(st.ground), hdg: Math.round(st.hdg) }));
-    check('Geplante Höhe liegt unter dem Gelände: Start 1000 ft über dem Pass', st.ground !== null && st.alt - st.ground > 290 && st.alt - st.ground < 330, st.ground !== null && st.alt - st.ground);
+    check('Geplante Höhe liegt unter dem Gelände: Start gut 500 ft über dem Pass', st.ground !== null && st.alt - st.ground > 150 && st.alt - st.ground < 185, st.ground !== null && st.alt - st.ground);
     let sawRaised = false; minAgl = 1e9;
     await page.setViewportSize(SMALL);
-    endState = await flyFor(page, 500, s => { if (s.ground !== null) minAgl = Math.min(minAgl, s.alt - s.ground); }, 8);
-    check('Der Autopilot bleibt über dem Gelände und kommt ans Ziel', endState && endState.shade === 'end' && minAgl > 150, [endState && endState.shade, minAgl]);
+    endState = await flyFor(page, 500, s => { if (s.ground !== null && s.km < s.len - 3) minAgl = Math.min(minAgl, s.alt - s.ground); if (s.raised) sawRaised = true; }, 8);
+    console.log('        zu tief geplant: kleinster Abstand zum Gelände', Math.round(minAgl), 'm');
+    check('Der Autopilot bleibt über dem Gelände und kommt ans Ziel', endState && endState.shade === 'end' && minAgl > 120 && sawRaised, [endState && endState.shade, minAgl, sawRaised]);
     await page.click('.hud-shade .btn.primary');
     await page.waitForFunction(() => { const s = window.AlpiFly.state(); return s && !s.shade && s.km < 1 && s.ap; }, null, { timeout: 30000 });
     st = await state(page);
@@ -261,6 +272,35 @@ const M2FT = 3.28084;
     check('Hinweis, wenn der Autopilot wegen des Geländes höher fliegt', /Autopilot steigt wegen des Geländes/.test(await page.evaluate(() => new Promise(r => setTimeout(() => { window.AlpiFly.advance(0.1); r(document.querySelector('.hud-info .next').textContent); }, 7600)))), await text(page, '.hud-info .next'));
     await page.click('#hud-exit');
     await page.waitForFunction(() => !window.AlpiFly.running());
+
+    /* ---------- 4b. Höhenstufen über flachem Land: der Autopilot fliegt die geplante Flugbahn ---------- */
+    await page.evaluate(() => {
+      const d = window.AlpiNavApp.data, ap = id => d.airports.find(a => a.icao === id);
+      const wp = (a, alt) => ({ name: a.name, id: a.icao, kind: 'airport', lon: a.lon, lat: a.lat, elev_m: a.elev_ft / 3.28084, alt_ft: alt });
+      window.AlpiPlan.set({ name: 'Stufen im Mittelland', tas: 100, burn: 30, alt_ft: 5500, climb: 700, sink: 1000,
+        wps: [wp(ap('LSZB'), 4000), { name: 'Aarberg', kind: 'place', lon: 7.277, lat: 47.044, elev_m: 450 }, wp(ap('LSZG'))] });
+    });
+    await tab(page, 'plan');
+    await page.waitForFunction(() => { const c = window.AlpiPlan.calc(); return c.vpath && c.legs.length === 2; }, null, { timeout: 30000 });
+    await page.click('#plan-fly');
+    await running(page);
+    let dev = 0, climbs = 0, sinks = 0, at4000 = 0, at5500 = 0, dodged = false; n = 0;
+    await page.setViewportSize(SMALL);
+    endState = await flyFor(page, 1300, s => {
+      n++; if (s.raised) dodged = true;
+      if (n < 4 || s.path === null || s.raise >= 1) return;
+      dev = Math.max(dev, Math.abs(s.alt - s.path));
+      if (s.vs > 2) climbs++; if (s.vs < -2) sinks++;
+      if (Math.abs(s.path * M2FT - 4000) < 3 && Math.abs(s.alt - s.path) < 15) at4000++;
+      if (Math.abs(s.path * M2FT - 5500) < 3 && Math.abs(s.alt - s.path) < 15) at5500++;
+    }, 4);
+    await page.setViewportSize(BIG);
+    console.log('        Stufenflug: grösste Abweichung von der Flugbahn', Math.round(dev), 'm; im Steigflug', climbs, ', auf 4000 ft', at4000, ', auf 5500 ft', at5500, ', im Sinkflug', sinks, '; ausgewichen', dodged,
+      '; am Ziel', endState && Math.round(endState.alt), 'm über', endState && endState.ground !== null && Math.round(endState.ground), 'm');
+    check('Der Autopilot fliegt die geplante Flugbahn ab: Steigflug, Stufe auf 4000 ft, Stufe auf 5500 ft, Sinkflug', dev < 25 && climbs >= 5 && at4000 >= 3 && at5500 >= 3 && sinks >= 5, [dev, climbs, at4000, at5500, sinks]);
+    check('Über flachem Land muss er dafür nicht ausweichen und landet am Zielplatz', !dodged && endState && endState.shade === 'end' && endState.ground !== null && endState.alt - endState.ground < 90, [dodged, endState && endState.shade, endState && endState.alt - endState.ground]);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.AlpiFly.running(), null, { timeout: 15000 });
     await page.setViewportSize(BIG);
 
     /* ---------- 5. Passroute aus der Liste abfliegen ---------- */

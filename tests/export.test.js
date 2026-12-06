@@ -76,6 +76,34 @@ t('eigenes JSON hin und zurück', () => {
   assert.strictEqual(back.name, route.name); assert.strictEqual(back.tas, 105); assert.strictEqual(back.alt_ft, 11500);
   assert.deepStrictEqual(back.wps.map(w => [w.name, w.id]), route.wps.map(w => [w.name, w.id]));
 });
+t('Höhenstufen: JSON behält die Höhe je Abschnitt und die Raten, der ForeFlight-Link nennt die höchste Höhe', () => {
+  const steps = JSON.parse(JSON.stringify(route));
+  steps.climb = 700; steps.sink = 600;
+  steps.wps[1].alt_ft = 12500; steps.wps[3].alt_ft = 9500; steps.wps[6].alt_ft = 4000;          // am letzten Punkt beginnt kein Abschnitt mehr
+  assert.deepStrictEqual(X.legAlts(steps), [11500, 12500, 11500, 9500, 11500, 11500]);
+  assert.strictEqual(X.cruiseFt(steps), 12500);
+  const raw = JSON.parse(X.json(steps));
+  assert.deepStrictEqual(raw.wps.map(w => w.alt_ft), [undefined, 12500, undefined, 9500, undefined, undefined, undefined]);
+  const back = X.parse(X.json(steps), 'x.json');
+  assert.strictEqual(back.climb, 700); assert.strictEqual(back.sink, 600); assert.strictEqual(back.alt_ft, 11500);
+  assert.deepStrictEqual(back.wps.map(w => w.alt_ft), [undefined, 12500, undefined, 9500, undefined, undefined, undefined]);
+  assert.ok(/\+105kts\+12500ft$/.test(X.foreflightUrl(steps)), X.foreflightUrl(steps));
+  const junk = X.parse(JSON.stringify({ wps: [{ name: 'A', lon: 8, lat: 46, alt_ft: 99999 }, { name: 'B', lon: 8.1, lat: 46.1, alt_ft: 'hoch' }] }), 'j.json');
+  assert.deepStrictEqual(junk.wps.map(w => w.alt_ft), [undefined, undefined], 'unsinnige Höhen fallen weg');
+  assert.strictEqual(JSON.parse(X.json(route)).climb, undefined, 'ohne Raten bleibt die Datei wie bisher');
+});
+t('KML mit Flugbahn in 3D: Steigflug, Stufen und Vorhang bis zum Boden', () => {
+  const r = JSON.parse(JSON.stringify(route));
+  r.track = [[7.417222, 47.181667, 430.4], [7.6, 47.05, 2000], [8.3372, 46.5614, 3505.2], [9.884167, 46.534167, 1707]];
+  const s = X.kml(r);
+  assert.strictEqual(balanced(s), true);
+  assert.ok(s.includes('<extrude>1</extrude><altitudeMode>absolute</altitudeMode>') && !s.includes('<tessellate>'), 'Linie mit Vorhang, in echter Höhe');
+  assert.ok(s.includes('<coordinates>7.417222,47.181667,430 7.600000,47.050000,2000 8.337200,46.561400,3505 9.884167,46.534167,1707</coordinates>'), s.slice(0, 700));
+  assert.ok(s.includes('<PolyStyle>'));
+  const back = X.parse(s, 'x.kml');
+  assert.strictEqual(back.wps.length, 7, 'eingelesen werden weiterhin die Wegpunkte, nicht die Knicke der Flugbahn');
+  assert.ok(X.kml(Object.assign({}, r, { track: [[8, 46, 1000]] })).includes('<tessellate>1</tessellate>'), 'eine Flugbahn aus einem Punkt ist keine');
+});
 t('fremde Dateien: GPX nur mit Wegpunkten, GPX mit Spur, KML nur mit Linie', () => {
   const a = X.parse('<?xml version="1.0"?><gpx version="1.1"><wpt lat="46.5" lon="8.1"><name>Alpha</name></wpt><wpt lon="8.2" lat="46.6"><name>LSZB</name><desc>Bern</desc></wpt></gpx>', 'tour.gpx');
   assert.deepStrictEqual(a.wps.map(w => [w.name, w.id, w.lat, w.lon]), [['Alpha', undefined, 46.5, 8.1], ['LSZB Bern', 'LSZB', 46.6, 8.2]]);
