@@ -11,6 +11,7 @@ const CHROME = process.env.CHROME_PATH || (fs.existsSync('/usr/bin/google-chrome
 const ROOT = path.join(__dirname, '..');
 const TILE_BASE = fs.readFileSync(path.join(__dirname, 'tile_base.png'));
 const TILE_OVERLAY = fs.readFileSync(path.join(__dirname, 'tile_overlay.png'));
+const TILE_WHITE = fs.readFileSync(path.join(__dirname, 'tile_white.png'));
 
 async function open(opts = {}) {
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
@@ -20,7 +21,7 @@ async function open(opts = {}) {
       '--allow-file-access-from-files'].concat(proxy ? ['--proxy-server=' + proxy] : [])
   });
   const context = await browser.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, deviceScaleFactor: opts.dpr || 1,
-    colorScheme: opts.dark ? 'dark' : 'light', hasTouch: !!opts.touch });
+    colorScheme: opts.dark ? 'dark' : 'light', hasTouch: !!opts.touch, isMobile: !!opts.mobile });
   const page = await context.newPage();
   const log = { errors: [], warnings: [], requests: {}, external: [] };
   page.on('console', m => { const t = m.type(); if (t === 'error') log.errors.push(m.text()); else if (t === 'warning') log.warnings.push(m.text()); });
@@ -37,19 +38,34 @@ async function open(opts = {}) {
       log.external.push(route.request().url()); return route.abort('blockedbyclient');
     });
   }
+  // opts.claude: nachgebaute Laufzeit des Artefakts (window.claude.use) mit Speicher, Person und Dateiablage
+  if (opts.claude) await page.addInitScript(fakeClaude, opts.claude === true ? {} : opts.claude);
   // swisstopo: echte Kacheln sind von hier nicht erreichbar -> Testkacheln oder Abbruch
   await context.route(/https:\/\/wmts\.geo\.admin\.ch\/.*/, route => {
     count('wmts');
     if (opts.swisstopo === false) return route.abort('failed');
     const url = route.request().url();
     const overlay = /ch\.bazl\.luftraeume|sperr-gefahren|gebirgslande|flugplaetze/.test(url);
-    return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: overlay ? TILE_OVERLAY : TILE_BASE });
+    // opts.tile: eigene Testkachel für die Grundkarten; opts.whiteFrom: ab dieser Zoomstufe kommen ganz weisse Kacheln (wie ausserhalb der Kartenblätter)
+    const zm = url.match(/\/3857\/(\d+)\//);
+    if (!overlay && opts.whiteFrom && zm && +zm[1] >= opts.whiteFrom) return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: TILE_WHITE });
+    return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: overlay ? TILE_OVERLAY : (opts.tile || TILE_BASE) });
   });
   await context.route(/https:\/\/api3\.geo\.admin\.ch\/.*/, route => {
     count('api3');
     if (opts.swisstopo === false) return route.abort('failed');
     const url = route.request().url();
     if (url.includes('/height')) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ height: '1234.5' }) });
+    if (url.includes('/MapServer/identify')) {
+      count('identify');
+      const line = url.includes('esriGeometryPolyline');
+      const rows = [
+        { layerBodId: 'ch.bazl.luftraeume-kontrollzonen', attributes: { name: 'CTR BERN', designator: 'LSZB', type: 'CTR', loli_value: 0, loli_type: 'AGL', upli_value: 5500, upli_type: 'AMSL' } },
+        { layerBodId: 'ch.bazl.luftraeume-nahkontrollbezirke', attributes: { name: 'TMA BERN SECTOR 2', designator: 'LSZB-2', type: 'TMA', loli_value: 5500, loli_type: 'AMSL', upli_value: 100, upli_type: 'FL' } }
+      ].concat(line ? [{ layerBodId: 'ch.bazl.luftraeume-nahkontrollbezirke', attributes: { name: 'TMA MEIRINGEN SECTOR 2', designator: 'LSMM-2', type: 'TMA', loli_value: 7500, loli_type: 'AMSL', upli_value: 130, upli_type: 'FL' } },
+        { layerBodId: 'ch.bazl.luftraeume-kontrollbezirke', attributes: { name: 'CTA ZURICH', designator: 'LSAZ', type: 'CTA', loli_value: 2000, loli_type: 'AGL', upli_value: 245, upli_type: 'FL' } }] : []);
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: rows }) });
+    }
     return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify({ results: [{ attrs: { label: '<i>Alp</i> <b>Testalp</b> (BE) - Grindelwald', lat: 46.62, lon: 8.03, origin: 'gazetteer' } }] }) });
   });
@@ -63,6 +79,8 @@ async function open(opts = {}) {
     return route.abort('failed');
   });
   if (opts.aws === false) await context.route(/https:\/\/s3\.amazonaws\.com\/.*/, route => { count('aws'); return route.abort('failed'); });
+  await mockWeather(context, opts, count);
+  log.firebase = await mockFirebase(context, opts, count);
 
   // ALPINAV_FILE=dist/AlpiNav.html prüft die gebaute Einzeldatei statt der Entwicklungsseite
   const file = opts.file || (process.env.ALPINAV_FILE ? path.resolve(ROOT, process.env.ALPINAV_FILE) : path.join(ROOT, 'src', 'index.html'));
@@ -70,6 +88,237 @@ async function open(opts = {}) {
   await page.waitForFunction(() => window.AlpiNavApp && window.AlpiNavApp.map, null, { timeout: 30000 });
   await page.waitForFunction(() => window.AlpiNavApp.map.loaded() && document.getElementById('splash').hidden, null, { timeout: 90000 }).catch(() => log.errors.push('TIMEOUT map.loaded'));
   return { browser, context, page, log };
+}
+
+/* Wetterdienste: von hier nicht erreichbar, darum Antworten mit Werten, die zur jetzigen Uhrzeit passen.
+ * opts.weather === false: alle Dienste fallen aus. opts.metno === false: nur MET Norway fällt aus (Ersatzquelle VATSIM springt ein). */
+const p2 = n => (n < 10 ? '0' : '') + n;
+function metarSet(now = Date.now()) {
+  const t = new Date(now - 25 * 60000); t.setUTCMinutes(t.getUTCMinutes() < 30 ? 20 : 50, 0, 0);
+  if (t.getTime() > now) t.setTime(t.getTime() - 30 * 60000);
+  const z = p2(t.getUTCDate()) + p2(t.getUTCHours()) + p2(t.getUTCMinutes()) + 'Z';
+  const from = new Date(now); from.setUTCMinutes(0, 0, 0);
+  const g = h => { const d = new Date(from.getTime() + h * 3600000); return p2(d.getUTCDate()) + p2(d.getUTCHours()); };
+  const issued = p2(from.getUTCDate()) + p2(from.getUTCHours()) + '00Z';
+  const metar = {
+    LSZH: `LSZH ${z} 24008KT 9999 FEW040 BKN070 12/04 Q1021 NOSIG`,
+    LSGG: `LSGG ${z} 05004KT 3500 BR BKN012 06/05 Q1019 TEMPO 2000`,
+    LSZB: `LSZB ${z} VRB02KT 0300 FG VV002 02/02 Q1020`,
+    LSZA: `LSZA ${z} 02010G25KT CAVOK 14/02 Q1012`,
+    LSZS: `LSZS ${z} 22012KT 9999 SCT030 BKN045 M05/M12 Q1018`,
+    LSGS: `LSGS ${z} 25006KT 6000 -RA BKN018 08/06 Q1017`,
+    LSZG: `LSZG ${z} AUTO 00000KT 9999 NCD 09/03 Q1021`,
+    LSZR: `LSZR ${z} 27005KT 9999 FEW035 10/04 Q1020`,
+    LSMP: `LSMP ${z} 23007KT 8000 SCT025 BKN050 09/05 Q1020`,
+    LFSB: `LFSB ${z} 20006KT 9999 SCT045 11/05 Q1020 NOSIG`,
+    EDNY: `EDNY ${z} 25004KT 7000 BKN016 08/06 Q1021`,
+    LIMW: `LIMW ${z} 09005KT CAVOK 13/01 Q1014`
+  };
+  const taf = {
+    LSZH: `TAF LSZH ${issued} ${g(0)}/${g(24)} 24008KT 9999 FEW040 BKN070 TEMPO ${g(2)}/${g(6)} 4000 RA BKN014 BECMG ${g(8)}/${g(10)} 02012KT CAVOK`,
+    LSGG: `TAF LSGG ${issued} ${g(0)}/${g(24)} 05004KT 3500 BR BKN012 PROB30 TEMPO ${g(1)}/${g(5)} 0800 FG VV002 BECMG ${g(6)}/${g(8)} 9999 NSW SCT030`,
+    LSZA: `TAF LSZA ${issued} ${g(0)}/${g(18)} 02010G25KT CAVOK`
+  };
+  return { metar, taf, z };
+}
+function obsCsv(now = Date.now()) {
+  const d = new Date(now - 12 * 60000); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 10) * 10, 0, 0);
+  const stamp = d.getUTCFullYear() + p2(d.getUTCMonth() + 1) + p2(d.getUTCDate()) + p2(d.getUTCHours()) + p2(d.getUTCMinutes());
+  const head = 'Station/Location;Date;tre200s0;rre150z0;sre000z0;gre000z0;ure200s0;tde200s0;dkl010z0;fu3010z0;fu3010z1;prestas0;pp0qffs0;pp0qnhs0;ppz850s0;ppz700s0;dv1towz0;fu3towz0;fu3towz1;ta1tows0;uretows0;tdetows0';
+  //            id   t     rain sun  rad  rh    td    dir  kmh   gust  qfe     qff     qnh
+  const rows = [['KLO', 11.8, 0, 10, 230, 60, 4.2, 240, 14.8, 25.9, 968.1, 1021.4, 1020.8], ['LUG', 14.1, 0, 10, 250, 45, 2.3, 20, 18.5, 46.3, 980.2, 1012.9, 1012.4],
+    ['BER', 2.1, 0, 0, 20, 99, 2.0, 0, 0.4, 2.2, 955.0, 1021.0, 1020.2], ['GVE', 6.2, 0.1, 0, 60, 94, 5.3, 50, 7.4, 13.0, 970.5, 1019.6, 1019.0],
+    ['SMA', 10.9, 0, 10, 220, 62, 3.9, 250, 11.1, 22.2, 954.3, 1021.9, 1021.1], ['SIO', 8.4, 0.3, 2, 90, 82, 5.5, 250, 11.1, 20.4, 961.7, 1017.8, 1017.2],
+    ['SAM', -4.8, 0, 10, 300, 55, -12.4, 220, 22.2, 37.0, 822.0, '-', '-'], ['JUN', -14.2, 0, 10, 350, 40, -25.0, 300, 55.6, 83.3, 650.1, '-', '-'],
+    ['ABO', 3.4, 0, 8, 180, 70, -1.5, 180, 9.3, 18.5, 865.2, '-', '-'], ['ALT', 12.5, 0, 9, 200, 38, -1.4, 170, 31.5, 64.8, 965.9, 1018.8, 1018.1],
+    ['CHU', 9.8, 0, 10, 210, 50, 0.0, 200, 13.0, 24.1, 953.9, 1019.4, 1018.9], ['INT', 7.7, 0, 6, 150, 75, 3.6, 270, 5.6, 11.1, 954.8, 1020.6, 1020.0]];
+  return head + '\n' + rows.map(r => [r[0], stamp, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], '-', '-', '-', '-', '-', '-', '-', '-'].join(';')).join('\n') + '\n';
+}
+function openMeteo(url, now = Date.now()) {
+  const u = new URL(url), lat = u.searchParams.get('latitude').split(',').map(Number), lon = u.searchParams.get('longitude').split(',').map(Number);
+  const vars = (u.searchParams.get('hourly') || '').split(',').filter(Boolean), days = +(u.searchParams.get('forecast_days') || 1);
+  const d0 = new Date(now); d0.setUTCHours(0, 0, 0, 0);
+  const time = []; for (let h = 0; h < days * 24; h++) time.push(new Date(d0.getTime() + h * 3600000).toISOString().slice(0, 16));
+  const out = lat.map((la, i) => {
+    const hourly = { time };
+    // Norden: tiefe Wolken und mässige Sicht; Alpen und Süden: offen. So entstehen alle Kategorien.
+    const north = la > 47.2, mid = la > 46.75 && !north;
+    for (const v of vars) {
+      let val;
+      if (v === 'cloud_base') val = north ? 900 : mid ? 2100 : 20900;
+      else if (v === 'cloud_cover_low') val = north ? 90 : mid ? 55 : 5;
+      else if (v === 'visibility') val = north ? 4200 : mid ? 9000 : 40000;
+      else if (/^wind_speed_/.test(v)) val = 10 + Math.round((la - 45.8) * 10 + (/_(700|600)hPa/.test(v) ? 15 : 0));
+      else if (/^wind_direction_/.test(v)) val = Math.round(200 + (lon[i] - 6) * 12) % 360;
+      else if (/^temperature_/.test(v)) val = /_(700|600)hPa/.test(v) ? -8 : 3;
+      else val = null;
+      hourly[v] = time.map(() => val);
+    }
+    return { latitude: la, longitude: lon[i], hourly };
+  });
+  return JSON.stringify(out.length === 1 ? out[0] : out);
+}
+async function mockWeather(context, opts, count) {
+  const head = { 'access-control-allow-origin': '*' };
+  const off = opts.weather === false;
+  await context.route(/https:\/\/api\.met\.no\/.*/, route => {
+    count('metno');
+    if (off || opts.metno === false) return route.abort('failed');
+    const s = metarSet(), body = Object.values(s.metar).map(m => m + '=').concat(Object.values(s.taf).map(t => t + '=')).join('\n\n') + '\n';
+    return route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', headers: head, body });
+  });
+  await context.route(/https:\/\/metar\.vatsim\.net\/.*/, route => {
+    count('vatsim');
+    if (off) return route.abort('failed');
+    const s = metarSet(), swiss = /\/LS$/.test(route.request().url().split('?')[0]);
+    const body = Object.keys(s.metar).filter(k => (k.slice(0, 2) === 'LS') === swiss).map(k => s.metar[k]).join('\n') + '\n';
+    return route.fulfill({ status: 200, contentType: 'text/plain', headers: head, body });
+  });
+  await context.route(/https:\/\/data\.geo\.admin\.ch\/.*/, route => {
+    count('obs');
+    if (off) return route.abort('failed');
+    return route.fulfill({ status: 200, contentType: 'text/csv', headers: head, body: obsCsv() });
+  });
+  await context.route(/https:\/\/api\.open-meteo\.com\/.*/, route => {
+    count('openmeteo');
+    if (off || opts.model === false) return route.abort('failed');
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: openMeteo(route.request().url()) });
+  });
+  await context.route(/https:\/\/api\.rainviewer\.com\/.*/, route => {
+    count('radar');
+    if (off) return route.abort('failed');
+    const t0 = Math.floor(Date.now() / 600000) * 600 - 600, past = [];
+    for (let i = 12; i >= 0; i--) past.push({ time: t0 - i * 600, path: '/v2/radar/' + (t0 - i * 600) });
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: '2.0', generated: t0, host: 'https://tilecache.rainviewer.com', radar: { past, nowcast: [] } }) });
+  });
+  await context.route(/https:\/\/tilecache\.rainviewer\.com\/.*/, route => {
+    count('radartiles');
+    if (off) return route.abort('failed');
+    return route.fulfill({ status: 200, contentType: 'image/png', headers: head, body: TILE_OVERLAY });
+  });
+}
+
+/* Firebase: ein kleiner Nachbau von Anmeldedienst und Firestore im Speicher des Tests.
+ * Gültig sind der Schlüssel FIREBASE.apiKey und das Projekt FIREBASE.projectId. opts.firestore: 'missing' (keine Datenbank) oder 'denied' (Regeln verweigern).
+ * state.offline = true lässt alle Anfragen ins Leere laufen. */
+const FIREBASE = { apiKey: 'nur-fuer-tests-kein-echter-schluessel-01', projectId: 'alpinav-test' };          // erfunden, bewusst nicht in der Form eines echten Schlüssels
+async function mockFirebase(context, opts, count) {
+  const state = { users: {}, refresh: {}, ids: {}, docs: {}, mails: [], calls: [], offline: false, firestore: opts.firestore || 'ok', seq: 0 };
+  const head = { 'access-control-allow-origin': '*' };
+  const json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', headers: head, body: JSON.stringify(body) });
+  const err = (route, status, message, st) => json(route, status, { error: { code: status, message, status: st || 'INVALID_ARGUMENT' } });
+  const issue = uid => { const id = 'idtoken-' + uid + '-' + (++state.seq); state.ids[id] = uid; return id; };
+  const login = (route, u) => { const rt = 'refresh-' + u.uid + '-' + (++state.seq); state.refresh[rt] = u.uid; return json(route, 200, { kind: 'identitytoolkit#x', idToken: issue(u.uid), email: u.email, refreshToken: rt, expiresIn: '3600', localId: u.uid }); };
+  await context.route(/https:\/\/identitytoolkit\.googleapis\.com\/.*/, route => {
+    count('firebase-auth');
+    if (state.offline) return route.abort('failed');
+    const url = new URL(route.request().url()), op = url.pathname.split(':').pop();
+    let body = {}; try { body = JSON.parse(route.request().postData() || '{}'); } catch (e) { body = {}; }
+    state.calls.push(op);
+    if (url.searchParams.get('key') !== FIREBASE.apiKey) return err(route, 400, 'API key not valid. Please pass a valid API key.');
+    const email = String(body.email || '').toLowerCase(), u = state.users[email];
+    if (op === 'signUp') {
+      if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) || /\.invalid$/.test(email)) return err(route, 400, 'INVALID_EMAIL');
+      if (u) return err(route, 400, 'EMAIL_EXISTS');
+      if (String(body.password || '').length < 6) return err(route, 400, 'WEAK_PASSWORD : Password should be at least 6 characters');
+      const nu = state.users[email] = { uid: 'uid' + (++state.seq) + 'x' + email.replace(/[^a-z0-9]/g, '').slice(0, 8), email, password: body.password };
+      return login(route, nu);
+    }
+    if (op === 'signInWithPassword') {
+      if (/\.invalid$/.test(email)) return err(route, 400, 'INVALID_EMAIL');
+      if (!u || u.password !== body.password) return err(route, 400, 'INVALID_LOGIN_CREDENTIALS');
+      return login(route, u);
+    }
+    if (op === 'sendOobCode') { state.mails.push({ email, type: body.requestType, locale: route.request().headers()['x-firebase-locale'] || '' }); return json(route, 200, { kind: 'identitytoolkit#x', email }); }
+    if (op === 'delete') {
+      const uid = state.ids[body.idToken]; if (!uid) return err(route, 400, 'INVALID_ID_TOKEN');
+      Object.keys(state.users).forEach(k => { if (state.users[k].uid === uid) delete state.users[k]; });
+      Object.keys(state.refresh).forEach(k => { if (state.refresh[k] === uid) delete state.refresh[k]; });
+      Object.keys(state.ids).forEach(k => { if (state.ids[k] === uid) delete state.ids[k]; });
+      return json(route, 200, { kind: 'identitytoolkit#DeleteAccountResponse' });
+    }
+    return err(route, 404, 'NOT_FOUND', 'NOT_FOUND');
+  });
+  await context.route(/https:\/\/securetoken\.googleapis\.com\/.*/, route => {
+    count('firebase-token');
+    if (state.offline) return route.abort('failed');
+    const url = new URL(route.request().url()), form = new URLSearchParams(route.request().postData() || '');
+    state.calls.push('token');
+    if (url.searchParams.get('key') !== FIREBASE.apiKey) return err(route, 400, 'API key not valid. Please pass a valid API key.');
+    const uid = state.refresh[form.get('refresh_token')];
+    if (form.get('grant_type') !== 'refresh_token' || !uid) return err(route, 400, 'INVALID_REFRESH_TOKEN');
+    return json(route, 200, { access_token: 'x', expires_in: '3600', token_type: 'Bearer', refresh_token: form.get('refresh_token'), id_token: issue(uid), user_id: uid, project_id: '1234567890' });
+  });
+  await context.route(/https:\/\/firestore\.googleapis\.com\/.*/, route => {
+    count('firestore');
+    if (state.offline) return route.abort('failed');
+    const req = route.request(), url = new URL(req.url()), method = req.method();
+    const m = decodeURIComponent(url.pathname).match(/^\/v1\/projects\/([^/]+)\/databases\/\(default\)\/documents\/users\/([^/]+)\/routes(?:\/([^/]+))?$/);
+    state.calls.push('fs:' + method);
+    if (!m || m[1] !== FIREBASE.projectId) return err(route, 404, 'Project not found.', 'NOT_FOUND');
+    if (state.firestore === 'missing') return err(route, 404, 'The database (default) does not exist for project ' + m[1] + ' Please visit https://console.cloud.google.com/datastore/setup?project=' + m[1] + ' to add a Cloud Datastore or Cloud Firestore database. ', 'NOT_FOUND');
+    const tok = (req.headers()['authorization'] || '').replace(/^Bearer /, ''), uid = state.ids[tok];
+    if (!uid) return err(route, 401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
+    if (uid !== m[2] || state.firestore === 'denied') return err(route, 403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED');
+    const col = state.docs[uid] = state.docs[uid] || {}, name = id => `projects/${m[1]}/databases/(default)/documents/users/${uid}/routes/${id}`;
+    if (method === 'GET' && !m[3]) {
+      const ids = Object.keys(col).sort(), size = +(url.searchParams.get('pageSize') || 100), from = +(url.searchParams.get('pageToken') || 0);
+      const page = ids.slice(from, from + size).map(id => ({ name: name(id), fields: col[id], createTime: '2026-01-01T00:00:00Z', updateTime: '2026-01-01T00:00:00Z' }));
+      const out = page.length ? { documents: page } : {};
+      if (from + size < ids.length) out.nextPageToken = String(from + size);
+      return json(route, 200, out);
+    }
+    if (method === 'PATCH' && m[3]) {
+      let body = {}; try { body = JSON.parse(req.postData() || '{}'); } catch (e) { body = {}; }
+      if (!body.fields) return err(route, 400, 'Invalid JSON payload received.');
+      col[m[3]] = body.fields;
+      return json(route, 200, { name: name(m[3]), fields: body.fields });
+    }
+    if (method === 'DELETE' && m[3]) { delete col[m[3]]; return json(route, 200, {}); }
+    return err(route, 400, 'Bad request.');
+  });
+  // Kurzformen für die Tests
+  state.routesOf = emailAddr => { const u = state.users[String(emailAddr).toLowerCase()]; const col = u ? (state.docs[u.uid] || {}) : {}; return Object.keys(col).map(id => Object.assign({ id }, JSON.parse(col[id].json.stringValue), { updated: +col[id].updated.integerValue })); };
+  state.put = (emailAddr, route) => { const u = state.users[String(emailAddr).toLowerCase()]; (state.docs[u.uid] = state.docs[u.uid] || {})[route.id] = { name: { stringValue: route.name }, updated: { integerValue: String(route.updated) }, json: { stringValue: JSON.stringify(route) } }; };
+  state.drop = (emailAddr, id) => { const u = state.users[String(emailAddr).toLowerCase()]; if (u && state.docs[u.uid]) delete state.docs[u.uid][id]; };
+  return state;
+}
+
+/* Nachbau der Artefakt-Laufzeit, so wie die Seite sie braucht: claude.use('db' | 'user' | 'downloads').
+ * cfg.user: Kennung der Person, cfg.docs: Dokumente, die schon im Speicher liegen, cfg.absent: Namen, die es in dieser Ansicht nicht gibt.
+ * Der Zustand steht zum Nachsehen in window.__claude. */
+function fakeClaude(cfg) {
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const docs = clone(cfg.docs || {}), saved = [];
+  window.__claude = { docs, saved, fail: null };
+  const later = v => new Promise((res, rej) => setTimeout(() => (window.__claude.fail ? rej({ code: window.__claude.fail, message: 'Test' }) : res(v)), 15));
+  const docRef = path => Object.freeze({
+    get: () => later(null).then(() => ({ id: path.split('/').pop(), exists: path in docs, data: () => (path in docs ? clone(docs[path]) : undefined) })),
+    set: v => later(null).then(() => { docs[path] = clone(v); }),
+    update: v => later(null).then(() => { docs[path] = Object.assign({}, docs[path] || {}, clone(v)); }),
+    delete: () => later(null).then(() => { delete docs[path]; })
+  });
+  const collection = (base, n) => Object.freeze({
+    limit: k => collection(base, k),
+    doc: id => docRef(base + '/' + id),
+    get: () => later(null).then(() => {
+      const keys = Object.keys(docs).filter(k => k.startsWith(base + '/') && k.slice(base.length + 1).indexOf('/') < 0).slice(0, n || 1e9);
+      return { docs: keys.map(k => ({ id: k.slice(base.length + 1), exists: true, data: () => clone(docs[k]) })) };
+    })
+  });
+  const table = {
+    db: Object.freeze({ collection: p => collection(p), doc: p => docRef(p) }),
+    user: Object.freeze({ id: () => Promise.resolve(cfg.user || 'viewer-1'), isOwner: () => Promise.resolve(true) }),
+    downloads: Object.freeze({ save: o => later({ status: 'saved' }).then(r => {
+      const d = o.data, size = typeof d === 'string' ? d.length : (d && (d.size !== undefined ? d.size : d.byteLength)) || 0;
+      if (!/\.(gif|png|jpe?g|webp|mp4|webm|mov|txt|json|md|docx|pptx|epub|csv|ttf|html|svg|pdf|xlsx|zip|fig|ics|mp3|m4a|tiff?|otf|woff2|psd|ai|sketch)$/i.test(o.filename)) return Promise.reject({ code: 'rejected_extension', message: o.filename });
+      const entry = { filename: o.filename, size, head: '' };
+      saved.push(entry);
+      return (d instanceof Blob ? d.slice(0, 4).arrayBuffer() : Promise.resolve(null)).then(buf => { if (buf) entry.head = Array.from(new Uint8Array(buf)).map(x => x.toString(16).padStart(2, '0')).join(''); return r; });
+    }) })
+  };
+  const absent = cfg.absent || [];
+  window.claude = Object.freeze({ use: name => new Promise(res => setTimeout(() => res(absent.indexOf(name) >= 0 ? null : (table[name] || null)), 40)) });
 }
 
 /* Warten, bis die Karte fertig gezeichnet hat (keine Kacheln mehr unterwegs). */
@@ -84,4 +333,22 @@ async function settle(page, ms = 60000) {
   await page.waitForTimeout(300);
 }
 
-module.exports = { open, settle, ROOT };
+/* Farben an Kartenpunkten aus einem Bildschirmfoto lesen: pts = [[lon, lat], ...] -> [[r, g, b, x, y], ...] */
+async function colorsAt(page, pts) {
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(async ({ png, pts }) => {
+    const blob = await (await fetch('data:image/png;base64,' + png)).blob();
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
+    const map = window.AlpiNavApp.map, box = map.getContainer().getBoundingClientRect();
+    return pts.map(p => {
+      const q = map.project(p), x = Math.round(q.x + box.left), y = Math.round(q.y + box.top);
+      if (x < 0 || y < 0 || x >= c.width || y >= c.height) return null;
+      const d = g.getImageData(x, y, 1, 1).data;
+      return [d[0], d[1], d[2], x, y];
+    });
+  }, { png, pts });
+}
+
+module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE };

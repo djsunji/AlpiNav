@@ -82,6 +82,93 @@ const OUT = path.join(__dirname, 'out');
     check('mobil: nichts Fremdes angefragt', log.external.length === 0, log.external.slice(0, 5).join(' '));
     await browser.close();
   }
+  // Persönlicher Speicher, Dateiablage und Flugmodus mit der nachgebauten Laufzeit des Artefakts
+  let stored = null;
+  {
+    const { browser, page, log } = await open({ url: server.url, claude: { user: 'viewer-1' } });
+    await settle(page);
+    const txt = sel => page.evaluate(q => { const n = document.querySelector(q); return n ? n.textContent : null; }, sel);
+    await page.evaluate(() => window.AlpiNavApp.setTab('konto'));
+    await page.waitForFunction(() => /persönlichen Speicher dieses Artefakts/.test(document.getElementById('acct-card').textContent), null, { timeout: 15000 }).catch(() => {});
+    check('Konto-Reiter: persönlicher Speicher verbunden', /Persönlicher Speicher/.test(await txt('#acct-card')) && /0 Routen gespeichert/.test(await txt('#acct-card')), await txt('#acct-card'));
+    check('kein Anmeldeformular im Artefakt', (await page.locator('#acct-form, #acct-setup').count()) === 0);
+    await page.screenshot({ path: path.join(OUT, '65-artefakt-konto.png') });
+
+    await page.evaluate(() => {
+      const d = window.AlpiNavApp.data, ap = id => d.airports.find(a => a.icao === id);
+      const wp = a => ({ name: a.name, id: a.icao, kind: 'airport', lon: a.lon, lat: a.lat, elev_m: a.elev_ft / 3.28084 });
+      window.AlpiPlan.set({ name: 'Artefakt-Probe', tas: 110, burn: 30, alt_ft: 9500, wps: [wp(ap('LSZB')), wp(ap('LSMM')), wp(ap('LSZS'))] });
+      window.AlpiNavApp.setTab('plan');
+    });
+    await page.waitForFunction(() => { const c = window.AlpiPlan.calc(); return c.legs.length === 2 && c.legs.every(g => g.terrain !== null); }, null, { timeout: 60000 }).catch(() => {});
+    const calc = await page.evaluate(() => { const c = window.AlpiPlan.calc(); return { nm: c.nm, tmax: c.terrainMax, legs: c.legs.length }; });
+    check('Routenplaner rechnet mit dem mitgelieferten Gelände', calc.legs === 2 && calc.nm > 80 && calc.tmax > 2500 && calc.tmax < 4300, JSON.stringify(calc));
+    await page.click('#plan-save');
+    await page.waitForFunction(() => Object.keys(window.__claude.docs).length === 1, null, { timeout: 8000 }).catch(() => {});
+    stored = await page.evaluate(() => window.__claude.docs);
+    const keys = Object.keys(stored), doc = stored[keys[0]] || {};
+    check('Route liegt im persönlichen Bereich des Speichers', keys.length === 1 && /^data\/users\/viewer-1\/r-[A-Za-z0-9_-]+$/.test(keys[0]) && doc.v === 1 && doc.name === 'Artefakt-Probe' && doc.route && doc.route.wps.length === 3 && !('cloud' in doc.route), JSON.stringify(stored).slice(0, 300));
+    check('Rückmeldung nennt den Speicher des Artefakts', /persönlichen Speicher dieses Artefakts/.test(await txt('#plan-feedback')), await txt('#plan-feedback'));
+    check('Gespeicherte Route als gesichert markiert', /Gesichert/.test(await txt('#plan-saved .saved-row')), await txt('#plan-saved .saved-row'));
+
+    // Dateien: GPX, FPL und KML kommen im Artefakt als ZIP, die eigene Sicherung direkt
+    await page.click('#plan-export [data-format="gpx"]');
+    await page.waitForFunction(() => window.__claude.saved.length === 1, null, { timeout: 5000 }).catch(() => {});
+    await page.click('#plan-export [data-format="json"]');
+    await page.waitForFunction(() => window.__claude.saved.length === 2, null, { timeout: 5000 }).catch(() => {});
+    const saved = await page.evaluate(() => window.__claude.saved);
+    check('GPX als ZIP-Archiv über die Dateiablage des Artefakts', saved[0] && /\.gpx\.zip$/.test(saved[0].filename) && saved[0].head === '504b0304' && saved[0].size > 400, JSON.stringify(saved[0]));
+    check('Sicherung direkt als JSON', saved[1] && /\.json$/.test(saved[1].filename) && saved[1].size > 200, JSON.stringify(saved[1]));
+    check('Rückmeldung nennt die Datei', /\.json erstellt/.test(await txt('#plan-feedback')), await txt('#plan-feedback'));
+
+    // Flugmodus über dem mitgelieferten Gelände
+    await page.click('#plan-fly');
+    await page.waitForFunction(() => window.AlpiFly.running(), null, { timeout: 30000 });
+    let fl = await page.evaluate(() => window.AlpiFly.state());
+    check('Flugmodus startet im Artefakt auf der geplanten Route', fl.route === 'Artefakt-Probe' && fl.ap && fl.ground !== null && fl.ground > 400 && fl.ground < 700, JSON.stringify({ route: fl.route, ground: fl.ground }));
+    for (let i = 0; i < 12; i++) { await page.evaluate(() => window.AlpiFly.advance(5)); await page.waitForTimeout(30); }
+    fl = await page.evaluate(() => window.AlpiFly.state());
+    check('Der Autopilot fliegt die Route ab', fl.km > 3 && fl.off < 0.3 && fl.ground !== null, JSON.stringify({ km: fl.km, off: fl.off, ground: fl.ground }));
+    await page.click('#hud-pause');
+    await settle(page, 20000);
+    await page.screenshot({ path: path.join(OUT, '66-artefakt-flug.png') });
+    await page.click('#hud-exit');
+    await page.waitForFunction(() => !window.AlpiFly.running());
+
+    // Löschen entfernt die Route auch aus dem Speicher
+    await page.evaluate(() => window.AlpiNavApp.setTab('plan'));
+    await page.click('#plan-saved .saved-row .icon-btn');
+    await page.click('#plan-saved .saved-row .icon-btn');
+    await page.waitForFunction(() => Object.keys(window.__claude.docs).length === 0, null, { timeout: 8000 }).catch(() => {});
+    check('Löschen entfernt die Route aus dem Speicher', await page.evaluate(() => Object.keys(window.__claude.docs).length === 0 && !document.querySelector('#plan-saved .saved-row')));
+
+    const csp = await page.evaluate(() => window.__csp || []);
+    check('Speicher und Flug: nichts Fremdes angefragt', log.external.length === 0, log.external.slice(0, 5).join(' '));
+    check('Speicher und Flug: keine Verstösse gegen die Inhaltsrichtlinie', csp.length === 0, csp.slice(0, 5).join(' | '));
+    check('Speicher und Flug: keine Konsolenfehler', log.errors.length === 0, log.errors.slice(0, 5).join(' | '));
+    await browser.close();
+  }
+  // Anderes Gerät derselben Person: die Route kommt aus dem Speicher
+  {
+    const { browser, page, log } = await open({ url: server.url, claude: { user: 'viewer-1', docs: stored || {} } });
+    await settle(page);
+    await page.evaluate(() => window.AlpiNavApp.setTab('plan'));
+    await page.waitForFunction(() => document.querySelector('#plan-saved .saved-row'), null, { timeout: 15000 }).catch(() => {});
+    const row = await page.evaluate(() => { const n = document.querySelector('#plan-saved .saved-row'); return n ? n.textContent : null; });
+    check('Anderes Gerät: die Route kommt aus dem persönlichen Speicher', row !== null && /Artefakt-Probe/.test(row) && /Gesichert/.test(row), row);
+    check('Anderes Gerät: keine Konsolenfehler', log.errors.length === 0, log.errors.slice(0, 5).join(' | '));
+    await browser.close();
+  }
+  // Ohne Speicher (nicht angemeldet oder nicht freigegeben): die App läuft weiter, Routen bleiben im Browser
+  {
+    const { browser, page, log } = await open({ url: server.url, claude: { absent: ['db', 'user', 'downloads'] } });
+    await settle(page);
+    await page.evaluate(() => window.AlpiNavApp.setTab('konto'));
+    await page.waitForFunction(() => /nur in diesem Browserfenster/.test(document.getElementById('acct-card').textContent), null, { timeout: 15000 }).catch(() => {});
+    check('Ohne Speicher: Hinweis im Konto-Reiter', /nur in diesem Browserfenster/.test(await page.evaluate(() => document.getElementById('acct-card').textContent)));
+    check('Ohne Speicher: keine Konsolenfehler', log.errors.length === 0, log.errors.slice(0, 5).join(' | '));
+    await browser.close();
+  }
   await server.close();
   console.log(fails.length ? `\n${fails.length} Prüfung(en) fehlgeschlagen` : '\nalle Prüfungen bestanden');
   process.exit(fails.length ? 1 : 0);

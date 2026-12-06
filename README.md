@@ -1,32 +1,87 @@
 # AlpiNav – VFR-Karte Schweiz in 3D
 
-Erste Version einer VFR-Planungshilfe auf der Basis von swisstopo: die ganze Schweiz als 3D-Karte mit Flugplätzen,
-Orten, Pässen, Gipfeln, den 27 GAFOR-Routen und 18 weiteren Passrouten.
+VFR-Planungshilfe auf der Basis von swisstopo: die ganze Schweiz als 3D-Karte mit Flugplätzen, Orten, Pässen, Gipfeln,
+den 27 GAFOR-Routen und 18 weiteren Passrouten. Dazu Live-Wetter, ein Routenplaner mit Export für ForeFlight, Garmin
+und andere Apps, ein Flugmodus zum Einprägen des Geländes und ein Konto für die eigenen Routen.
 
 **Nicht für die Navigation.** Massgebend sind die amtlichen Unterlagen (ICAO-Karte, VFR Manual, DABS, NOTAM) und das
 aktuelle Flugwetter.
 
 ## Benutzen
 
-`dist/AlpiNav.html` im Browser öffnen (Doppelklick). Die Datei enthält die ganze App. Karten, Luftbild und Gelände
-werden beim Betrachten aus dem Internet geladen, es braucht also eine Verbindung.
+- **Online:** <https://djsunji.github.io/AlpiNav/> (GitHub Pages, Zweig `gh-pages`).
+- **Als Datei:** `dist/AlpiNav.html` im Browser öffnen (Doppelklick). Die Datei enthält die ganze App.
 
-- **Routen**: GAFOR-Routen mit Referenzhöhe, Länge und Geländeprofil. Den GAFOR-Text aus dem Briefing einfügen oder die
-  Kategorien von Hand setzen. Eine freie Datenschnittstelle für den GAFOR gibt es nicht.
-- **Karte**: Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief),
-  Luftraum-Ebenen des BAZL, Markierungen, Überhöhung, Meter oder Fuss.
-- **Info**: Bedienung, Quellen und Lizenzen.
+Karten, Luftbild, Gelände und Wetter werden beim Betrachten aus dem Internet geladen, es braucht also eine Verbindung.
+
+| Reiter | Inhalt |
+| --- | --- |
+| **GAFOR** | Die Routen mit Referenzhöhe, Länge und Geländeprofil. Die Farben kommen aus dem eingefügten GAFOR-Bulletin oder aus einer Schätzung mit Modelldaten. Jede Route lässt sich abfliegen oder in den Routenplaner übernehmen. |
+| **Wetter** | METAR und TAF der Flugplätze, im Klartext entschlüsselt, Flugplätze nach Flugwetter eingefärbt. Ebenen auf der Karte: Regenradar als Film, Messwerte von MeteoSchweiz, Höhenwind. Rechner für Dichtehöhe, Seitenwind, Sonne und Dämmerung. |
+| **Planer** | Start, Ziel und Zwischenpunkte über die Suche, per Klick in die Karte oder als Koordinaten. Flugdurchführungsplan mit Kursen, Missweisung, Wind, Zeit und Treibstoff, Geländeprofil mit Sicherheitsabstand, Lufträume entlang der Route. Export als Garmin FPL, GPX, KML und Routentext, dazu ein Link, der die Route direkt in ForeFlight öffnet. Import von FPL, GPX, KML und der eigenen Sicherung. |
+| **Flug** | Virtuell über das 3D-Gelände fliegen: frei ab Kartenmitte, über einem Flugplatz oder entlang einer Route mit Autopilot. Die Anzeige nennt markante Punkte links, voraus und rechts. |
+| **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Markierungen, Überhöhung, Meter oder Fuss, hell oder dunkel. |
+| **Konto** | Anmelden mit E-Mail und Passwort, gespeicherte Routen auf allen Geräten, Sicherung als Datei. |
+| **Info** | Bedienung, Quellen und Lizenzen. |
+
+## Konto einrichten (Firebase)
+
+Routen werden immer auf dem Gerät gespeichert. Für die Anmeldung und den Abgleich zwischen Geräten braucht die App ein
+eigenes, kostenloses Firebase-Projekt. Die App spricht direkt mit den Diensten von Firebase, ein eigener Server ist
+nicht nötig.
+
+1. In der [Firebase-Konsole](https://console.firebase.google.com/) ein Projekt anlegen (Google Analytics braucht es nicht).
+2. **Security > Authentication > Sign-in method**: den Anbieter **Email/Password** einschalten und speichern.
+3. **Databases & Storage > Firestore > Create database**: Standort in Europa wählen (zum Beispiel `europe-west6`, Zürich),
+   mit **Production mode** beginnen.
+4. Im Reiter **Rules** der Datenbank diese Regeln eintragen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen:
+
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /users/{uid}/{document=**} {
+         allow read, write: if request.auth != null && request.auth.uid == uid;
+       }
+     }
+   }
+   ```
+5. **Project settings > General > Your apps**: eine Web-App hinzufügen. Die angezeigte Konfiguration enthält `apiKey` und `projectId`.
+6. Die beiden Werte in `src/config.js` eintragen, neu bauen und veröffentlichen. Ohne Eintrag fragt die App im Reiter
+   «Konto» danach und merkt sich die Werte nur auf diesem Gerät.
+
+`apiKey` und `projectId` sind keine Geheimnisse: sie stehen bei jeder Web-App mit Firebase im Quelltext. Den Schutz der
+Daten übernehmen die Regeln aus Schritt 4. Es lohnt sich trotzdem, den Schlüssel in der Google Cloud Console unter
+**APIs & Services > Credentials** auf die Identity Toolkit API, die Token Service API und die Cloud Firestore API und
+auf die eigene Adresse (`https://djsunji.github.io/*`) einzuschränken. Mit dieser Einschränkung funktioniert die
+Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigenen Rechner.
 
 ## Aufbau
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/` | Seite (`index.html`), Gestaltung (`app.css`), Kartenlogik (`app.js`), GAFOR-Auswertung (`gafor.js`), erzeugte Daten (`data.js`, `glyphs.js`) |
-| `data-src/` | Quelldaten: Namen, Koordinaten, Flugplätze, Routen, Tallinien, Seeumrisse |
-| `tools/` | Skripte zum Aufbereiten der Daten, zum Bauen der einen Datei und der Artefakt-Fassung |
+| `src/` | Seite (`index.html`), Gestaltung (`app.css`) und die Teile der App (siehe unten), erzeugte Daten (`data.js`, `glyphs.js`, `stations.js`) |
+| `data-src/` | Quelldaten: Namen, Koordinaten, Flugplätze, Routen, Tallinien, Seeumrisse, Wetterstationen |
+| `tools/` | Skripte zum Aufbereiten der Daten, zum Bauen der einen Datei, der Online-Fassung und der Artefakt-Fassung |
 | `vendor/` | MapLibre GL JS 5.24.1, Schrift-Glyphen (Noto Sans), Lizenztexte |
-| `tests/` | Tests für die GAFOR-Auswertung und Durchläufe im Browser |
+| `tests/` | Tests für die Auswertung und Durchläufe im Browser |
 | `dist/` | die fertige Datei `AlpiNav.html` |
+
+| Datei in `src/` | Aufgabe |
+| --- | --- |
+| `lib.js` | Hilfen: Rechnen auf der Kugel, Koordinaten, Speicher, Netz, Dateien sichern |
+| `tiles.js` | Kacheln der Grundkarten auf das Gebiet der Kartenblätter begrenzen |
+| `app.js` | Karte, Ebenen, Suche, Routenkarte, Bedienfeld |
+| `gafor.js` | GAFOR-Bulletin lesen und auswerten |
+| `metar.js` | METAR und TAF entschlüsseln |
+| `aero.js` | Flugrechnungen: Dichtehöhe, Winddreieck, Missweisung, Tageslicht |
+| `wx.js`, `wxui.js` | Wetterdaten holen und anzeigen |
+| `dem.js` | Geländehöhen aus den Höhenkacheln lesen |
+| `airspace.js` | Lufträume an einem Punkt und entlang einer Linie (geo.admin.ch) |
+| `exporter.js` | Routen als FPL, GPX, KML und Text schreiben, FPL und GPX lesen |
+| `plan.js` | Routenplaner |
+| `fly.js` | Flugmodus |
+| `account.js`, `config.js` | Konto, Abgleich der Routen, Zugangsdaten zum Firebase-Projekt |
 
 ## Bauen
 
@@ -43,10 +98,20 @@ python3 -I tools/build_data.py . && python3 -I tools/trace_routes.py . && python
 python3 -I tools/qa_routes.py .      # höchster Geländepunkt unter jeder Linie gegen die Referenzhöhe
 ```
 
+## Online stellen
+
+Die Online-Fassung ist die gebaute Datei als `index.html` im Zweig `gh-pages`. GitHub Pages liefert diesen Zweig aus.
+
+```
+python3 -I tools/build_html.py .
+sh tools/publish_pages.sh            # legt dist/AlpiNav.html als index.html in den Zweig gh-pages und schiebt ihn hoch
+```
+
 ## Artefakt-Fassung
 
 Im Claude-Artefakt sind fremde Kartendienste gesperrt. Die Artefakt-Fassung bringt darum ihr Gelände als eigene Dateien
-mit und zeigt die Schweiz als Relief. MapLibre GL JS lädt sie von cdnjs, gesichert mit einer Prüfsumme.
+mit und zeigt die Schweiz als Relief, ohne Live-Wetter. MapLibre GL JS lädt sie von cdnjs, gesichert mit einer Prüfsumme.
+Routen speichert sie im persönlichen Speicher des Artefakts, Exporte kommen als ZIP-Datei.
 
 ```
 python3 -I tools/build_dem_tiles.py .    # einmalig: 265 Geländekacheln nach artifact/dem (rund 38 MB, braucht numpy und Pillow)
@@ -57,21 +122,31 @@ node tests/artifact.js                   # Durchlauf unter einer Inhaltsrichtlin
 ## Testen
 
 ```
-node tests/gafor.test.js                                   # GAFOR-Auswertung
-node tests/e2e.js                                          # Durchlauf im Browser mit der Entwicklungsseite
+node tests/gafor.test.js && node tests/metar.test.js && node tests/export.test.js     # Auswertung, ohne Browser
+node tests/e2e.js                                          # Karte und Bedienung
+node tests/wx.js                                           # Wetter
+node tests/plan.js                                         # Routenplaner
+node tests/account.js                                      # Konto und Abgleich, mit einem nachgebauten Firebase
+node tests/fly.js                                          # Flugmodus
 ALPINAV_FILE=dist/AlpiNav.html node tests/e2e.js           # dasselbe mit der fertigen Datei
 ```
 
-Die Browser-Durchläufe brauchen Playwright (`npm install playwright`); mit `CHROME_PATH` lässt sich ein vorhandenes Chrome angeben. Die swisstopo-Kacheln
-werden in diesen Durchläufen durch Testkacheln ersetzt, damit sie auch ohne Zugang zu geo.admin.ch laufen.
+Die Browser-Durchläufe brauchen Playwright (`npm install playwright`); mit `CHROME_PATH` lässt sich ein vorhandenes
+Chrome angeben. Kartendienste, Wetterdienste und Firebase sind in diesen Durchläufen durch feste Antworten ersetzt,
+damit sie auch ohne Zugang zu diesen Diensten laufen.
 
 ## Quellen
 
 - Karten, Luftbild, Namen, Höhen, Seeumrisse: Bundesamt für Landestopografie swisstopo, BAFU (geo.admin.ch)
 - ICAO-Karte, Segelflugkarte, Lufträume, Landeplätze: Bundesamt für Zivilluftfahrt BAZL; Sperr- und Gefahrenzonenkarte: VBS
 - Gelände in 3D: Mapterhorn (in der Schweiz aus swissALTI3D), Ersatz: Terrain Tiles (Mapzen, AWS Open Data)
-- Flugplätze: OurAirports (Public Domain)
+- Flugplätze und Pisten: OurAirports (Public Domain)
 - GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz
+- METAR und TAF: MET Norway (api.met.no), Ersatzquelle VATSIM
+- Messwerte der Wetterstationen: MeteoSchweiz (Open Data)
+- Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD): Open-Meteo (CC BY 4.0)
+- Regenradar: RainViewer
+- Missweisung: Weltmodell des Erdmagnetfelds WMM (NOAA/NCEI)
 - MapLibre GL JS (BSD-3-Clause), Noto Sans (SIL OFL 1.1)
 
 Die Routenlinien folgen dem Talboden und dienen der Übersicht. Sie sind kein vorgeschriebener Flugweg.
