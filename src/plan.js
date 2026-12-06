@@ -907,6 +907,14 @@
       renderSaved();
     }, function (e) { b.disabled = false; say('bad', 'Speichern fehlgeschlagen: ' + (e && e.message ? e.message : e)); });
   }
+  /* Löschen in zwei Klicks: der erste macht aus dem Knopf «Löschen?», der zweite löscht. Welche Route gerade so dasteht, steht hier und
+   * nicht im Knopf: wird die Liste dazwischen neu gezeichnet (Abgleich mit dem Konto), gilt der zweite Klick trotzdem. */
+  var armedDel = null, armedBtn = null, armedTimer = 0;
+  function delLook(b, on) {
+    clear(b);
+    if (on) { b.textContent = 'Löschen?'; b.classList.add('danger'); b.title = 'Nochmals klicken, um zu löschen'; }
+    else { b.appendChild(L.icon('trash')); b.classList.remove('danger'); b.title = 'Löschen'; }
+  }
   function renderSaved() {
     var box = $('plan-saved'), acc = account(); if (!box) return;
     clear(box);
@@ -914,10 +922,16 @@
     if (!list.length) { box.appendChild(el('p', { class: 'small muted', text: 'Noch keine gespeicherte Route. «Speichern» legt die aktuelle Route hier ab.' })); return; }
     list.forEach(function (r) {
       var del = el('button', { class: 'icon-btn', type: 'button', title: 'Löschen', 'aria-label': 'Route ' + r.name + ' löschen' }, [L.icon('trash')]);
-      var armed = 0;
+      if (armedDel === r.id) { delLook(del, true); armedBtn = del; }
       del.addEventListener('click', function () {
-        if (!armed) { armed = setTimeout(function () { armed = 0; clear(del); del.appendChild(L.icon('trash')); del.classList.remove('danger'); del.title = 'Löschen'; }, 3500); clear(del); del.textContent = 'Löschen?'; del.classList.add('danger'); del.title = 'Nochmals klicken, um zu löschen'; return; }
-        clearTimeout(armed);
+        clearTimeout(armedTimer);
+        if (armedDel !== r.id) {
+          if (armedBtn) delLook(armedBtn, false);
+          armedDel = r.id; armedBtn = del; delLook(del, true);
+          armedTimer = setTimeout(function () { if (armedBtn) delLook(armedBtn, false); armedDel = null; armedBtn = null; }, 3500);
+          return;
+        }
+        armedDel = null; armedBtn = null;
         acc.routes.remove(r.id).then(function () { if (plan.id === r.id) plan.id = null; renderSaved(); say('', 'Route «' + r.name + '» gelöscht.'); }, function () { renderSaved(); });
       });
       var when = r.updated ? L.localDay(r.updated) : '';
