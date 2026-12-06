@@ -8,7 +8,7 @@
   var BOLD = 'KlokanTech Noto Sans Bold';
   var LINE = '#b5127a', TIGHT = '#e08600', LOW = '#d6202f';          // Flugbahn: genug Abstand, weniger als 1000 ft, weniger als 500 ft über Grund
   var app = null, map = null;
-  var markers = [], picking = false, cardClosed = false, seq = 0, lastDrag = 0, profileMarker = null;
+  var markers = [], mids = [], picking = false, cardClosed = false, seq = 0, lastDrag = 0, profileMarker = null;
   var terrainCache = {}, profileCache = { key: '', data: null }, air = { key: '', rows: null, state: '' };
   var calc = { legs: [], nm: 0, min: 0, fuel: 0, terrainMax: null, profile: null, vpath: null, clear: null, windUsed: false, windErr: '' };
 
@@ -201,7 +201,7 @@
   }
   function addLayers() {
     map.addSource('plan', { type: 'geojson', data: lineData() });
-    var before = map.getLayer('route-wps') ? 'route-wps' : undefined;
+    var before = (app.drapeBefore && app.drapeBefore()) || (map.getLayer('route-wps') ? 'route-wps' : undefined);          // Linien am Boden: vor der ersten Ebene, die nicht auf dem Gelände liegt
     map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 5.5, 12, 9], 'line-opacity': 0.95 } }, before);
     map.addLayer({ id: 'plan-line', type: 'line', source: 'plan', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round' },
@@ -274,25 +274,62 @@
     });
     R.set('plan', posts.concat(paths));
   }
+  /* Wegpunkt an einer Stelle, auf die etwas gezogen wurde: ein Flugplatz in der Nähe schnappt ein, sonst gibt der nächste bekannte Ort den Namen */
+  function droppedPoint(lon, lat, n) {
+    var near = nearName(lon, lat);
+    return { name: near ? near.name : 'Wegpunkt ' + n, id: near && near.id ? near.id : undefined, kind: near ? near.kind : 'coord', lon: near && near.snap ? near.lon : lon, lat: near && near.snap ? near.lat : lat, elev_m: near && near.snap ? near.elev_m : null };
+  }
+  function previewLine(c) {
+    var s = map.getSource('plan');
+    if (s) s.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: { kind: 'line' } }] });
+  }
   function drawMarkers() {
     markers.forEach(function (m) { m.remove(); }); markers = [];
+    mids.forEach(function (m) { m.marker.remove(); }); mids = [];
     plan.wps.forEach(function (w, i) {
       var node = el('div', { class: 'wp-marker', text: String(i + 1), title: w.name + ' (ziehen zum Verschieben)', 'data-wp': String(i) });
       var m = new maplibregl.Marker({ element: node, draggable: true }).setLngLat([w.lon, w.lat]).addTo(map);
+      m.on('dragstart', function () { node.classList.add('dragging'); });
       m.on('drag', function () {
-        var p = m.getLngLat(), s = map.getSource('plan'); if (!s) return;
-        var c = coords(); c[i] = [p.lng, p.lat];
-        s.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: { kind: 'line' } }] });
+        var p = m.getLngLat(), c = coords(); c[i] = [p.lng, p.lat];
+        previewLine(c); placeMids(c);
       });
       m.on('dragend', function () {
         lastDrag = Date.now();
-        var p = m.getLngLat(), near = nearName(p.lng, p.lat), was = plan.wps[i];
-        plan.wps[i] = { name: near ? near.name : 'Wegpunkt ' + (i + 1), id: near && near.id ? near.id : undefined, kind: near ? near.kind : 'coord', lon: near && near.snap ? near.lon : p.lng, lat: near && near.snap ? near.lat : p.lat, elev_m: near && near.snap ? near.elev_m : null };
+        var p = m.getLngLat(), was = plan.wps[i];
+        plan.wps[i] = droppedPoint(p.lng, p.lat, i + 1);
         if (was && okAlt(was.alt_ft)) plan.wps[i].alt_ft = was.alt_ft;          // die Höhe des Abschnitts bleibt beim Verschieben
         fillElevation(plan.wps[i]);
         changed();
       });
       markers.push(m);
+    });
+    // Griff in der Mitte jedes Abschnitts: ziehen fügt dort einen Wegpunkt ein, so lässt sich die Route um ein Hindernis legen
+    for (var k = 0; k + 1 < plan.wps.length && plan.wps.length < 60; k++) (function (i) {
+      var node = el('div', { class: 'wp-mid', title: 'Ziehen fügt hier einen Wegpunkt ein', 'data-leg': String(i) });
+      var m = new maplibregl.Marker({ element: node, draggable: true }).setLngLat(midOf(coords(), i)).addTo(map);
+      m.on('dragstart', function () { node.classList.add('dragging'); });
+      m.on('drag', function () { var p = m.getLngLat(), c = coords(); c.splice(i + 1, 0, [p.lng, p.lat]); previewLine(c); });
+      m.on('dragend', function () {
+        lastDrag = Date.now();
+        var p = m.getLngLat();
+        if (L.hav([p.lng, p.lat], midOf(coords(), i)) < 0.05) { drawLine(); placeMids(); node.classList.remove('dragging'); return; }      // nur angetippt: nichts einfügen
+        addPoint(droppedPoint(p.lng, p.lat, i + 2), i + 1);
+      });
+      mids.push({ marker: m, node: node, leg: i });
+    })(k);
+    placeMids();
+  }
+  function midOf(c, i) { return mercMix(c[i], c[i + 1], 0.5); }
+  /* Die Griffe sitzen in der Mitte ihres Abschnitts und zeigen sich nur, wo der Abschnitt im Bild lang genug ist */
+  function placeMids(c) {
+    if (!mids.length || !map) return;
+    c = c || coords();
+    mids.forEach(function (m) {
+      if (m.node.classList.contains('dragging') || !c[m.leg + 1]) return;
+      var a = map.project(c[m.leg]), b = map.project(c[m.leg + 1]), far = Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > 96;
+      m.marker.setLngLat(midOf(c, m.leg));
+      m.node.classList.toggle('off', !far);
     });
   }
   /* Bekannter Punkt in der Nähe: Flugplätze schnappen ein, sonst gibt der nächste Ort, Pass oder Gipfel den Namen */
@@ -317,10 +354,10 @@
   }
   function fit() {
     var c = coords(); if (!c.length || !map) return;
-    if (c.length === 1) { map.easeTo({ center: c[0], zoom: Math.max(map.getZoom(), 9.5), duration: 900 }); return; }
+    if (c.length === 1) { app.cam.ease({ center: c[0], zoom: Math.max(map.getZoom(), 9.5) }, 1300); return; }
     var x0 = 180, y0 = 90, x1 = -180, y1 = -90;
     c.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); });
-    map.fitBounds([[x0, y0], [x1, y1]], { padding: { top: app.wide() ? 100 : 120, right: 80, bottom: app.wide() ? 330 : 320, left: 60 }, pitch: 35, bearing: 0, maxZoom: 11.5, duration: 1300 });
+    app.cam.fit([[x0, y0], [x1, y1]], { padding: { top: app.wide() ? 100 : 120, right: 80, bottom: app.wide() ? 330 : 320, left: 60 }, pitch: 35, bearing: 0, maxZoom: 11.5 }, 1900);
   }
 
   /* ---------- Wegpunkte ändern ---------- */
@@ -371,6 +408,7 @@
   }
   L.on('map-click', function (ev) {
     if (ev.handled || !app) return;
+    if (ev.target && ev.target.closest && ev.target.closest('.wp-mid')) { ev.handled = true; return; }      // der Griff eines Abschnitts wird gezogen, nicht geklickt
     var t = ev.target && ev.target.closest ? ev.target.closest('.wp-marker') : null;
     if (t) {                                 // Klick auf einen Wegpunkt der Route
       ev.handled = true;
@@ -451,9 +489,14 @@
       name.addEventListener('change', function () { w.name = name.value.trim() || 'Wegpunkt ' + (i + 1); name.value = w.name; saveDraft(); drawMarkers(); renderCalc(); });
       var btn = function (icon, label, fn, off) { var b = el('button', { class: 'icon-btn', type: 'button', title: label, 'aria-label': label + ': ' + w.name, onclick: fn }, [L.icon(icon)]); if (off) b.disabled = true; return b; };
       var role = i === 0 ? 'Start' : i === n - 1 ? 'Ziel' : kindText(w);
-      ol.appendChild(el('li', { class: 'wp' }, [
+      var grip = el('span', { class: 'wp-grip', title: 'Ziehen, um die Reihenfolge zu ändern', 'aria-hidden': 'true' }, [el('i'), el('i'), el('i'), el('i'), el('i'), el('i')]);
+      var li = el('li', { class: 'wp', 'data-i': String(i) });
+      grip.addEventListener('pointerdown', function (ev) { startSort(ev, li, grip); });
+      if (n < 2) grip.classList.add('off');
+      ol.appendChild(li);
+      [grip,
         el('button', { class: 'wp-n', type: 'button', text: String(i + 1), title: 'Auf der Karte zeigen', 'aria-label': 'Wegpunkt ' + (i + 1) + ' auf der Karte zeigen',
-          onclick: function () { map.easeTo({ center: [w.lon, w.lat], zoom: Math.max(map.getZoom(), 10.5), duration: 900 }); if (!app.wide()) app.setPanel(false); } }),
+          onclick: function () { app.cam.ease({ center: [w.lon, w.lat], zoom: Math.max(map.getZoom(), 10.5) }, 1300); if (!app.wide()) app.setPanel(false); } }),
         el('span', { class: 'wp-text' }, [name, el('span', { class: 'wp-sub', text: role + (w.elev_m !== null && w.elev_m !== undefined ? ' · ' + app.elevLabel(w.elev_m) : '') + ' · ' + X.icaoCoord(w.lat, w.lon) })]),
         wxChip(w),
         el('span', { class: 'wp-btns' }, [
@@ -461,8 +504,37 @@
           btn('down', 'Nach unten', function () { plan.wps.splice(i + 1, 0, plan.wps.splice(i, 1)[0]); changed(); }, i === n - 1),
           btn('trash', 'Entfernen', function () { plan.wps.splice(i, 1); changed(); })
         ])
-      ]));
+      ].forEach(function (k) { if (k) li.appendChild(k); });
     });
+    $('plan-drag-hint').hidden = n < 2;
+  }
+  /* Reihenfolge in der Liste durch Ziehen am Griff ändern: die Zeile folgt dem Finger oder Zeiger, die anderen rücken nach */
+  function startSort(ev, li, grip) {
+    if (ev.button !== undefined && ev.button > 0) return;
+    var ol = li.parentNode, from = Array.prototype.indexOf.call(ol.children, li), y0 = ev.clientY, moved = false, scroller = ol.closest ? ol.closest('.tab-body') : null, id = ev.pointerId;
+    ev.preventDefault();
+    try { grip.setPointerCapture(id); } catch (e) { /* ohne Zeigerfang geht es auch */ }
+    li.classList.add('sorting'); document.body.classList.add('sorting-wps');
+    var move = function (e) {
+      if (e.pointerId !== id) return;
+      if (Math.abs(e.clientY - y0) > 3) moved = true;
+      // über die Mitte der Nachbarzeile gezogen: Platz tauschen
+      var prev = li.previousElementSibling, next = li.nextElementSibling, r;
+      if (prev && e.clientY < (r = prev.getBoundingClientRect()).top + r.height / 2) { ol.insertBefore(li, prev); y0 = e.clientY; }
+      else if (next && e.clientY > (r = next.getBoundingClientRect()).top + r.height / 2) { ol.insertBefore(next, li); y0 = e.clientY; }
+      li.style.transform = 'translateY(' + Math.round(e.clientY - y0) + 'px)';
+      if (scroller) { var box = scroller.getBoundingClientRect(); if (e.clientY < box.top + 46) scroller.scrollTop -= 12; else if (e.clientY > box.bottom - 46) scroller.scrollTop += 12; }
+    };
+    var done = function (e) {
+      if (e && e.pointerId !== undefined && e.pointerId !== id) return;
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', done); grip.removeEventListener('pointercancel', done);
+      try { grip.releasePointerCapture(id); } catch (err) { /* schon frei */ }
+      li.classList.remove('sorting'); document.body.classList.remove('sorting-wps'); li.style.transform = '';
+      var to = Array.prototype.indexOf.call(ol.children, li);
+      if (moved && to !== from && to >= 0) { plan.wps.splice(to, 0, plan.wps.splice(from, 1)[0]); changed(); }
+      else renderWps();
+    };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', done); grip.addEventListener('pointercancel', done);
   }
   function fact(k, v, unit, sub, cls) {
     return el('div', null, [el('span', { class: 'k', text: k }), el('span', { class: 'v' + (cls ? ' ' + cls : '') }, [v, unit ? el('small', { text: unit }) : null]), el('span', { class: 's', text: sub || '\u00a0' })]);
@@ -775,7 +847,7 @@
       var it = items[i]; if (!it || !it.pt) return;
       hide(); input.value = ''; items = []; token++;
       addPoint(it.pt);
-      if (plan.wps.length === 1) map.easeTo({ center: [it.pt.lon, it.pt.lat], zoom: Math.max(map.getZoom(), 9), duration: 900 }); else fit();
+      if (plan.wps.length === 1) app.cam.ease({ center: [it.pt.lon, it.pt.lat], zoom: Math.max(map.getZoom(), 9) }, 1300); else fit();
     };
     var mark = function (i) {
       var lis = ul.querySelectorAll('li[role="option"]'); if (!lis.length) return;
@@ -939,6 +1011,7 @@
     });
     $('plan-new').addEventListener('click', function () { stopPicking(); plan = blank(plan); syncInputs(); say('', ''); changed(); });
     L.on('layout', function () { if (!$('plan-card').hidden) renderCard(); });
+    map.on('zoomend', function () { placeMids(); });          // die Griffe der Abschnitte zeigen sich nur, wo der Abschnitt im Bild lang genug ist
     L.on('route-selected', function () { renderCard(); });
     L.on('flying', function () { renderCard(); });
     L.on('routes3d', function () { draw3d(); });

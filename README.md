@@ -1,8 +1,9 @@
 # AlpiNav – VFR-Karte Schweiz in 3D
 
 VFR-Planungshilfe auf der Basis von swisstopo: die ganze Schweiz als 3D-Karte mit Flugplätzen, Orten, Pässen, Gipfeln,
-den 27 GAFOR-Routen und 18 weiteren Passrouten. Dazu Live-Wetter, ein Routenplaner mit Export für ForeFlight, Garmin
-und andere Apps, ein Flugmodus zum Einprägen des Geländes und ein Konto für die eigenen Routen.
+den 27 GAFOR-Routen und 18 weiteren Passrouten. Dazu Lufträume und Wetter als Körper in 3D, Live-Wetter, die eigene
+Position, Webcams, ein Routenplaner mit Export für ForeFlight, Garmin und andere Apps, ein Flugmodus zum Einprägen des
+Geländes und ein Konto für die eigenen Routen.
 
 **Nicht für die Navigation.** Massgebend sind die amtlichen Unterlagen (ICAO-Karte, VFR Manual, DABS, NOTAM) und das
 aktuelle Flugwetter.
@@ -17,12 +18,26 @@ Karten, Luftbild, Gelände und Wetter werden beim Betrachten aus dem Internet ge
 | Reiter | Inhalt |
 | --- | --- |
 | **GAFOR** | Die Routen mit Referenzhöhe, Länge und Geländeprofil. Die Farben kommen aus dem eingefügten GAFOR-Bulletin oder aus einer Schätzung mit Modelldaten. In der 3D-Ansicht schwebt jede Route als Band auf ihrer Referenzhöhe, mit einem Vorhang bis zum Boden. Jede Route lässt sich abfliegen oder in den Routenplaner übernehmen. |
-| **Wetter** | METAR und TAF der Flugplätze, im Klartext entschlüsselt, Flugplätze nach Flugwetter eingefärbt. Ebenen auf der Karte: Regenradar als Film, Messwerte von MeteoSchweiz, Höhenwind. Rechner für Dichtehöhe, Seitenwind, Sonne und Dämmerung. |
-| **Route** | Routenplaner: Start, Ziel und Zwischenpunkte über die Suche, per Klick in die Karte oder als Koordinaten. Flugdurchführungsplan mit Kursen, Missweisung, Wind, Zeit und Treibstoff. Jeder Abschnitt kann eine eigene Flughöhe bekommen (Höhenstufen): mit Steig- und Sinkrate entsteht daraus die Flugbahn, die in 3D über der Karte schwebt und im Höhenprofil über dem Gelände steht, gelb und rot, wo sie ihm zu nahe kommt. Lufträume entlang der Route. Export als Garmin FPL, GPX, KML (mit der Flugbahn in 3D für Google Earth) und Routentext, dazu ein Link, der die Route direkt in ForeFlight öffnet. Import von FPL, GPX, KML und der eigenen Sicherung. Für Jeppesen gibt es keinen eigenen Export mehr: Mobile FliteDeck (2024) und Mobile FliteDeck VFR (2020) sind eingestellt, Nachfolger ist ForeFlight Mobile. |
+| **Wetter** | METAR und TAF der Flugplätze, im Klartext entschlüsselt, Flugplätze nach Flugwetter eingefärbt. Ebenen auf der Karte: Regenradar als Film, Messwerte von MeteoSchweiz, Höhenwind. Wetter in 3D: Wolken in drei Stockwerken und Niederschlag aus dem Modell ICON-CH1 als Körper über dem Gelände, mit Schatten am Boden und einem Zeitschieber für die nächsten sechs Stunden. Rechner für Dichtehöhe, Seitenwind, Sonne und Dämmerung. |
+| **Route** | Routenplaner: Start, Ziel und Zwischenpunkte über die Suche, per Klick in die Karte oder als Koordinaten. Punkte lassen sich mit Maus oder Finger ziehen: die Marke auf der Karte verschieben, den Griff in der Mitte eines Abschnitts herausziehen, um einen Punkt einzufügen, oder die Liste am Griff umsortieren. Flugdurchführungsplan mit Kursen, Missweisung, Wind, Zeit und Treibstoff. Jeder Abschnitt kann eine eigene Flughöhe bekommen (Höhenstufen): mit Steig- und Sinkrate entsteht daraus die Flugbahn, die in 3D über der Karte schwebt und im Höhenprofil über dem Gelände steht, gelb und rot, wo sie ihm zu nahe kommt. Lufträume entlang der Route. Export als Garmin FPL, GPX, KML (mit der Flugbahn in 3D für Google Earth) und Routentext, dazu ein Link, der die Route direkt in ForeFlight öffnet. Import von FPL, GPX, KML und der eigenen Sicherung. Für Jeppesen gibt es keinen eigenen Export mehr: Mobile FliteDeck (2024) und Mobile FliteDeck VFR (2020) sind eingestellt, Nachfolger ist ForeFlight Mobile. |
 | **Flug** | Virtuell über das 3D-Gelände fliegen: frei ab Kartenmitte, über einem Flugplatz oder entlang einer Route mit Autopilot, der bei der eigenen Route die geplante Flugbahn mit ihren Höhenstufen abfliegt. Die Anzeige nennt markante Punkte links, voraus und rechts. |
-| **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Markierungen, Überhöhung, Meter oder Fuss, hell oder dunkel. Ab der Landesgrenze ist die Karte weisslich abgeblendet (abschaltbar). |
+| **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Lufträume in 3D (Kontrollzonen, Nahkontrollbezirke und Fluginformationszonen als Körper zwischen Unter- und Obergrenze), eigene Position, Webcams, Markierungen, Überhöhung, Meter oder Fuss, Tempo der Kamera (Ruhig, Normal, Zügig), hell oder dunkel. Ab der Landesgrenze ist die Karte weisslich abgeblendet (abschaltbar). |
 | **Konto** | Anmelden mit E-Mail und Passwort, gespeicherte Routen auf allen Geräten, Sicherung als Datei. |
 | **Info** | Bedienung, Quellen und Lizenzen. |
+
+Auf der Karte selbst stehen rechts oben die wichtigsten Knöpfe:
+
+- **Kartenauswahl** (Knopf mit den Ebenen): Kartentyp und Ebenen als Kacheln, wie man es von Google Maps kennt. Am Handy
+  fährt die Auswahl von unten herein. Sie stellt dasselbe um wie die Schalter in den Reitern.
+- **Eigene Position**: wird ohne Zutun angezeigt, sobald der Browser den Standort freigibt. Quelle ist der Standort des
+  Geräts (Handy, Tablet, Rechner) oder ein GPS-Empfänger mit NMEA-Daten an einem seriellen Anschluss (USB oder Bluetooth,
+  Web Serial in Chrome und Edge). Die Baudrate findet die App selber. In der Luft steht das Flugzeugsymbol auf seiner Höhe
+  über der Karte, mit Lot zum Boden und einer Spur. Der Knopf setzt die Karte auf die Position, ein zweiter Klick dreht sie
+  in Flugrichtung. Die Fusszeile zeigt Höhe, Geschwindigkeit und Kurs über Grund. Der Browser gibt den Standort nur auf
+  einer sicheren Seite frei (https oder die Datei auf dem eigenen Rechner).
+- **Webcams**: Kamerasymbole auf der Karte. Ein Klick öffnet ein Fenster mit dem aktuellen Bild, wo die Kamera eines
+  liefert, und mit dem Knopf «Webcam öffnen». Flugplätze, Pässe und Gipfel mit einer Webcam in der Nähe tragen ein kleines
+  Kamerazeichen und bieten sie in ihrem Fenster an.
 
 ## Konto einrichten (Firebase)
 
@@ -71,13 +86,19 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 | --- | --- |
 | `lib.js` | Hilfen: Rechnen auf der Kugel, Koordinaten, Speicher, Netz, Dateien sichern |
 | `tiles.js` | Kacheln der Grundkarten auf das Gebiet der Kartenblätter begrenzen |
-| `app.js` | Karte, Ebenen, Suche, Routenkarte, Bedienfeld, weisslicher Schleier über dem Ausland |
+| `app.js` | Karte, Ebenen, Suche, Routenkarte mit ihren Schildern, Bedienfeld, Kameraführung, weisslicher Schleier über dem Ausland |
 | `gafor.js` | GAFOR-Bulletin lesen und auswerten |
 | `metar.js` | METAR und TAF entschlüsseln |
 | `aero.js` | Flugrechnungen: Dichtehöhe, Winddreieck, Missweisung, Tageslicht |
 | `wx.js`, `wxui.js` | Wetterdaten holen und anzeigen |
 | `dem.js` | Geländehöhen aus den Höhenkacheln lesen |
 | `route3d.js` | Routen in 3D: Bänder auf ihrer Höhe mit Vorhang bis zum Boden, als eigene Ebene der Karte (WebGL) |
+| `mesh3d.js` | Körper in 3D: Flächen aus Dreiecken über dem Gelände (WebGL), für Lufträume, Wolken und Niederschlag |
+| `airspace3d.js` | Lufträume in 3D: Umrisse und Grenzen des BAZL holen, als Körper bauen, beschriften, Auskunft beim Klick |
+| `wx3d.js` | Wetter in 3D: Wolken und Niederschlag aus den Modelldaten, Schatten und Niederschlag als Bild am Boden |
+| `gps.js` | Eigene Position: Standort des Geräts oder NMEA-Empfänger am seriellen Anschluss, Marke, Spur, Mitführen der Karte |
+| `webcams.js` | Webcams: Standorte aus OpenStreetMap und von MeteoSchweiz, Symbole auf der Karte, Fenster mit Bild und Link |
+| `mapmenu.js` | Kartenauswahl auf der Karte: Kartentyp und Ebenen als Kacheln |
 | `vpath.js` | Höhenverlauf der geplanten Route: Höhenstufen, Steig- und Sinkflug, Abstand zum Gelände |
 | `airspace.js` | Lufträume an einem Punkt und entlang einer Linie (geo.admin.ch) |
 | `exporter.js` | Routen als FPL, GPX, KML und Text schreiben, FPL und GPX lesen |
@@ -119,8 +140,9 @@ sh tools/publish_pages.sh            # legt dist/AlpiNav.html als index.html in 
 ## Artefakt-Fassung
 
 Im Claude-Artefakt sind fremde Kartendienste gesperrt. Die Artefakt-Fassung bringt darum ihr Gelände als eigene Dateien
-mit und zeigt die Schweiz als Relief, ohne Live-Wetter. MapLibre GL JS lädt sie von cdnjs, gesichert mit einer Prüfsumme.
-Routen speichert sie im persönlichen Speicher des Artefakts, Exporte kommen als ZIP-Datei.
+mit und zeigt die Schweiz als Relief, ohne Live-Wetter, ohne Lufträume und Wetter in 3D, ohne Webcams und ohne die eigene
+Position. MapLibre GL JS lädt sie von cdnjs, gesichert mit einer Prüfsumme. Routen speichert sie im persönlichen Speicher
+des Artefakts, Exporte kommen als ZIP-Datei.
 
 ```
 python3 -I tools/build_dem_tiles.py .    # einmalig: 265 Geländekacheln nach artifact/dem (rund 38 MB, braucht numpy und Pillow)
@@ -132,30 +154,37 @@ node tests/artifact.js                   # Durchlauf unter einer Inhaltsrichtlin
 
 ```
 node tests/gafor.test.js && node tests/metar.test.js && node tests/export.test.js && node tests/vpath.test.js     # Auswertung, ohne Browser
+node tests/gps.test.js && node tests/webcams.test.js       # NMEA-Sätze lesen, Webcam-Einträge sichten, ohne Browser
 node tests/e2e.js                                          # Karte und Bedienung
 node tests/wx.js                                           # Wetter
 node tests/plan.js                                         # Routenplaner
 node tests/route3d.js                                      # Routen in 3D, Höhenstufen und Flugbahn
+node tests/karte3d.js                                      # Lufträume und Wetter in 3D, eigene Position, Webcams, Kartenauswahl
 node tests/account.js                                      # Konto und Abgleich, mit einem nachgebauten Firebase
 node tests/fly.js                                          # Flugmodus
 ALPINAV_FILE=dist/AlpiNav.html node tests/e2e.js           # dasselbe mit der fertigen Datei
 ```
 
 Die Browser-Durchläufe brauchen Playwright (`npm install playwright`); mit `CHROME_PATH` lässt sich ein vorhandenes
-Chrome angeben. Kartendienste, Wetterdienste und Firebase sind in diesen Durchläufen durch feste Antworten ersetzt,
-damit sie auch ohne Zugang zu diesen Diensten laufen.
+Chrome angeben. Kartendienste, Wetterdienste, die Lufträume, die Listen der Webcams, der Standort des Geräts, der
+GPS-Empfänger und Firebase sind in diesen Durchläufen durch feste Antworten ersetzt, damit sie auch ohne Zugang zu
+diesen Diensten laufen.
 
 ## Quellen
 
 - Karten, Luftbild, Namen, Höhen, Seeumrisse: Bundesamt für Landestopografie swisstopo, BAFU (geo.admin.ch)
-- ICAO-Karte, Segelflugkarte, Lufträume, Landeplätze: Bundesamt für Zivilluftfahrt BAZL; Sperr- und Gefahrenzonenkarte: VBS
+- ICAO-Karte, Segelflugkarte, Lufträume (auch die Umrisse und Grenzen für die Körper in 3D), Landeplätze: Bundesamt für
+  Zivilluftfahrt BAZL über geo.admin.ch; Sperr- und Gefahrenzonenkarte: VBS
 - Landesgrenze: swisstopo, aufbereitet von Quattroshapes (CC BY) und Who's On First
 - Gelände in 3D: Mapterhorn (in der Schweiz aus swissALTI3D), Ersatz: Terrain Tiles (Mapzen, AWS Open Data)
 - Flugplätze und Pisten: OurAirports (Public Domain)
 - GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz
 - METAR und TAF: MET Norway (api.met.no), Ersatzquelle VATSIM
 - Messwerte der Wetterstationen: MeteoSchweiz (Open Data)
-- Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD): Open-Meteo (CC BY 4.0)
+- Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: Open-Meteo (CC BY 4.0)
+- Webcams: Standorte und Adressen aus OpenStreetMap (© OpenStreetMap-Mitwirkende, ODbL), abgefragt über die Overpass API;
+  dazu die Wetterkameras von MeteoSchweiz, soweit deren Liste auf geo.admin.ch abrufbar ist. Die Bilder gehören den
+  Betreibern der Kameras und werden von deren Seite geladen.
 - Regenradar: RainViewer
 - Missweisung: Weltmodell des Erdmagnetfelds WMM (NOAA/NCEI)
 - MapLibre GL JS (BSD-3-Clause), Noto Sans (SIL OFL 1.1)

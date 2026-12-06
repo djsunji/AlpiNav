@@ -42,6 +42,30 @@ const OUT = path.join(__dirname, 'out');
     check('Hinweis verlinkt die Online-Fassung', await page.evaluate(() => { const a = document.querySelector('.only-artifact a'); return !!a && /^https:\/\/[a-z0-9-]+\.github\.io\/AlpiNav\/$/.test(a.href) && a.target === '_blank'; }));
     await page.screenshot({ path: path.join(OUT, '61-artefakt-karte.png') });
 
+    // Was fremde Dienste oder den Standort braucht, fehlt im Artefakt ganz: Lufträume und Wetter in 3D, Webcams, eigene Position
+    const neu = await page.evaluate(() => {
+      const vis = s => { const n = document.querySelector(s); return !!n && n.getBoundingClientRect().width > 0; }, map = window.AlpiNavApp.map;
+      return { as: window.AlpiAirspace3D.state(), wx: window.AlpiWx3D.state(), cam: window.AlpiWebcams.state(), gps: window.AlpiGps.state(),
+        seen: ['#airspace3d-box', '#gps-box', '#webcams-box', '#wx3d-box', '#ro-gps', '.gps-btn'].filter(vis), menu: vis('.mm-btn'), pace: vis('#cam-seg'),
+        mesh: window.AlpiMesh3D.stats().groups, layers: ['webcams', 'webcams-badge', 'wx3d-ground', 'airspace-foot'].filter(l => map.getLayer(l) && map.getSource(l) && map.getSource(l).serialize().data && map.getSource(l).serialize().data.features.length),
+        shields: map.listImages().filter(i => i.indexOf('rs|') === 0).length };
+    });
+    check('Im Artefakt: keine Lufträume in 3D, kein Wetter in 3D, keine Webcams, keine eigene Position',
+      neu.as.state !== 'ready' && neu.as.count === 0 && !neu.wx.usable && neu.wx.meshes.clouds === 0 && neu.cam.count === 0 && neu.cam.state !== 'ready' && !neu.gps.fix && neu.gps.status !== 'fix' &&
+      Object.keys(neu.mesh).every(k => neu.mesh[k].tris === 0) && neu.layers.length === 0, JSON.stringify(neu));
+    check('Im Artefakt: ihre Schalter und Anzeigen sind ausgeblendet, die Wahl des Kameratempos bleibt', neu.seen.length === 0 && neu.pace, neu.seen);
+    check('Im Artefakt: die Routen tragen ihre Schilder als Bilder', neu.shields >= 27, neu.shields);
+    // die Kartenauswahl auf der Karte bietet nur an, was es hier gibt
+    await page.click('.mm-btn');
+    await page.waitForTimeout(400);
+    const mm = await page.evaluate(() => ({ open: window.AlpiMapMenu.isOpen(), types: document.querySelectorAll('#mapmenu .mm-type').length, heads: Array.from(document.querySelectorAll('#mapmenu h3')).map(h => h.textContent),
+      tiles: Array.from(document.querySelectorAll('#mapmenu .mm-tile')).map(t => t.getAttribute('data-id')) }));
+    check('Im Artefakt: die Kartenauswahl bietet die Routen in 3D und die Markierungen an, aber keine fremden Dienste', neu.menu && mm.open && mm.types === 0 && mm.tiles.indexOf('routes3d') === 0 &&
+      !mm.tiles.some(t => /^(as3d|wx3d|wx-|webcams|gps)/.test(t)) && mm.tiles.some(t => /^poi-/.test(t)) && mm.tiles.indexOf('veil') > 0 && mm.heads.join('|') === 'In 3D|Auf der Karte', JSON.stringify(mm));
+    await page.screenshot({ path: path.join(OUT, '61b-artefakt-kartenauswahl.png') });
+    await page.keyboard.press('Escape');
+    check('Im Artefakt: Escape schliesst die Kartenauswahl', await page.evaluate(() => !window.AlpiMapMenu.isOpen()));
+
     // Höhen aus dem mitgelieferten Gelände (Stufe 10, rund 50 m je Bildpunkt: Gipfel fallen etwas zu tief aus)
     const spots = [['Matterhorn', 7.6586, 45.9764, 4478, 280], ['Säntis', 9.3432, 47.2494, 2502, 120], ['Zürichsee', 8.65, 47.26, 406, 12],
       ['Lago Maggiore', 8.72, 46.05, 193, 12], ['Bern', 7.4474, 46.948, 540, 40]];

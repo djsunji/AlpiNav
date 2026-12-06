@@ -15,7 +15,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     nm: c.nm, min: c.min, fuel: c.fuel, tmax: c.terrainMax, legs: c.legs.map(g => ({ nm: g.nm, tc: g.tc, mc: g.mc, mh: g.mh, gs: g.gs, terrain: g.terrain, wind: g.wind ? g.wind.dir + '/' + Math.round(g.wind.kt) : null })), wind: c.windUsed, profile: c.profile ? c.profile.elev.length : 0 }; });
   const addBySearch = async (page, text, expectKind) => {
     await page.fill('#plan-search', text);
-    await page.waitForFunction(k => { const ul = document.getElementById('plan-results'), li = ul.querySelector('li[role="option"]'); return !ul.hidden && li && (!k || li.querySelector('.r-kind').textContent === k); }, expectKind || null, { timeout: 5000 });
+    await page.waitForFunction(k => { const ul = document.getElementById('plan-results'), li = ul.querySelector('li[role="option"]'); return !ul.hidden && li && (!k || li.querySelector('.r-kind').textContent === k); }, expectKind || null, { timeout: 20000 });          // während einer Kamerafahrt antwortet die Seite ohne Grafikkarte träge
     await page.press('#plan-search', 'Enter');
     await page.waitForTimeout(150);
   };
@@ -36,6 +36,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     console.log('        Wegpunkte:', p.wps.map(w => w.name).join(' | '));
     check('Drei Wegpunkte gesetzt: Bern, Grimselpass, Samedan', p.wps.length === 3 && p.wps[0].id === 'LSZB' && /Grimsel/.test(p.wps[1].name) && p.wps[2].id === 'LSZS', p.wps);
     check('Nummerierte Marken auf der Karte', await page.evaluate(() => Array.from(document.querySelectorAll('.wp-marker')).map(n => n.textContent).join('')) === '123');
+    check('Die Kurslinie liegt bei den Ebenen am Boden: ein einziger Stapel', (await page.evaluate(() => { const m = window.AlpiNavApp.map, r = m.painter.renderToTexture; return [window.AlpiNavApp.drapeStacks(), r ? r._stacks.length : 0]; })).join() === '1,1');
     check('Kurslinie auf der Karte', await page.evaluate(() => { const d = window.AlpiNavApp.map.getSource('plan').serialize().data; return d.features.filter(f => f.properties.kind === 'line').length === 1 && d.features.filter(f => f.properties.kind === 'leg').length === 2; }));
     await waitCalc(page);
     p = await plan(page);
@@ -134,9 +135,57 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     check('Ziehen verschiebt den Wegpunkt', Math.abs(after.lon - before.lon) > 0.005 || Math.abs(after.lat - before.lat) > 0.005, { before, after });
     check('Nach dem Ziehen öffnet sich kein Fenster', await page.evaluate(() => !document.querySelector('.maplibregl-popup')));
 
+    // Griff in der Mitte eines Abschnitts: ziehen fügt dort einen Wegpunkt ein
+    await settle(page);
+    const midAt = () => page.evaluate(() => Array.from(document.querySelectorAll('.wp-mid')).map(n => { const r = n.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return { leg: +n.getAttribute('data-leg'), off: n.classList.contains('off'), x, y, w: Math.round(r.width), top: document.elementFromPoint(x, y) === n }; }));
+    let mids = await midAt();
+    check('Jeder Abschnitt trägt in seiner Mitte einen Griff zum Ziehen', mids.length === 2 && mids.every(m => !m.off && m.w >= 12) && mids[0].top, mids);
+    check('Hinweis zum Ziehen steht unter der Liste', await page.evaluate(() => { const h = document.getElementById('plan-drag-hint'); return !h.hidden && /ziehen/i.test(h.textContent); }), await text(page, '#plan-drag-hint'));
+    const p3 = await plan(page), h0 = mids[0];
+    await page.mouse.click(h0.x, h0.y);
+    await page.waitForTimeout(300);
+    check('Griff nur angeklickt: kein neuer Punkt und kein Fenster', (await plan(page)).wps.length === 3 && await page.evaluate(() => !document.querySelector('.maplibregl-popup')));
+    await page.mouse.move(h0.x, h0.y); await page.mouse.down(); await page.mouse.move(h0.x + 8, h0.y + 14, { steps: 4 }); await page.mouse.move(h0.x + 30, h0.y + 70, { steps: 8 });
+    const live = await page.evaluate(() => { const f = window.AlpiNavApp.map.getSource('plan').serialize().data.features; return [f.length, f[0].geometry.coordinates.length, document.querySelector('.wp-mid.dragging') ? 1 : 0]; });
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    p = await plan(page);
+    check('Beim Ziehen des Griffs läuft die Kurslinie schon über den neuen Punkt', live.join() === '1,4,1', live);
+    check('Losgelassen: ein neuer Wegpunkt zwischen Start und dem bisherigen zweiten Punkt', p.wps.length === 4 && p.wps[0].id === 'LSZB' && p.wps[3].id === 'LSZS' && p.wps[2].lon === p3.wps[1].lon && p.wps[2].lat === p3.wps[1].lat &&
+      p.wps[1].lat < (p3.wps[0].lat + p3.wps[1].lat) / 2 - 0.01 && Math.abs(p.wps[1].lon - (p3.wps[0].lon + p3.wps[1].lon) / 2) < 0.3, p.wps);
+    check('Die Marken sind neu nummeriert, jeder der drei Abschnitte hat seinen Griff', await page.evaluate(() => Array.from(document.querySelectorAll('.wp-marker')).map(n => n.textContent).join('') === '1234' && document.querySelectorAll('.wp-mid').length === 3) &&
+      await page.evaluate(() => !document.querySelector('.maplibregl-popup')));
+
+    // Liste am Griff umsortieren
+    const rows = () => page.evaluate(() => Array.from(document.querySelectorAll('#plan-wps li.wp')).map(li => { const g = li.querySelector('.wp-grip').getBoundingClientRect(), r = li.getBoundingClientRect(); return { x: g.left + g.width / 2, y: g.top + g.height / 2, mid: r.top + r.height / 2, h: r.height, name: li.querySelector('.wp-name').value }; }));
+    await page.evaluate(() => document.querySelector('#plan-wps li.wp').scrollIntoView({ block: 'center' }));
+    let rw = await rows();
+    const newName = rw[1].name;
+    await page.mouse.move(rw[1].x, rw[1].y); await page.mouse.down(); await page.mouse.move(rw[1].x, rw[1].y + 12, { steps: 3 }); await page.mouse.move(rw[1].x, rw[2].mid + 8, { steps: 8 });
+    const sorting = await page.evaluate(() => [document.body.classList.contains('sorting-wps'), !!document.querySelector('#plan-wps li.wp.sorting'), Array.from(document.querySelectorAll('#plan-wps li.wp .wp-name')).map(n => n.value)]);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    p = await plan(page);
+    check('Zeile am Griff nach unten gezogen: die Nachbarzeile rückt schon beim Ziehen nach', sorting[0] && sorting[1] && sorting[2][2] === newName, sorting);
+    check('Losgelassen: die Reihenfolge der Route ist geändert, Liste und Marken stimmen überein', p.wps.length === 4 && p.wps[2].name === newName && p.wps[1].lon === p3.wps[1].lon && p.wps[0].id === 'LSZB' && p.wps[3].id === 'LSZS' &&
+      await page.evaluate(() => !document.body.classList.contains('sorting-wps') && !document.querySelector('#plan-wps li.wp.sorting') && Array.from(document.querySelectorAll('#plan-wps li.wp')).map(li => li.getAttribute('data-i')).join('') === '0123'), p.wps.map(w => w.name));
+    rw = await rows();
+    await page.mouse.move(rw[2].x, rw[2].y); await page.mouse.down(); await page.mouse.move(rw[2].x, rw[2].y - 12, { steps: 3 }); await page.mouse.move(rw[2].x, rw[1].mid - 8, { steps: 8 }); await page.mouse.up();
+    await page.waitForTimeout(400);
+    p = await plan(page);
+    check('Und wieder nach oben gezogen', p.wps[1].name === newName && p.wps[2].lon === p3.wps[1].lon, p.wps.map(w => w.name));
+    rw = await rows();
+    await page.mouse.move(rw[0].x, rw[0].y); await page.mouse.down(); await page.mouse.up();
+    await page.waitForTimeout(200);
+    check('Griff nur angeklickt: die Reihenfolge bleibt', (await plan(page)).wps.map(w => w.name).join('|') === p.wps.map(w => w.name).join('|'));
+    await page.click('#plan-wps .wp:nth-child(2) button[title="Entfernen"]');          // der eingefügte Punkt geht wieder, die Route ist wie zuvor
+    p = await plan(page);
+    check('Der eingefügte Punkt lässt sich wieder entfernen', p.wps.length === 3 && p.wps[1].lon === p3.wps[1].lon && p.wps[1].lat === p3.wps[1].lat, p.wps.map(w => w.name));
+
     // Knopf im Fenster eines Flugplatzes
     await page.evaluate(() => { const a = window.AlpiNavApp.data.airports.find(x => x.icao === 'LSZG'); window.AlpiNavApp.openAirport(a); });
-    await page.waitForSelector('.maplibregl-popup .pop-actions button', { timeout: 3000 });
+    await page.waitForSelector('.maplibregl-popup .pop-actions button', { timeout: 10000 });
     const btnText = await page.evaluate(() => Array.from(document.querySelectorAll('.maplibregl-popup .pop-actions button')).map(b => b.textContent));
     await page.evaluate(() => Array.from(document.querySelectorAll('.maplibregl-popup .pop-actions button')).find(b => /Zur Route/.test(b.textContent)).click());
     p = await plan(page);
@@ -275,6 +324,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
   // Dunkle Darstellung
   {
     const { browser, page } = await open({ mapterhorn: 'aws', dark: true });
+    await settle(page);
     await page.click('#tabbtn-plan');
     await addBySearch(page, 'LSGS', 'Flugplatz');
     await addBySearch(page, 'Simplonpass', 'Pass');

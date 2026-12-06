@@ -132,6 +132,11 @@
       <div id="wx-wind-seg" class="seg compact" role="group" aria-label="Höhe des Höhenwinds wählen"></div>
     </div>
 
+    <div class="only-file">
+      <h2>Wetter in 3D</h2>
+      <div id="wx3d-box"></div>
+    </div>
+
     <h2>Flugplätze <span id="wx-count" class="count"></span></h2>
     <div id="wx-legend" class="legend" aria-label="Legende der Wetterfarben"></div>
     <p id="wx-legend-hint" class="small muted" style="margin-top:6px"></p>
@@ -180,6 +185,8 @@
   <section id="tab-plan" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-plan" hidden>
     <label class="field-line" for="plan-name"><span class="lbl">Name</span><input id="plan-name" type="text" autocomplete="off" placeholder="Meine Route"></label>
     <ol id="plan-wps" class="wps" aria-label="Wegpunkte"></ol>
+    <p id="plan-drag-hint" class="small muted" style="margin:-2px 0 8px" hidden>Punkte lassen sich ziehen: auf der Karte an eine neue Stelle, am kleinen Griff in der Mitte eines Abschnitts
+      zu einem neuen Wegpunkt, in der Liste am Griff links in eine andere Reihenfolge.</p>
     <div id="plan-empty" class="note">Füge Start, Zwischenpunkte und Ziel hinzu: über das Suchfeld unten, mit «Auf der Karte wählen»
       oder über den Knopf «Zur Route» im Fenster eines Flugplatzes, Passes oder Orts.</div>
     <div class="plan-add">
@@ -279,6 +286,15 @@
         <input id="ov-opacity" type="range" min="20" max="100" step="5" value="75" aria-label="Deckkraft der Luftfahrt-Ebenen">
         <output id="ov-opacity-out">75 %</output>
       </div>
+
+      <h2>Lufträume in 3D</h2>
+      <div id="airspace3d-box"></div>
+
+      <h2>Eigene Position</h2>
+      <div id="gps-box"></div>
+
+      <h2>Webcams</h2>
+      <div id="webcams-box"></div>
     </div>
     <div class="only-artifact">
       <h2>Grundkarte</h2>
@@ -312,6 +328,13 @@
       <button id="view-top" class="btn" type="button">Von oben</button>
       <button id="view-tilt" class="btn" type="button">Schräg</button>
     </div>
+    <div class="slider"><span>Kamera</span>
+      <div id="cam-seg" class="seg compact" role="group" aria-label="Tempo der Kamerafahrten" style="flex:1">
+        <button type="button" data-cam="ruhig" aria-pressed="true">Ruhig</button>
+        <button type="button" data-cam="normal" aria-pressed="false">Normal</button>
+        <button type="button" data-cam="schnell" aria-pressed="false">Zügig</button>
+      </div>
+    </div>
     <div class="slider"><span>Darstellung</span>
       <div id="theme-seg" class="seg compact" role="group" aria-label="Helle oder dunkle Darstellung" style="flex:1">
         <button type="button" data-theme-set="auto" aria-pressed="true">Gerät</button>
@@ -343,6 +366,24 @@
       wird die Karte gedreht und geneigt, auf dem Touchscreen mit zwei Fingern. Ein Klick auf eine Markierung oder Route zeigt
       die Details, ein Klick ins Gelände die Koordinaten, die Höhe und die Lufträume an diesem Punkt.
       Ab der Landesgrenze ist die Karte weisslich abgeblendet, abschalten lässt sich das im Reiter «Karte».</p>
+    <p class="small">Rechts oben auf der Karte öffnet der Knopf mit den Ebenen die Kartenauswahl: Kartentyp und Ebenen als Kacheln.
+      Sie stellt dasselbe um wie die Schalter in den Reitern. Wie ruhig die Kamera fährt und zoomt, bestimmt «Kamera» im Reiter «Karte».</p>
+    <p class="small only-file">Die eigene Position kommt vom Standort des Geräts oder von einem GPS-Empfänger am seriellen Anschluss
+      (NMEA über USB oder Bluetooth, mit Chrome oder Edge). Der Knopf mit dem Fadenkreuz setzt die Karte auf die Position, ein zweiter Klick
+      dreht sie in Flugrichtung. Die Anzeige dient der Orientierung und ersetzt kein zugelassenes Navigationsgerät.</p>
+    <p class="small only-file">Ein Klick auf ein Kamerasymbol öffnet die Webcam an diesem Ort. Flugplätze, Pässe und Gipfel mit einer Webcam
+      in der Nähe tragen ein kleines Kamerazeichen und bieten sie in ihrem Fenster an.</p>
+    <p class="small">Im Routenplaner lassen sich Punkte ziehen: die Marke auf der Karte verschieben, den Griff in der Mitte eines Abschnitts
+      herausziehen, um einen Punkt einzufügen, oder die Liste am Griff umsortieren.</p>
+
+    <h2 class="only-file">Lufträume und Wetter in 3D</h2>
+    <p class="small only-file">Kontrollzonen, Nahkontrollbezirke und Fluginformationszonen stehen als Körper zwischen ihrer Unter- und
+      Obergrenze über der Karte, nach den Angaben des BAZL. Flugflächen sind mit dem Normdruck umgerechnet, Grenzen über Grund mit der
+      Geländehöhe in der Mitte des Luftraums. Ein Klick auf eine Kante oder die Beschriftung zeigt die Grenzen. Massgebend sind ICAO-Karte,
+      VFR Manual und DABS.</p>
+    <p class="small only-file">Das Wetter in 3D (Reiter «Wetter») zeigt Wolken und Niederschlag aus dem Modell ICON-CH1 auf einem Raster von
+      rund 20 km. Die Form der Wolken ist ein Muster für den Bedeckungsgrad, kein Abbild einzelner Wolken, und die Werte sind eine
+      Vorhersage, kein Messwert.</p>
 
     <h2>Routen</h2>
     <p class="small">Die 27 nummerierten Routen entsprechen dem GAFOR-Routennetz der Schweiz mit den amtlichen Referenzhöhen.
@@ -363,7 +404,7 @@
     <h2>Datenquellen</h2>
     <ul class="sources">
       <li class="only-file">Karten, Luftbild, Namen und Höhen: <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">Bundesamt für Landestopografie swisstopo</a> (geo.admin.ch)</li>
-      <li class="only-file">ICAO-Karte, Segelflugkarte, Lufträume und Landeplätze: Bundesamt für Zivilluftfahrt BAZL, Sperr- und Gefahrenzonenkarte: VBS (geo.admin.ch)</li>
+      <li class="only-file">ICAO-Karte, Segelflugkarte, Lufträume (auch für die Körper in 3D) und Landeplätze: Bundesamt für Zivilluftfahrt BAZL, Sperr- und Gefahrenzonenkarte: VBS (geo.admin.ch)</li>
       <li class="only-artifact">Namen, Koordinaten und Höhen der Markierungen: <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">Bundesamt für Landestopografie swisstopo</a> (geo.admin.ch)</li>
       <li>Seeumrisse in der Relief-Ansicht: swisstopo und Bundesamt für Umwelt BAFU (VECTOR25 und swissTLMRegio, vereinfacht)</li>
       <li>Landesgrenze: swisstopo, aufbereitet von <a href="https://github.com/foursquare/quattroshapes" target="_blank" rel="noopener">Quattroshapes</a> (CC BY) und <a href="https://whosonfirst.org/docs/licenses/" target="_blank" rel="noopener">Who’s On First</a></li>
@@ -372,7 +413,8 @@
       <li>GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz</li>
       <li class="only-file">METAR und TAF: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway</a> (Meldungen der Flugwetterdienste), Ersatzquelle VATSIM</li>
       <li class="only-file">Messwerte der Wetterstationen: <a href="https://www.meteoschweiz.admin.ch/" target="_blank" rel="noopener">Bundesamt für Meteorologie und Klimatologie MeteoSchweiz</a> (Open Data)</li>
-      <li class="only-file">Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD): <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
+      <li class="only-file">Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
+      <li class="only-file">Webcams: Standorte und Adressen aus <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API, dazu Wetterkameras von MeteoSchweiz. Die Bilder gehören den Betreibern der Kameras.</li>
       <li class="only-file">Regenradar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a></li>
       <li>Missweisung: Weltmodell des Erdmagnetfelds WMM (NOAA/NCEI)</li>
       <li>Kartendarstellung: <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a>, Schrift Noto Sans</li>
@@ -408,14 +450,17 @@
   <div id="route-card" class="route-card" role="region" aria-label="Gewählte Route" hidden></div>
 </div>
 
-<div id="readout" class="readout" aria-live="off">
-  <span class="warn">Nicht für die Navigation</span>
-  <span class="sep"></span>
-  <span id="ro-pos" class="opt">Zeiger über die Karte bewegen</span>
-  <span class="sep opt"></span>
-  <span id="ro-elev"><b>–</b></span>
-  <span id="ro-gafor-sep" class="sep" hidden></span>
-  <span id="ro-gafor" hidden></span>
+<div id="footer" class="footer">
+  <div id="readout" class="readout" aria-live="off">
+    <span class="warn">Nicht für die Navigation</span>
+    <span class="sep opt"></span>
+    <span id="ro-pos" class="opt">Zeiger über die Karte bewegen</span>
+    <span class="sep opt"></span>
+    <span id="ro-elev" class="opt"><b>–</b></span>
+    <span id="ro-gafor-sep" class="sep" hidden></span>
+    <span id="ro-gafor" hidden></span>
+  </div>
+  <button id="ro-gps" class="ro-gps g-off" type="button" hidden><i class="led" aria-hidden="true"></i><span id="ro-gps-text">GPS</span></button>
 </div>
 
 <div id="hud" class="hud" hidden></div>
@@ -446,12 +491,18 @@
 <script src="tiles.js"></script>
 <script src="dem.js"></script>
 <script src="route3d.js"></script>
+<script src="mesh3d.js"></script>
 <script src="app.js"></script>
 <script src="wx.js"></script>
 <script src="wxui.js"></script>
+<script src="wx3d.js"></script>
 <script src="airspace.js"></script>
+<script src="airspace3d.js"></script>
+<script src="gps.js"></script>
+<script src="webcams.js"></script>
 <script src="plan.js"></script>
 <script src="fly.js"></script>
+<script src="mapmenu.js"></script>
 <script src="account.js"></script>
 <!-- endbuild:js -->
 </body>

@@ -455,6 +455,8 @@
 
   window.AlpiRoute3D = {
     id: ID, attach: attach, set: set, style: style, hit: hit, project: project,
+    /* Für weitere eigene Schichten (Körper in 3D): dieselbe Abbildung und derselbe Bezugspunkt */
+    matrixFrom: matrixFrom, origin: [OX, OY],
     clear: function (name) { set(name, []); },
     enable: function (on) { enabled = !!on && !info.error; repaint(); },
     enabled: function () { return enabled && attached; },

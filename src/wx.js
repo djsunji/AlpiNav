@@ -291,6 +291,7 @@
 
   window.AlpiWx = { state: S, METAR_STATIONS: METAR_STATIONS, WIND_LEVELS: WIND_LEVELS, start: start, refresh: refresh, want: want,
     fetchMetar: fetchMetar, fetchObs: fetchObs, fetchEstimate: fetchEstimate, fetchRadar: fetchRadar, fetchWinds: fetchWinds,
-    metarOf: metarOf, nearestMetar: nearestMetar, foehn: foehn, windsAt: windsAt, radarTiles: radarTiles, applyEstimate: applyEstimate, parseObs: parseObs, ingest: ingest };
+    metarOf: metarOf, nearestMetar: nearestMetar, foehn: foehn, windsAt: windsAt, radarTiles: radarTiles, applyEstimate: applyEstimate, parseObs: parseObs, ingest: ingest,
+    openMeteo: openMeteo, hourIndex: hourIndex };
   L.onApp(start);
 })();

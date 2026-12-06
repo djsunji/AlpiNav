@@ -1,0 +1,276 @@
+/* AlpiNav – durchscheinende Körper in 3D (window.AlpiMesh3D): Lufträume, Wolken und Niederschlag.
+ *
+ * Wie die Routen in 3D zeichnet diese Schicht selbst, mit den Kameradaten und dem Tiefenbild des Geländes: Berge verdecken,
+ * was hinter ihnen liegt. Gezeichnet werden Dreiecksnetze mit Farbe je Eckpunkt. Vier Arten:
+ *   0 Fläche          Farbe und Deckkraft wie angegeben
+ *   1 Wolke           fleckiges Muster, die Deckkraft je Eckpunkt ist der Bedeckungsgrad
+ *   2 Niederschlag    fallende Streifen auf senkrechten Flächen
+ *   3 Wand            wie Fläche, mit feiner senkrechter Schraffur (Luftraumgrenzen)
+ * Gruppen (zum Beispiel «airspace», «clouds», «rain») werden einzeln gesetzt, ein- und ausgeblendet. */
+(function () {
+  'use strict';
+  var L = window.AlpiLib, R = window.AlpiRoute3D;
+  var ID = 'meshes-3d', MAX_VERTS = 65000;
+  var map = null, gl = null, res = null, attached = false, before = null, enabled = true;
+  var groups = {}, order = [];
+  var info = { frames: 0, draws: 0, tris: 0, error: '' }, t0 = Date.now(), animate = true, timer = 0;
+
+  var VS = [
+    'precision highp float;',
+    'attribute vec3 a_pos; attribute vec2 a_uv; attribute vec4 a_color;',
+    'uniform mat4 u_matrix;',
+    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt;',
+    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; }'].join('\n');
+  var FS = [
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
+    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param;',
+    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt;',
+    'float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }',
+    'float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+    '  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }',
+    'float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.0, 31.0); a *= 0.5; } return v; }',
+    'void main() {',
+    '  vec3 rgb = v_color.rgb; float alpha = v_color.a;',
+    '  if (u_mode > 0.5 && u_mode < 1.5) {',                         // Wolke: u_param = (Schale 0 unten .. 1 oben, Deckkraft, Grösse der Flecken in km, Zug)
+    '    vec2 p = v_uv / u_param.z + vec2(u_time * u_param.w, 0.0);',
+    '    float n = fbm(p) + 0.07 * (noise(p * 6.0 + 3.7) - 0.5);',
+    '    float cover = v_color.a;',                                 // Bedeckungsgrad 0..1: so viel der Fläche soll Wolke sein
+    '    float t = 0.47 - (cover - 0.5) * 0.40 - smoothstep(0.85, 1.0, cover) * 0.22 + u_param.x * 0.13;',     // obere Schalen sind kleiner: so wölben sich die Wolken
+    '    float a = smoothstep(t, t + 0.07, n) * smoothstep(0.03, 0.12, cover);',
+    '    float core = smoothstep(t, t + 0.24, n);',                 // 0 am Rand einer Wolke, 1 in ihrem Kern
+    '    float below = step(u_camalt, v_alt);',                     // 1: die Kamera ist unter dieser Schale
+    '    float lit = mix(mix(0.30, 1.0, u_param.x) * (0.78 + 0.22 * core), mix(0.26, 0.06, u_param.x), below);',      // von oben: helle Kuppen, grauer Fuss und graue Ränder; von unten grau
+    '    rgb = v_color.rgb * mix(vec3(0.60, 0.65, 0.74), vec3(1.0), lit);',
+    '    alpha = a * u_param.y;',
+    '  } else if (u_mode > 1.5 && u_mode < 2.5) {',                  // Niederschlag: v_uv = (Lage quer in m, Höhe 0 Boden .. 1 Wolke), u_param.x = Fallgeschwindigkeit
+    '    float w = max(u_px * 5.0, 40.0);',
+    '    float col = floor(v_uv.x / w), r = hash(vec2(col, 7.0)), r2 = hash(vec2(col, 19.0));',
+    '    float fall = fract(v_uv.y * (2.0 + r * 2.0) + u_time * u_param.x * (0.7 + r2 * 0.6) + r * 9.0);',
+    '    float streak = smoothstep(0.0, 0.3, fall) * smoothstep(1.0, 0.5, fall) * step(0.3, r2);',
+    '    float edge = smoothstep(0.0, 0.10, v_uv.y) * smoothstep(1.0, 0.82, v_uv.y);',
+    '    alpha = v_color.a * (0.30 + 0.70 * streak) * edge;',
+    '  } else if (u_mode > 2.5) {',                                  // Wand: v_uv.x = Lage entlang der Grenze in m
+    '    float w = max(u_px * 14.0, 60.0);',
+    '    float s = abs(fract(v_uv.x / w) - 0.5);',
+    '    alpha = v_color.a * (0.72 + 0.28 * smoothstep(0.30, 0.36, s));',
+    '  }',
+    '  alpha *= u_opacity;',
+    '  if (alpha < 0.004) discard;',
+    '  gl_FragColor = vec4(rgb * alpha, alpha);',
+    '}'].join('\n');
+
+  function compile(type, src) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { var log = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error('Shader: ' + log); }
+    return s;
+  }
+  function setup() {
+    var p = gl.createProgram(), a = compile(gl.VERTEX_SHADER, VS), b = compile(gl.FRAGMENT_SHADER, FS);
+    gl.attachShader(p, a); gl.attachShader(p, b);
+    ['a_pos', 'a_uv', 'a_color'].forEach(function (n, i) { gl.bindAttribLocation(p, i, n); });
+    gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
+    var u = {};
+    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    var vao = null;
+    if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
+    else {
+      var ext = gl.getExtension('OES_vertex_array_object');
+      if (ext) vao = { make: function () { return ext.createVertexArrayOES(); }, bind: function (v) { ext.bindVertexArrayOES(v); }, drop: function (v) { ext.deleteVertexArrayOES(v); } };
+    }
+    res = { p: p, u: u, vao: vao };
+    order.forEach(function (n) { groups[n].gpu = null; });
+  }
+  function dropGpu(g) {
+    if (g.gpu && gl) g.gpu.forEach(function (b) { try { gl.deleteBuffer(b.f); gl.deleteBuffer(b.c); gl.deleteBuffer(b.i); if (b.vao && res && res.vao) res.vao.drop(b.vao); } catch (e) { /* Kontext ist weg */ } });
+    g.gpu = null;
+  }
+  function pointers(b) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.f);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.c);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 4, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.i);
+  }
+  function upload(g) {
+    g.gpu = g.meshes.map(function (m) {
+      var b = { f: gl.createBuffer(), c: gl.createBuffer(), i: gl.createBuffer(), n: m.idx.length, mode: m.mode, param: m.param, vao: null };
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.f); gl.bufferData(gl.ARRAY_BUFFER, m.f, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.c); gl.bufferData(gl.ARRAY_BUFFER, m.c, gl.STATIC_DRAW);
+      // Der Indexpuffer gehört zum gerade gebundenen Satz von Zeigern: darum zuerst den eigenen Satz binden. Sonst hinge er
+      // am zuletzt gezeichneten Netz einer anderen Gruppe, und dieses würde danach mit den falschen Indizes gezeichnet.
+      if (res.vao) { b.vao = res.vao.make(); res.vao.bind(b.vao); }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+      if (res.vao) { pointers(b); res.vao.bind(null); }
+      return b;
+    });
+  }
+
+  function draw(args) {
+    info.draws = 0; info.tris = 0;
+    var main = args && args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : null;
+    if (!main || !enabled || !R) return;
+    var list = order.map(function (n) { return groups[n]; }).filter(function (g) { return g.visible && g.opacity > 0.003 && g.meshes.length; });
+    if (!list.length) return;
+    if (!res) setup();
+    list.sort(function (a, b) { return a.z - b.z; });
+    var m = R.matrixFrom(main), zoom = map.getZoom(), lat = map.getCenter().lat, cam = R.camera();
+    var px = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, zoom));
+    px = Math.pow(2, Math.round(Math.log(px) / Math.LN2 * 2) / 2);                 // in halben Stufen, damit Muster beim Zoomen nicht fliessen
+    var saved = null;
+    if (!res.vao) { saved = []; for (var i = 0; i < 3; i++) saved.push(gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_ENABLED)); }
+    gl.useProgram(res.p);
+    gl.uniformMatrix4fv(res.u.u_matrix, false, new Float32Array(m));
+    gl.uniform1f(res.u.u_time, animate ? ((Date.now() - t0) / 1000) % 3600 : 0);
+    gl.uniform1f(res.u.u_px, px);
+    gl.uniform1f(res.u.u_camalt, cam ? cam.alt_m : 1e9);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    if (res.vao) res.vao.bind(null);
+    list.forEach(function (g) { if (!g.gpu) upload(g); });
+    list.forEach(function (g) {
+      gl.uniform1f(res.u.u_opacity, g.opacity);
+      g.gpu.forEach(function (b) {
+        if (!b.n) return;
+        gl.uniform1f(res.u.u_mode, b.mode);
+        gl.uniform4f(res.u.u_param, b.param[0], b.param[1], b.param[2], b.param[3]);
+        if (res.vao) res.vao.bind(b.vao); else pointers(b);
+        gl.drawElements(gl.TRIANGLES, b.n, gl.UNSIGNED_SHORT, 0);
+        info.draws++; info.tris += b.n / 3;
+      });
+    });
+    gl.depthMask(true);
+    if (res.vao) res.vao.bind(null);
+    else saved.forEach(function (on, i) { if (on) gl.enableVertexAttribArray(i); else gl.disableVertexAttribArray(i); });
+  }
+  var layer = {
+    id: ID, type: 'custom', renderingMode: '3d',
+    onAdd: function (m, context) { gl = context; res = null; info.error = ''; },
+    onRemove: function () {
+      order.forEach(function (n) { dropGpu(groups[n]); });
+      if (res && gl) { try { gl.deleteProgram(res.p); } catch (e) { /* Kontext ist weg */ } }
+      res = null;
+    },
+    render: function (context, args) {
+      info.frames++;
+      try { draw(args); }
+      catch (e) { if (!info.error && window.console) console.warn('AlpiNav 3D-Körper:', e); info.error = String(e && e.message ? e.message : e); enabled = false; }
+    }
+  };
+
+  /* ---------- Netze bauen ---------- */
+  /* Sammelt Eckpunkte und Dreiecke; wird ein Netz zu gross für 16-Bit-Indizes, beginnt ein neues. */
+  function builder(mode, param) {
+    var out = [], f = [], c = [], idx = [], n = 0;
+    var OX = R.origin[0], OY = R.origin[1];
+    function flush() {
+      if (idx.length) out.push({ mode: mode || 0, param: param || [0, 0, 0, 0], f: new Float32Array(f), c: new Uint8Array(c), idx: new Uint16Array(idx), verts: n });
+      f = []; c = []; idx = []; n = 0;
+    }
+    return {
+      /* Platz für ein zusammenhängendes Stück sichern (dessen Eckpunkte müssen im selben Netz liegen) */
+      room: function (verts) { if (n + verts > MAX_VERTS) flush(); },
+      v: function (lon, lat, alt, u, v, rgba) {
+        f.push(L.mercX(lon) - OX, L.mercY(lat) - OY, alt, u || 0, v || 0);
+        c.push(rgba[0], rgba[1], rgba[2], Math.max(0, Math.min(255, Math.round(rgba[3] * 255))));
+        return n++;
+      },
+      tri: function (a, b, d) { idx.push(a, b, d); },
+      quad: function (a, b, d, e) { idx.push(a, b, d, d, b, e); },
+      count: function () { return n; },
+      done: function () { flush(); return out; }
+    };
+  }
+  /* Vieleck in Dreiecke teilen (Ohren abschneiden). ring: [[x, y], ...] ohne doppelten Schlusspunkt, liefert Indizes in den Ring. */
+  function triangulate(ring) {
+    var n = ring.length, out = [];
+    if (n < 3) return out;
+    var area = 0, i;
+    for (i = 0; i < n; i++) { var p = ring[i], q = ring[(i + 1) % n]; area += p[0] * q[1] - q[0] * p[1]; }
+    var V = [];
+    for (i = 0; i < n; i++) V.push(area > 0 ? i : n - 1 - i);          // Umlauf gegen den Uhrzeigersinn
+    var cross = function (a, b, c) { return (ring[b][0] - ring[a][0]) * (ring[c][1] - ring[a][1]) - (ring[b][1] - ring[a][1]) * (ring[c][0] - ring[a][0]); };
+    var inside = function (a, b, c, p) { return cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0; };
+    var guard = n * n + 10;
+    while (V.length > 3 && guard-- > 0) {
+      var cut = false;
+      for (i = 0; i < V.length; i++) {
+        var a = V[(i + V.length - 1) % V.length], b = V[i], c = V[(i + 1) % V.length];
+        if (cross(a, b, c) <= 1e-18) continue;                          // einspringende oder gestreckte Ecke
+        var ear = true;
+        for (var k = 0; k < V.length; k++) {
+          var p2 = V[k];
+          if (p2 === a || p2 === b || p2 === c) continue;
+          if (inside(a, b, c, p2)) { ear = false; break; }
+        }
+        if (!ear) continue;
+        out.push(a, b, c); V.splice(i, 1); cut = true; break;
+      }
+      if (!cut) {                                                       // entartetes Vieleck: den flachsten Punkt entfernen und weiter
+        var worst = 0, wv = Infinity;
+        for (i = 0; i < V.length; i++) { var w = Math.abs(cross(V[(i + V.length - 1) % V.length], V[i], V[(i + 1) % V.length])); if (w < wv) { wv = w; worst = i; } }
+        V.splice(worst, 1);
+      }
+    }
+    if (V.length === 3) out.push(V[0], V[1], V[2]);
+    return out;
+  }
+
+  /* ---------- Schnittstelle ---------- */
+  function group(name) {
+    if (!groups[name]) { groups[name] = { name: name, meshes: [], gpu: null, opacity: 1, visible: true, z: order.length, moving: false }; order.push(name); }
+    return groups[name];
+  }
+  function repaint() { if (map && attached) map.triggerRepaint(); }
+  function tick() {            // bewegte Muster (Niederschlag) brauchen laufend neue Bilder
+    clearTimeout(timer); timer = 0;
+    if (!animate || !attached || !enabled || document.hidden) return;
+    var need = order.some(function (n) { var g = groups[n]; return g.moving && g.visible && g.opacity > 0.003 && g.meshes.length; });
+    if (!need) return;
+    repaint();
+    timer = setTimeout(tick, 90);
+  }
+  function set(name, meshes, opts) {
+    var g = group(name);
+    dropGpu(g);
+    g.meshes = (meshes || []).filter(function (m) { return m && m.idx && m.idx.length; });
+    if (opts) style(name, opts); else { repaint(); tick(); }
+  }
+  function style(name, o) {
+    var g = group(name);
+    if (o && typeof o.opacity === 'number' && isFinite(o.opacity)) g.opacity = Math.max(0, Math.min(1, o.opacity));
+    if (o && o.visible !== undefined) g.visible = !!o.visible;
+    if (o && typeof o.z === 'number') g.z = o.z;
+    if (o && o.moving !== undefined) g.moving = !!o.moving;
+    repaint(); tick();
+  }
+  function attach(m, beforeId) {
+    map = m; before = beforeId || null;
+    if (!R) { info.error = 'ohne die Schicht für Routen in 3D'; return false; }
+    var add = function () {
+      if (map.getLayer(ID)) return;
+      try { map.addLayer(layer, before && map.getLayer(before) ? before : undefined); attached = true; }
+      catch (e) { attached = false; info.error = String(e && e.message ? e.message : e); }
+    };
+    add();
+    map.on('webglcontextrestored', function () { res = null; order.forEach(function (n) { groups[n].gpu = null; }); setTimeout(function () { add(); repaint(); }, 0); });
+    map.on('styledata', function () { if (attached && !map.getLayer(ID)) add(); });
+    document.addEventListener('visibilitychange', tick);
+    return attached;
+  }
+
+  window.AlpiMesh3D = {
+    id: ID, attach: attach, set: set, style: style, builder: builder, triangulate: triangulate,
+    clear: function (name) { set(name, []); },
+    ready: function () { return attached && enabled; },
+    /* Bewegte Muster anhalten (für Bildschirmfotos und Tests) oder wieder laufen lassen */
+    animate: function (on) { animate = !!on; repaint(); tick(); },
+    stats: function () {
+      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, tris: info.tris, animate: animate, groups: {} };
+      order.forEach(function (n) { var g = groups[n]; o.groups[n] = { meshes: g.meshes.length, verts: g.meshes.reduce(function (s, m) { return s + m.verts; }, 0), tris: g.meshes.reduce(function (s, m) { return s + m.idx.length / 3; }, 0), opacity: g.opacity, visible: g.visible }; });
+      return o;
+    }
+  };
+})();

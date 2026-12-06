@@ -88,14 +88,15 @@ const M2FT = 3.28084;
       st = await stats(page);
       const off = (await colorsAt(page, [high.pt]))[0];
       const full = await page.evaluate(() => ({ op: window.AlpiNavApp.map.getPaintProperty('route-line-gafor', 'line-opacity'), in3d: window.AlpiNavApp.in3d(), saved: JSON.parse(localStorage.getItem('alpinav.settings') || '{}').routes3d }));
-      check('Schalter aus: kein Band mehr in der Luft, die Einstellung ist gemerkt', !st.enabled && !full.in3d && full.saved === false && far(off, rgb(high.color)) > 60, { enabled: st.enabled, full, off });
+      // die Ebene selbst bleibt an, weil auch die eigene Position und die Lufträume damit zeichnen: nur die Bänder der Routen gehen
+      check('Schalter aus: kein Band mehr in der Luft, die Einstellung ist gemerkt', st.enabled && st.groups.gafor.paths === 0 && st.groups.sel.paths === 0 && !full.in3d && full.saved === false && far(off, rgb(high.color)) > 60, { groups: st.groups, full, off });
       check('Mit Bändern tritt die Linie am Boden zurück, ohne sie ist sie wieder kräftig', JSON.stringify(dim) !== JSON.stringify(full.op), { dim, full: full.op });
       await page.evaluate(() => { window.AlpiNavApp.setPanel(true); });
       await page.check('#routes3d');
       await page.evaluate(() => window.AlpiNavApp.setPanel(false));
       await still(page);
       st = await stats(page);
-      check('Schalter wieder ein: die Bänder sind zurück', st.enabled && far((await colorsAt(page, [high.pt]))[0], rgb(high.color)) < 45, st.enabled);
+      check('Schalter wieder ein: die Bänder sind zurück', st.enabled && st.groups.gafor.paths > 0 && far((await colorsAt(page, [high.pt]))[0], rgb(high.color)) < 45, st.groups.gafor);
 
       // Klick auf das Band wählt die Route. Markierungen liegen über den Bändern und haben beim Klick Vorrang: darum eine freie Stelle.
       const again = (await findRibbon(page)).best || high;

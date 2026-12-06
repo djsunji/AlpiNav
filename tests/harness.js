@@ -20,9 +20,14 @@ async function open(opts = {}) {
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl',
       '--allow-file-access-from-files'].concat(proxy ? ['--proxy-server=' + proxy] : [])
   });
-  const context = await browser.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, deviceScaleFactor: opts.dpr || 1,
-    colorScheme: opts.dark ? 'dark' : 'light', hasTouch: !!opts.touch, isMobile: !!opts.mobile });
+  // opts.geo: { latitude, longitude, accuracy }: der Standort ist freigegeben und liefert diese Position. Ohne opts.geo lehnt der Browser die Frage ab.
+  const context = await browser.newContext(Object.assign({ viewport: opts.viewport || { width: 1440, height: 900 }, deviceScaleFactor: opts.dpr || 1,
+    colorScheme: opts.dark ? 'dark' : 'light', hasTouch: !!opts.touch, isMobile: !!opts.mobile }, opts.geo ? { geolocation: opts.geo, permissions: ['geolocation'] } : {}));
   const page = await context.newPage();
+  // opts.serial: { baud, lines, granted }: nachgebauter GPS-Empfänger an einem seriellen Anschluss (Web Serial)
+  if (opts.serial) await page.addInitScript(fakeSerial, opts.serial);
+  // opts.store: Einstellungen, die schon im Browser liegen sollen: { 'gps': {...}, ... }
+  if (opts.store) await page.addInitScript(o => { try { Object.keys(o).forEach(k => { if (localStorage.getItem('alpinav.' + k) === null) localStorage.setItem('alpinav.' + k, JSON.stringify(o[k])); }); } catch (e) { /* kein Speicher */ } }, opts.store);
   const log = { errors: [], warnings: [], requests: {}, external: [] };
   page.on('console', m => { const t = m.type(); if (t === 'error') log.errors.push(m.text()); else if (t === 'warning') log.warnings.push(m.text()); });
   page.on('pageerror', e => log.errors.push('PAGEERROR ' + e.message));
@@ -56,6 +61,13 @@ async function open(opts = {}) {
     if (opts.swisstopo === false) return route.abort('failed');
     const url = route.request().url();
     if (url.includes('/height')) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ height: '1234.5' }) });
+    if (url.includes('/MapServer/identify') && url.includes('esriGeometryEnvelope') && /returnGeometry=true/.test(url)) {
+      // Lufträume in 3D: alle Lufträume einer Ebene samt Umriss
+      count('airspace3d');
+      if (opts.airspace3d === false) return route.abort('failed');
+      const layer = (url.match(/layers=all:([\w.\-]+)/) || [])[1] || '', offset = +((url.match(/offset=(\d+)/) || [0, 0])[1]);
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: offset ? [] : airspaces3d(layer) }) });
+    }
     if (url.includes('/MapServer/identify')) {
       count('identify');
       const line = url.includes('esriGeometryPolyline');
@@ -138,7 +150,9 @@ function openMeteo(url, now = Date.now()) {
   const u = new URL(url), lat = u.searchParams.get('latitude').split(',').map(Number), lon = u.searchParams.get('longitude').split(',').map(Number);
   const vars = (u.searchParams.get('hourly') || '').split(',').filter(Boolean), days = +(u.searchParams.get('forecast_days') || 1);
   const d0 = new Date(now); d0.setUTCHours(0, 0, 0, 0);
-  const time = []; for (let h = 0; h < days * 24; h++) time.push(new Date(d0.getTime() + h * 3600000).toISOString().slice(0, 16));
+  const hours = +(u.searchParams.get('forecast_hours') || 0);
+  if (hours) d0.setUTCHours(new Date(now).getUTCHours());          // forecast_hours: ab der laufenden Stunde
+  const time = []; for (let h = 0; h < (hours || days * 24); h++) time.push(new Date(d0.getTime() + h * 3600000).toISOString().slice(0, 16));
   const out = lat.map((la, i) => {
     const hourly = { time };
     // Norden: tiefe Wolken und mässige Sicht; Alpen und Süden: offen. So entstehen alle Kategorien.
@@ -151,12 +165,92 @@ function openMeteo(url, now = Date.now()) {
       else if (/^wind_speed_/.test(v)) val = 10 + Math.round((la - 45.8) * 10 + (/_(700|600)hPa/.test(v) ? 15 : 0));
       else if (/^wind_direction_/.test(v)) val = Math.round(200 + (lon[i] - 6) * 12) % 360;
       else if (/^temperature_/.test(v)) val = /_(700|600)hPa/.test(v) ? -8 : 3;
+      // Wetter in 3D: im Norden eine tiefe Decke mit Regen im Nordosten, über den Alpen mittelhohe Wolken, im Süden nur Schleierwolken
+      else if (v === 'cloud_cover_mid') val = north ? 20 : mid ? 70 : 0;
+      else if (v === 'cloud_cover_high') val = north ? 0 : mid ? 30 : 60;
+      else if (v === 'precipitation') val = north && lon[i] > 8.4 ? 2.4 : mid && lon[i] > 9.2 ? 0.8 : 0;
+      else if (v === 'snowfall') val = mid && lon[i] > 9.2 ? 0.56 : 0;
+      else if (v === 'freezing_level_height') val = north ? 1900 : mid ? 1500 : 3100;
       else val = null;
-      hourly[v] = time.map(() => val);
+      hourly[v] = time.map((t, h) => (v === 'precipitation' && h >= 3 ? 0 : val));          // ab der vierten Stunde ist es trocken
     }
     return { latitude: la, longitude: lon[i], hourly };
   });
   return JSON.stringify(out.length === 1 ? out[0] : out);
+}
+/* Lufträume mit Umriss, wie sie die Ebenen des BAZL liefern (geometryFormat=geojson) */
+function ringAround(lon, lat, km, n = 72) {
+  const k = Math.cos(lat * Math.PI / 180), out = [];
+  for (let i = 0; i <= n; i++) { const a = (i % n) / n * 2 * Math.PI; out.push([+(lon + Math.cos(a) * km / 111.32 / k).toFixed(6), +(lat + Math.sin(a) * km / 111.32).toFixed(6)]); }
+  return out;
+}
+const boxRing = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+function airspaces3d(layer) {
+  const f = (name, des, lo, lot, hi, hit, geometry) => ({ type: 'Feature', layerBodId: layer, layerName: layer, featureId: des, id: des, geometry,
+    properties: { name, designator: des, loli_value: lo, loli_type: lot, upli_value: hi, upli_type: hit, label: name } });
+  const poly = (...rings) => ({ type: 'Polygon', coordinates: rings });
+  if (/kontrollzonen/.test(layer)) return [
+    f('CTR BERN', 'LSZB', 0, 'AGL', 5500, 'AMSL', poly(ringAround(7.50, 46.91, 9, 480))),                    // sehr viele Punkte: wird ausgedünnt
+    f('CTR ZURICH', 'LSZH', 0, 'AGL', 4500, 'AMSL', { type: 'MultiPolygon', coordinates: [[ringAround(8.55, 47.46, 10)], [ringAround(8.78, 47.36, 3, 24)]] }),
+    f('CTR MEIRINGEN', 'LSMM', 0, 'AGL', 7500, 'AMSL', poly(ringAround(8.11, 46.74, 6)))];
+  if (/nahkontrollbezirke/.test(layer)) return [
+    f('TMA BERN SECTOR 1', 'LSZB-1', 3500, 'AMSL', 100, 'FL', poly(ringAround(7.50, 46.91, 17, 96), ringAround(7.50, 46.91, 9, 48).reverse())),      // mit Loch über der CTR
+    f('TMA BERN SECTOR 2', 'LSZB-2', 5500, 'AMSL', 100, 'FL', poly(boxRing(7.05, 46.68, 7.95, 47.14))),
+    f('TMA ZURICH SECTOR 4', 'LSZH-4', 1000, 'AGL', 195, 'FL', poly(boxRing(8.3, 47.3, 8.9, 47.65))),
+    f('TMA ZURICH SECTOR 14', 'LSZH-14', 110, 'FL', 195, 'FL', poly(boxRing(8.0, 47.0, 9.2, 47.75))),         // Untergrenze über 10 000 ft
+    { type: 'Feature', layerBodId: layer, id: 'ohne', geometry: null, properties: { name: 'TMA OHNE UMRISS', loli_value: 1, loli_type: 'AMSL', upli_value: 2, upli_type: 'AMSL' } }];
+  if (/fluginformationszonen/.test(layer)) return [f('FIZ SAMEDAN', 'LSZS', 0, 'AGL', 13000, 'AMSL', poly(ringAround(9.88, 46.53, 8)))];
+  return [];
+}
+/* Webcams, wie Overpass sie liefert: Punkte, Flächen mit Mittelpunkt, doppelte und unbrauchbare Einträge */
+function webcamElements() {
+  return [
+    { type: 'node', id: 101, lat: 46.9120, lon: 7.4990, tags: { aeroway: 'aerodrome', name: 'Flughafen Bern-Belp', 'contact:webcam': 'https://cams.example.org/belp/aktuell.jpg', ele: '510' } },
+    { type: 'node', id: 102, lat: 46.5720, lon: 8.4150, tags: { mountain_pass: 'yes', name: 'Furkapass', 'contact:webcam': 'https://www.foto-webcam.eu/webcam/furka/', 'camera:direction': 'NE' } },
+    { type: 'way', id: 103, center: { lat: 46.5475, lon: 7.9850 }, tags: { tourism: 'alpine_hut', name: 'Berghaus Jungfraujoch', webcam: 'https://cams.example.org/joch/', ele: '3454' } },
+    { type: 'node', id: 104, lat: 47.3770, lon: 8.5410, tags: { man_made: 'surveillance', surveillance: 'webcam', 'surveillance:type': 'camera', name: 'Zürich Seebecken', website: 'https://cams.example.org/zuerich', 'camera:direction': '135' } },
+    { type: 'node', id: 105, lat: 46.2030, lon: 6.1450, tags: { name: 'Genève Rade', 'contact:webcam': 'https://cams.example.org/kaputt/bild.jpg' } },
+    { type: 'node', id: 106, lat: 46.9121, lon: 7.4992, tags: { name: 'Belp Turm', 'contact:webcam': 'https://cams.example.org/belp/aktuell.jpg' } },                // dieselbe Adresse am selben Ort
+    { type: 'node', id: 107, lat: 46.80, lon: 8.20, tags: { name: 'Ohne Adresse', webcam: 'yes' } },
+    { type: 'node', id: 108, lat: 46.81, lon: 8.21, tags: { name: 'Böse Adresse', 'contact:webcam': 'javascript:alert(1)' } },
+    { type: 'node', id: 109, lat: 52.52, lon: 13.40, tags: { name: 'Berlin', 'contact:webcam': 'https://cams.example.org/berlin.jpg' } },
+    { type: 'node', id: 110, lat: 46.0110, lon: 8.9600, tags: { 'contact:webcam': 'www.cams.example.org/lugano' } },
+    { type: 'relation', id: 111, center: { lat: 46.4950, lon: 9.8390 }, tags: { aerialway: 'station', name: 'Corviglia', 'contact:webcam': 'https://cams.example.org/corviglia/live.jpg;https://cams.example.org/corviglia/zwei.jpg' } }
+  ];
+}
+function webcamsMch() {
+  const desc = (id, pic) => `<table><tr><td><a href="https://www.meteoschweiz.admin.ch/kamera/${id}" target="_blank">Kamera</a></td></tr>${pic ? `<tr><td><img src="https://cams.example.org/mch/${id}.jpg"></td></tr>` : ''}</table>`;
+  return { type: 'FeatureCollection', crs: { type: 'name', properties: { name: 'EPSG:2056' } }, features: [
+    { type: 'Feature', id: 'SAE', geometry: { type: 'Point', coordinates: [2744190, 1234920] }, properties: { station_name: 'Säntis', altitude: '2501.00', description: desc('SAE', true) } },
+    { type: 'Feature', id: 'COV', geometry: { type: 'Point', coordinates: [2783150, 1143520] }, properties: { station_name: 'Piz Corvatsch', altitude: '3294.00', description: desc('COV', false) } },
+    { type: 'Feature', id: 'XXX', geometry: { type: 'Point', coordinates: [2600000, 1200000] }, properties: { station_name: 'Ohne Link', description: '<b>nichts</b>' } }
+  ] };
+}
+/* Nachgebauter GPS-Empfänger für Web Serial: liefert bei der richtigen Geschwindigkeit laufend die Zeilen aus window.__serial.lines, sonst Datenmüll */
+function fakeSerial(cfg) {
+  const enc = new TextEncoder();
+  const st = window.__serial = { opens: [], lines: (cfg.lines || []).slice(), requested: 0, closed: 0 };
+  const make = () => {
+    let timer = 0, opened = 0;
+    const port = { readable: null,
+      open: o => {
+        if (opened) return Promise.reject(new Error('already open'));
+        opened = o.baudRate; st.opens.push(o.baudRate);
+        let i = 0;
+        port.readable = new ReadableStream({
+          start(c) { timer = setInterval(() => { try { c.enqueue(opened === cfg.baud ? enc.encode(st.lines.length ? st.lines[i++ % st.lines.length] + '\r\n' : '') : new Uint8Array([255, 254, 0, 17, 201, 3, 250, 128])); } catch (e) { clearInterval(timer); } }, 60); },
+          cancel() { clearInterval(timer); }
+        });
+        return Promise.resolve();
+      },
+      close: () => { clearInterval(timer); opened = 0; port.readable = null; st.closed++; return Promise.resolve(); } };
+    return port;
+  };
+  const ports = cfg.granted === false ? [] : [make()];
+  Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+    getPorts: () => Promise.resolve(ports.slice()),
+    requestPort: () => { st.requested++; if (!ports.length) ports.push(make()); return Promise.resolve(ports[0]); },
+    addEventListener() {} } });
 }
 async function mockWeather(context, opts, count) {
   const head = { 'access-control-allow-origin': '*' };
@@ -175,9 +269,29 @@ async function mockWeather(context, opts, count) {
     return route.fulfill({ status: 200, contentType: 'text/plain', headers: head, body });
   });
   await context.route(/https:\/\/data\.geo\.admin\.ch\/.*/, route => {
+    if (/messnetz-webcams/.test(route.request().url())) {
+      count('webcams-mch');
+      if (opts.webcams === false || opts.webcamsMch === false) return route.abort('failed');
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify(webcamsMch()) });
+    }
     count('obs');
     if (off) return route.abort('failed');
     return route.fulfill({ status: 200, contentType: 'text/csv', headers: head, body: obsCsv() });
+  });
+  // Webcams aus OpenStreetMap: drei Overpass-Dienste. opts.webcams === false: alle fallen aus, opts.overpassFirst === false: nur der erste.
+  await context.route(/https:\/\/(overpass-api\.de|overpass\.private\.coffee|overpass\.kumi\.systems)\/.*/, route => {
+    const first = /overpass-api\.de/.test(route.request().url());
+    count(first ? 'overpass' : 'overpass-2');
+    if (opts.webcams === false || (first && opts.overpassFirst === false)) return route.abort('failed');
+    const body = route.request().postData() || '';
+    if (route.request().method() !== 'POST' || !/^data=/.test(body) || !/contact%3Awebcam/.test(body)) return route.fulfill({ status: 400, contentType: 'text/plain', headers: head, body: 'bad request' });
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: webcamElements() }) });
+  });
+  // Bilder der Webcams: ein kleines Testbild; Adressen mit «kaputt» liefern einen Fehler
+  await context.route(/https:\/\/(www\.foto-webcam\.eu|cams\.example\.org)\/.*/, route => {
+    count('camimg');
+    if (/kaputt/.test(route.request().url())) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'nicht da' });
+    return route.fulfill({ status: 200, contentType: 'image/png', headers: head, body: TILE_BASE });
   });
   await context.route(/https:\/\/api\.open-meteo\.com\/.*/, route => {
     count('openmeteo');
@@ -352,4 +466,4 @@ async function colorsAt(page, pts) {
   }, { png, pts });
 }
 
-module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE };
+module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d };

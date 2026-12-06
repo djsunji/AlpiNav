@@ -26,8 +26,8 @@
     { id: 'karte', label: 'Landeskarte', layer: 'ch.swisstopo.pixelkarte-farbe', ext: 'jpeg', maxzoom: 19, grad: 'linear-gradient(135deg,#e9efd9,#cfe0b8 55%,#bcd3e6)' },
     { id: 'luftbild', label: 'Luftbild', layer: 'ch.swisstopo.swissimage', ext: 'jpeg', maxzoom: 20, grad: 'linear-gradient(135deg,#31452c,#5b6f48 55%,#8a8f7a)' },
     { id: 'icao', label: 'ICAO-Karte', layer: 'ch.bazl.luftfahrtkarten-icao', ext: 'png', maxzoom: 12, attr: ATTR_BAZL, grad: 'linear-gradient(135deg,#f3ecc9,#d9e6c3 55%,#c3d6ee)' },
-    { id: 'segelflug', label: 'Segelflugkarte', layer: 'ch.bazl.segelflugkarte', ext: 'png', maxzoom: 12, attr: ATTR_BAZL, grad: 'linear-gradient(135deg,#f6f1dc,#e4e9cf 55%,#d2def0)' },
-    { id: 'gefahr', label: 'Gefahrenzonen', title: 'Sperr- und Gefahrenzonenkarte (VBS)', layer: 'ch.vbs.sperr-gefahrenzonenkarte', ext: 'png', maxzoom: 12, attr: '© VBS', grad: 'linear-gradient(135deg,#f1ead0,#dfe6c6 55%,#e9c6c6)' },
+    { id: 'segelflug', label: 'Segelflugkarte', short: 'Segelflug', layer: 'ch.bazl.segelflugkarte', ext: 'png', maxzoom: 12, attr: ATTR_BAZL, grad: 'linear-gradient(135deg,#f6f1dc,#e4e9cf 55%,#d2def0)' },
+    { id: 'gefahr', label: 'Gefahrenzonen', short: 'Gefahren', title: 'Sperr- und Gefahrenzonenkarte (VBS)', layer: 'ch.vbs.sperr-gefahrenzonenkarte', ext: 'png', maxzoom: 12, attr: '© VBS', grad: 'linear-gradient(135deg,#f1ead0,#dfe6c6 55%,#e9c6c6)' },
     { id: 'grau', label: 'Karte grau', layer: 'ch.swisstopo.pixelkarte-grau', ext: 'jpeg', maxzoom: 19, grad: 'linear-gradient(135deg,#f3f3f3,#d2d2d2)' },
     { id: 'relief', label: 'Relief', layer: null, grad: 'linear-gradient(135deg,#b7d3a8,#e6e2b5 45%,#c2a98a 75%,#ffffff)' }
   ];
@@ -67,7 +67,8 @@
     tab: saved.tab || 'gafor',
     gaforAuto: saved.gaforAuto !== false,
     routes3d: saved.routes3d !== false,
-    veil: saved.veil !== false
+    veil: saved.veil !== false,
+    cam: saved.cam === 'normal' || saved.cam === 'schnell' ? saved.cam : 'ruhig'
   };
   if (!BASEMAPS.some(function (b) { return b.id === settings.basemap; })) settings.basemap = 'karte';
   var basemapWanted = null;      // gespeicherte Grundkarte, solange wegen fehlender swisstopo-Verbindung das Relief gezeigt wird
@@ -185,6 +186,7 @@
     settings.veil = !!on; saveSettings();
     var box = $('veil'); if (box) box.checked = settings.veil;
     if (map) ['veil', 'veil-edge'].forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', settings.veil ? 'visible' : 'none'); });
+    L.emit('veil', settings.veil);
   }
 
   function buildStyle() {
@@ -291,15 +293,77 @@
     addIcon('ap-field', airport('#0b3d91', 5.6, 2.2, 3));
     addIcon('ap-grass', airport('#0b3d91', 5.6, 2.2, 0));
     addIcon('ap-mil', airport('#8c1d40', 7, 2.6, 3.8));
-    var shield = function (fill) {
-      return drawIcon(28, 20, function (x) {
-        rounded(x, 1, 1, 26, 18, 5); x.fillStyle = fill; x.fill(); x.lineWidth = 1.6; x.strokeStyle = '#ffffff'; x.stroke();
-      });
-    };
-    var sopt = { stretchX: [[14, 42]], stretchY: [[12, 28]], content: [10, 6, 46, 34] };
-    addIcon('shield-n', shield(COLOR.route), sopt);
-    addIcon('shield-p', shield(COLOR.pass), sopt);
-    ['O', 'D', 'M', 'X'].forEach(function (c) { addIcon('shield-' + c, shield(COLOR[c]), sopt); });
+  }
+  /* Routenschilder: kleine weisse Kästchen wie auf der GAFOR-Karte. Links die Nummer der Route, daneben die Kategorie als farbiges Feld:
+   * herausgezoomt nur die der gewählten Zeit, aus der Nähe alle drei Zeiten und die Referenzhöhe. Jedes Schild ist ein eigenes Bild,
+   * sein Name beschreibt den Inhalt («rs|52|OMM|0|s»); die Karte fragt danach, sobald sie es braucht. */
+  var SHIELD_FONT = '"Helvetica Neue", Arial, "Segoe UI", Roboto, "Noto Sans", system-ui, sans-serif', SHIELD_SCALE = 3;
+  function shieldName(r, size) {          // size: 't' winzig (nur die Nummer), 's' klein (Nummer und Kategorie), 'l' gross (alle drei Zeiten und die Referenzhöhe)
+    if (r.kind !== 'gafor') return 'rs|' + r.id + '|p|0|' + size;
+    var c = gafor.cats[r.id] || [];
+    return 'rs|' + r.id + '|' + [0, 1, 2].map(function (i) { return /^[ODMX]$/.test(c[i] || '') ? c[i] : '-'; }).join('') + '|' + period + '|' + size;
+  }
+  function shieldTiny(r, isPass, cat) {      // ganz herausgezoomt: nur die Nummer, unten ein Strich in der Farbe der Kategorie
+    var S = SHIELD_SCALE, M = 2, H = 14, c = document.createElement('canvas'), x = c.getContext('2d'), font = '700 9.5px ' + SHIELD_FONT;
+    x.font = font; var w = Math.ceil(x.measureText(r.id).width) + 7;
+    c.width = (w + 2 * M) * S; c.height = (H + 2 * M) * S;
+    x = c.getContext('2d'); x.scale(S, S); x.translate(M, M);
+    x.save(); x.shadowColor = 'rgba(10, 20, 35, .3)'; x.shadowBlur = 1.8 * S; x.shadowOffsetY = 0.5 * S; rounded(x, 0.5, 0.5, w - 1, H - 1, 3.5); x.fillStyle = '#ffffff'; x.fill(); x.restore();
+    x.save(); rounded(x, 0.5, 0.5, w - 1, H - 1, 3.5); x.clip(); x.fillStyle = COLOR[cat] || (isPass ? COLOR.pass : COLOR.route); x.fillRect(0, H - 3.2, w, 3.2); x.restore();
+    rounded(x, 0.5, 0.5, w - 1, H - 1, 3.5); x.lineWidth = 1; x.strokeStyle = 'rgba(15, 28, 46, .55)'; x.stroke();
+    x.font = font; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillStyle = isPass ? COLOR.pass : COLOR.ink; x.fillText(r.id, w / 2, (H - 3) / 2 + 0.7);
+    return x.getImageData(0, 0, c.width, c.height);
+  }
+  function shieldImage(name) {
+    var p = String(name).split('|'), r = routeById[p[1]];
+    if (!r || p.length !== 5) return null;
+    var isPass = r.kind !== 'gafor', cats = isPass ? '---' : p[2], per = clamp(+p[3] || 0, 0, 2), large = p[4] === 'l', has = /[ODMX]/.test(cats);
+    if (p[4] === 't') return shieldTiny(r, isPass, cats.charAt(per));
+    var S = SHIELD_SCALE, M = 3, H = 18, c = document.createElement('canvas'), x = c.getContext('2d');
+    var numFont = '700 11px ' + SHIELD_FONT, altFont = '600 9px ' + SHIELD_FONT, catFont = '800 8.5px ' + SHIELD_FONT;
+    x.font = numFont; var numW = Math.ceil(x.measureText(r.id).width);
+    var alt = large ? String(routeAltFt(r)) : '', altW = 0;
+    if (alt) { x.font = altFont; altW = Math.ceil(x.measureText(alt).width) + 5; }
+    var cells = has ? (large ? [0, 1, 2] : [per]) : [], BIG = 11, SMALL = 7.5, cellW = 0;
+    cells.forEach(function (i, k) { cellW += (i === per ? BIG : SMALL) + (k ? 2 : 0); });
+    var bar = has ? 0 : 3.5, w = Math.ceil(bar + 5 + numW + (cells.length ? 4 + cellW : 0) + altW + (cells.length && !altW ? 3.5 : 5));
+    c.width = (w + 2 * M) * S; c.height = (H + 2 * M) * S;
+    x = c.getContext('2d'); x.scale(S, S); x.translate(M, M);
+    // Kästchen mit feinem Rand und Schlagschatten, damit es sich von jedem Kartenbild abhebt
+    x.save(); x.shadowColor = 'rgba(10, 20, 35, .34)'; x.shadowBlur = 2.6 * S; x.shadowOffsetY = 0.7 * S;
+    rounded(x, 0.5, 0.5, w - 1, H - 1, 4.5); x.fillStyle = '#ffffff'; x.fill(); x.restore();
+    rounded(x, 0.5, 0.5, w - 1, H - 1, 4.5); x.lineWidth = 1; x.strokeStyle = 'rgba(15, 28, 46, .58)'; x.stroke();
+    var ink = isPass ? COLOR.pass : COLOR.ink, cx = 5;
+    if (bar) {        // ohne Kategorie: ein Farbstreifen in der Farbe der Linie
+      x.save(); rounded(x, 0.5, 0.5, w - 1, H - 1, 4.5); x.clip(); x.fillStyle = isPass ? COLOR.pass : COLOR.route; x.fillRect(0, 0, bar + 0.5, H); x.restore();
+      cx += bar;
+    }
+    x.textBaseline = 'middle'; x.textAlign = 'left';
+    x.font = numFont; x.fillStyle = ink; x.fillText(r.id, cx, H / 2 + 0.6); cx += numW + 4;
+    cells.forEach(function (i) {
+      var k = cats.charAt(i), cur = i === per, size = cur ? BIG : SMALL, y = (H - size) / 2;
+      rounded(x, cx, y, size, size, cur ? 2.4 : 1.8);
+      x.fillStyle = COLOR[k] || '#c9d0d8'; x.globalAlpha = cur ? 1 : 0.78; x.fill(); x.globalAlpha = 1;
+      if (cur && COLOR[k]) { x.font = catFont; x.textAlign = 'center'; x.fillStyle = k === 'D' || k === 'M' ? '#1b1f24' : '#ffffff'; x.fillText(k, cx + size / 2, H / 2 + 0.6); x.textAlign = 'left'; }
+      cx += size + 2;
+    });
+    if (alt) { x.font = altFont; x.fillStyle = 'rgba(15, 28, 46, .66)'; x.fillText(alt, cx + (cells.length ? 2 : 0), H / 2 + 0.6); }
+    return x.getImageData(0, 0, c.width, c.height);
+  }
+  function needShield(e) {
+    var id = e && e.id;
+    if (!map || typeof id !== 'string' || id.indexOf('rs|') !== 0 || map.hasImage(id)) return;
+    try { var im = shieldImage(id); if (im) map.addImage(id, im, { pixelRatio: SHIELD_SCALE }); } catch (err) { /* ohne Schild bleibt die Linie */ }
+  }
+  var shieldSweep = 0;
+  function sweepShields() {      // Schilder früherer Wetterlagen wegräumen, sobald die neuen gezeichnet sind
+    clearTimeout(shieldSweep);
+    shieldSweep = setTimeout(function () {
+      if (!map || !map.listImages) return;
+      var keep = {};
+      DATA.routes.forEach(function (r) { ['t', 's', 'l'].forEach(function (k) { keep[shieldName(r, k)] = 1; }); });
+      try { map.listImages().forEach(function (id) { if (id.indexOf('rs|') === 0 && !keep[id]) map.removeImage(id); }); } catch (e) { /* bleibt liegen */ }
+    }, 6000);
   }
 
   /* ---------- Daten als GeoJSON ---------- */
@@ -336,7 +400,7 @@
   function routeLabelData() {
     return fc(DATA.routes.map(function (r) {
       var st = r.kind === 'gafor' ? statusOf(r.id) : '';
-      return pt(r.mid[0], r.mid[1], { id: r.id, kind: r.kind, status: st, label: st ? r.id + ' ' + st : r.id });
+      return pt(r.mid[0], r.mid[1], { id: r.id, kind: r.kind, status: st, label: st ? r.id + ' ' + st : r.id, imgT: shieldName(r, 't'), img: shieldName(r, 's'), imgL: shieldName(r, 'l') });
     }));
   }
   function lakeData() {
@@ -366,10 +430,10 @@
     map.addSource('peaks', { type: 'geojson', data: poiData(DATA.peaks, 'peak') });
     map.addSource('airports', { type: 'geojson', data: airportData() });
 
-    var W = ['interpolate', ['linear'], ['zoom'], 6, 2.4, 9, 3.8, 12, 5.6, 15, 8];
-    var WP = ['interpolate', ['linear'], ['zoom'], 6, 1.8, 9, 2.8, 12, 4.2, 15, 6];
-    var WC = ['interpolate', ['linear'], ['zoom'], 6, 4.6, 9, 6.4, 12, 8.6, 15, 11.4];
-    var WCP = ['interpolate', ['linear'], ['zoom'], 6, 3.6, 9, 5, 12, 6.8, 15, 9];
+    var W = ['interpolate', ['linear'], ['zoom'], 5.5, 1.7, 7, 2.5, 9, 3.6, 12, 5.4, 15, 8];
+    var WP = ['interpolate', ['linear'], ['zoom'], 6, 1.6, 9, 2.6, 12, 4.2, 15, 6];
+    var WC = ['interpolate', ['linear'], ['zoom'], 5.5, 3.1, 7, 4.3, 9, 5.8, 12, 8.2, 15, 11.4];
+    var WCP = ['interpolate', ['linear'], ['zoom'], 6, 3.2, 9, 4.6, 12, 6.8, 15, 9];
     var WG = ['interpolate', ['linear'], ['zoom'], 6, 11, 9, 14, 12, 18, 15, 22];
     var OFF = ['interpolate', ['linear'], ['zoom'], 6, ['*', ['get', 'lane'], 5.2], 9, ['*', ['get', 'lane'], 7], 12, ['*', ['get', 'lane'], 9.2], 15, ['*', ['get', 'lane'], 12]];
     var vis = function (id) { return settings.show[id] ? 'visible' : 'none'; };
@@ -381,7 +445,7 @@
     map.addLayer({ id: 'route-casing-pass', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'pass'], layout: lineLayout('passroutes'),
       paint: { 'line-color': '#ffffff', 'line-width': WCP, 'line-opacity': 0.92, 'line-offset': OFF } });
     map.addLayer({ id: 'route-casing-gafor', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'gafor'], layout: lineLayout('gafor'),
-      paint: { 'line-color': '#0d1727', 'line-width': WC, 'line-opacity': 0.92, 'line-offset': OFF } });
+      paint: { 'line-color': '#14233a', 'line-width': WC, 'line-opacity': 0.92, 'line-offset': OFF } });
     map.addLayer({ id: 'route-line-pass', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'pass'],
       layout: { 'line-join': 'round', 'line-cap': 'butt', visibility: vis('passroutes') },
       paint: { 'line-color': COLOR.pass, 'line-width': WP, 'line-dasharray': [2.2, 1.3], 'line-offset': OFF } });
@@ -409,7 +473,7 @@
           'icon-image': major ? 'place-1' : 'place-2',
           'text-field': ['get', 'name'],
           'text-font': [major ? BOLD : REG],
-          'text-size': major ? 13.5 : ['case', ['==', ['get', 'rank'], 2], 12.2, 11.6],
+          'text-size': major ? ['interpolate', ['linear'], ['zoom'], 5.6, 11.6, 7.2, 13.5] : ['case', ['==', ['get', 'rank'], 2], 12.2, 11.6],
           'text-variable-anchor': ['top', 'bottom', 'left', 'right', 'top-left', 'top-right'], 'text-radial-offset': 0.6, 'text-justify': 'auto',
           'text-max-width': 8, 'symbol-sort-key': ['get', 'rank'], 'text-padding': major ? 2 : 3,
           'icon-allow-overlap': !!major, 'icon-ignore-placement': !!major
@@ -447,7 +511,7 @@
       layout: {
         visibility: vis('airports'),
         'icon-image': ['case', ['==', ['get', 'cls'], 'mil'], 'ap-mil', ['==', ['get', 'major'], 1], 'ap-major', ['==', ['get', 'paved'], 1], 'ap-field', 'ap-grass'],
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.7, 7.5, 0.82, 10, 1],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 5.4, 0.5, 6.4, 0.62, 7.5, 0.8, 10, 1],
         'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'viewport',
         'icon-allow-overlap': true,
         'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'major'], 1], ['get', 'icao'], ''], 8.6, ['get', 'icao'],
@@ -462,27 +526,42 @@
     var shieldLayout = function (toggle) {
       return {
         visibility: vis(toggle),
-        'icon-image': ['case', ['==', ['get', 'kind'], 'pass'], 'shield-p', ['==', ['get', 'status'], ''], 'shield-n', ['concat', 'shield-', ['get', 'status']]],
-        'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 5, 2, 5],
-        'text-field': ['get', 'label'], 'text-font': [BOLD], 'text-size': ['interpolate', ['linear'], ['zoom'], 5.6, 8.6, 7.4, 11.6], 'text-letter-spacing': 0.02,
-        'icon-allow-overlap': true, 'text-allow-overlap': true
+        'icon-image': ['step', ['zoom'], ['get', 'imgT'], SHIELD_SMALL, ['get', 'img'], SHIELD_LARGE, ['get', 'imgL']],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 5.4, 0.92, 6.4, 1, 6.6, 0.86, 7.6, 1, 12, 1.12],
+        'icon-allow-overlap': true          // die Schilder stehen immer; Namen von Orten und Flugplätzen weichen ihnen aus
       };
     };
-    map.addLayer({ id: 'route-shield-pass', type: 'symbol', source: 'route-labels', minzoom: 7.6, filter: ['==', ['get', 'kind'], 'pass'],
-      layout: shieldLayout('passroutes'), paint: { 'text-color': '#ffffff' } });
-    map.addLayer({ id: 'route-shield-gafor', type: 'symbol', source: 'route-labels', filter: ['==', ['get', 'kind'], 'gafor'],
-      layout: shieldLayout('gafor'), paint: { 'text-color': ['match', ['get', 'status'], ['D', 'M'], '#1b1f24', '#ffffff'] } });
+    map.addLayer({ id: 'route-shield-pass', type: 'symbol', source: 'route-labels', minzoom: 7.6, filter: ['==', ['get', 'kind'], 'pass'], layout: shieldLayout('passroutes') });
+    map.addLayer({ id: 'route-shield-gafor', type: 'symbol', source: 'route-labels', filter: ['==', ['get', 'kind'], 'gafor'], layout: shieldLayout('gafor') });
   }
+  var SHIELD_SMALL = 6.5, SHIELD_LARGE = 8.7;          // ab diesen Zoomstufen zeigen die Schilder die Kategorie, dann alle drei Zeiten und die Referenzhöhe
 
   function refreshRouteStatus() {
     if (!map || !map.getSource('routes')) return;
     map.getSource('routes').setData(routeLineData());
     map.getSource('route-labels').setData(routeLabelData());
+    sweepShields();
     sync3d();
   }
 
   /* ---------- Routen in 3D: Band auf der Höhe der Route, darunter ein Vorhang bis zum Boden ---------- */
   var R3 = window.AlpiRoute3D || null;
+  /* Ebenen, die MapLibre auf das Gelände legt (Flächen, Linien, Rasterbilder), müssen alle vor der ersten anderen Ebene stehen. Nur dann
+   * kommen sie in ein einziges Bild je Geländekachel, das von Bild zu Bild stehen bleibt. Eine Kreis-, Symbol- oder eigene Ebene dazwischen
+   * teilt den Stapel, und jede Geländekachel wird in jedem Bild neu gezeichnet: die Karte ruckelt. Wer eine solche Ebene hinzufügt,
+   * setzt sie darum vor die Ebene, die diese Funktion nennt. */
+  var DRAPED = { background: 1, fill: 1, line: 1, raster: 1, hillshade: 1, 'color-relief': 1 };
+  function drapeBefore() {
+    var order = map && map.getLayersOrder ? map.getLayersOrder() : [];
+    for (var i = 0; i < order.length; i++) { var l = map.getLayer(order[i]); if (l && !DRAPED[l.type]) return order[i]; }
+    return undefined;
+  }
+  /* Zahl der Stapel, wie MapLibre sie bildet: 1 ist richtig */
+  function drapeStacks() {
+    var order = map && map.getLayersOrder ? map.getLayersOrder() : [], n = 0, prev = false;
+    order.forEach(function (id) { var l = map.getLayer(id); if (!l) return; var d = !!DRAPED[l.type]; if (d && !prev) n++; prev = d; });
+    return n;
+  }
   function in3d() { return !!(R3 && R3.ready() && dem && settings.routes3d); }
   /* Höhe des Bands in Fuss: die amtliche Referenzhöhe, bei den inoffiziellen Passrouten der höchste Punkt, auf volle 100 ft gerundet */
   function routeAltFt(r) {
@@ -527,9 +606,9 @@
   function sync3d() {
     if (!R3 || !R3.ready()) return;
     var on = in3d();
-    R3.enable(on);
+    R3.enable(!!dem);               // die Ebene selbst bleibt an: auch die eigene Position und die Lufträume zeichnen damit
     applyRouteOpacity();
-    if (!on) return;
+    if (!on) { R3.set('gafor', []); R3.set('sel', []); return; }
     var paths = [];
     DATA.routes.forEach(function (r) {
       if (settings.show[r.kind === 'gafor' ? 'gafor' : 'passroutes']) paths = paths.concat(route3dPaths(r, false));
@@ -552,10 +631,7 @@
     ['route-line-gafor', 'route-line-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, line[0], line[1]] : line[2]); });
     ['route-casing-gafor', 'route-casing-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, casing[0], casing[1]] : casing[2]); });
     map.setPaintProperty('route-glow', 'line-opacity', air ? 0.6 : 0.95);
-    ['route-shield-gafor', 'route-shield-pass'].forEach(function (l) {
-      map.setPaintProperty(l, 'icon-opacity', selectedRoute ? ['case', isSel, 1, 0.6] : 1);
-      map.setPaintProperty(l, 'text-opacity', selectedRoute ? ['case', isSel, 1, 0.75] : 1);
-    });
+    ['route-shield-gafor', 'route-shield-pass'].forEach(function (l) { map.setPaintProperty(l, 'icon-opacity', selectedRoute ? ['case', isSel, 1, 0.62] : 1); });
   }
 
   /* ---------- Ansicht ---------- */
@@ -563,12 +639,56 @@
   function panelPadding() {       // der Kartenmittelpunkt liegt in der Mitte der sichtbaren Fläche neben dem Bedienfeld
     return { top: 0, right: 0, bottom: 0, left: wide() ? (settings.panel ? 440 : 68) : 0 };
   }
+  /* ---------- Kameraführung: jede Fahrt der Kamera läuft über diese Helfer, ruhig und mit weichem Anfahren und Abbremsen ---------- */
+  var CAM_PACE = { ruhig: 1.5, normal: 1, schnell: 0.65 };          // Faktor auf die Dauer aller Fahrten
+  var WHEEL = { ruhig: [1 / 640, 1 / 140], normal: [1 / 450, 1 / 100], schnell: [1 / 330, 1 / 80] };      // Zoom je Schritt am Mausrad und am Trackpad
+  function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function calm() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  function camMs(ms) { return calm() ? 0 : Math.round(ms * (CAM_PACE[settings.cam] || CAM_PACE.ruhig)); }
+  /* Dauer einer Fahrt zu einem Ort: wächst mit der Strecke (in Bildschirmbreiten) und mit dem Unterschied im Zoom */
+  function travelMs(center, zoom) {
+    var c = map.getCenter(), z = map.getZoom(), zt = (zoom === undefined || zoom === null) ? z : zoom;
+    var kmPerScreen = 40075 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, Math.min(z, zt)) * (map.getContainer().clientWidth || 1000) / 512;
+    var screens = center ? hav([c.lng, c.lat], center) / Math.max(1, kmPerScreen) : 0;
+    return clamp(1100 + 700 * Math.min(4, screens) + 380 * Math.abs(zt - z), 1200, 3800);
+  }
+  function camOpts(o, ms) { return Object.assign({ duration: camMs(ms), easing: easeInOut, essential: true }, o); }
+  var kam = {
+    fly: function (o, ms) {          // ohne Dauer: nach Strecke bemessen
+      var c = o.center ? (Array.isArray(o.center) ? o.center : [o.center.lng, o.center.lat]) : null;
+      map.flyTo(Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? travelMs(c, o.zoom) : ms)));
+    },
+    ease: function (o, ms) { map.easeTo(camOpts(o, ms === undefined ? 1100 : ms)); },
+    fit: function (bounds, o, ms) { map.fitBounds(bounds, Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? 1900 : ms))); },
+    ms: camMs, easing: easeInOut, pace: function () { return settings.cam; }
+  };
+  function applyPace() {
+    if (!map) return;
+    var w = WHEEL[settings.cam] || WHEEL.ruhig;
+    try {
+      map.scrollZoom.setWheelZoomRate(w[0]); map.scrollZoom.setZoomRate(w[1]);
+      // Nachlauf beim Loslassen: weniger Schwung, damit die Karte nicht davonschiesst
+      map.dragPan.enable({ linearity: 0.2, maxSpeed: settings.cam === 'schnell' ? 1400 : settings.cam === 'normal' ? 1100 : 850, deceleration: 2200 });
+    } catch (e) { /* Vorgaben der Karte bleiben */ }
+  }
+  function setCamPace(p) {
+    settings.cam = CAM_PACE[p] ? p : 'ruhig'; saveSettings(); applyPace();
+    var seg = $('cam-seg');
+    if (seg) Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-cam') === settings.cam)); });
+    L.emit('cam-pace', settings.cam);
+  }
+
   var CH_EXTREMES = [[5.956, 46.13], [6.87, 47.5], [7.56, 47.6], [8.57, 47.808], [9.67, 47.55], [10.492, 46.61], [10.13, 46.22], [9.02, 45.818], [7.04, 45.87], [6.14, 46.2]];
   function homeCamera() {
     // Schrägansicht, in der die ganze Schweiz neben dem Bedienfeld Platz hat: Zoom und Mitte schrittweise anpassen.
     var pad = panelPadding(), box = map.getContainer();
     var w = box.clientWidth, h = box.clientHeight;
-    var area = { l: pad.left + 22, r: w - 58, t: wide() ? 70 : 104, b: h - (wide() ? 70 : 132) };
+    var area = { l: pad.left + 22, r: w - 58, t: 70, b: h - 70 };
+    if (!wide()) {       // am Handy: unter den Knöpfen am rechten Rand, dafür über die ganze Breite
+      var col = box.querySelector('.maplibregl-ctrl-top-right'), colBottom = col ? col.getBoundingClientRect().bottom - box.getBoundingClientRect().top : 104;
+      area = { l: 8, r: w - 8, t: clamp(colBottom - 70, 104, h * 0.5), b: h - 152 };          // die Knöpfe stehen rechts oben: dort liegt nur Ausland, die Schweiz darf darum etwas unter ihre Unterkante reichen
+      if (area.b - area.t < 150) area.t = Math.max(104, area.b - 150);
+    }
     var keep = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
     var cam = { center: [8.22, 46.8], zoom: 9, pitch: 50, bearing: 0, padding: pad };
     for (var i = 0; i < 160; i++) {
@@ -587,7 +707,7 @@
   }
   function goHome(animate) {
     var cam = homeCamera();
-    if (animate === false) map.jumpTo(cam); else map.flyTo(Object.assign({ duration: 1400 }, cam));
+    if (animate === false) map.jumpTo(cam); else kam.fly(cam, 2000);
   }
 
   /* ---------- Popups ---------- */
@@ -607,7 +727,7 @@
       var dy = r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
       if (r.height > bottom - top) dy = r.top - top;         // höher als der Platz: oben bündig
       if (r.width > right - left) dx = r.left - left;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) map.panBy([dx, dy], { duration: 320 });
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) map.panBy([dx, dy], { duration: camMs(420), easing: easeInOut });
     }, 140);
   }
   function openPopup(lngLat, node, offset) {
@@ -734,8 +854,8 @@
     L.emit('route-selected', r);
     if (r && opts.fly !== false && map) {
       closePopup();
-      map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]],
-        { padding: { top: wide() ? 90 : 110, right: 70, bottom: wide() ? 340 : 330, left: 40 }, pitch: 42, bearing: 0, maxZoom: 11.5, duration: 1500 });
+      kam.fit([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]],
+        { padding: { top: wide() ? 90 : 110, right: 70, bottom: wide() ? 340 : 330, left: 40 }, pitch: 42, bearing: 0, maxZoom: 11.5 }, 1900);
     }
     if (r && opts.reveal) {
       var row = document.querySelector('.route-row[data-id="' + r.id + '"]');
@@ -1093,30 +1213,53 @@
 
   /* ---------- Karte-Tab ---------- */
   function setBasemap(id) {
+    if (!BASEMAPS.some(function (b) { return b.id === id; })) return;
     basemapWanted = null;
     settings.basemap = id; saveSettings();
+    var radio = document.querySelector('#basemaps input[value="' + id + '"]'); if (radio) radio.checked = true;
     if (!map) return;
     BASEMAPS.forEach(function (b) { if (b.layer && map.getLayer('bm-' + b.id)) map.setLayoutProperty('bm-' + b.id, 'visibility', b.id === id ? 'visible' : 'none'); });
     if (map.getLayer('lake-labels')) map.setLayoutProperty('lake-labels', 'visibility', lakeLabelVis());
+    L.emit('basemap', id);
+  }
+  function setOverlay(id, on) {
+    if (!OVERLAYS.some(function (o) { return o.id === id; })) return;
+    settings.overlays[id] = !!on; saveSettings();
+    if (map && map.getLayer('ov-' + id)) map.setLayoutProperty('ov-' + id, 'visibility', on ? 'visible' : 'none');
+    var box = document.querySelector('#overlays input[data-ov="' + id + '"]'); if (box) box.checked = !!on;
+    L.emit('overlay', id, !!on);
+  }
+  function setShow(id, on) {
+    var t = POI_TOGGLES.filter(function (x) { return x.id === id; })[0]; if (!t) return;
+    settings.show[id] = !!on; saveSettings();
+    if (map) t.layers.forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none'); });
+    if (id === 'gafor' || id === 'passroutes') sync3d();
+    var box = document.querySelector('#poi-toggles input[data-poi="' + id + '"]'); if (box) box.checked = !!on;
+    L.emit('show', id, !!on);
+  }
+  function setRoutes3d(on) {
+    settings.routes3d = !!on; saveSettings(); sync3d(); renderRouteCard();
+    var box = $('routes3d'); if (box) box.checked = settings.routes3d;
+    L.emit('routes3d', in3d());
+  }
+  /* Vorschaubild einer Grundkarte: eine Kachel am Thunersee, darunter ein Farbverlauf für den Fall, dass sie nicht lädt */
+  function basemapThumb(b) {
+    return (b.layer && !ARTIFACT ? 'url("https://wmts.geo.admin.ch/1.0.0/' + b.layer + '/default/current/3857/' + THUMB + '.' + b.ext + '"), ' : '') + b.grad;
   }
   function setupMapTab() {
     var bm = $('basemaps');
     (ARTIFACT ? [] : BASEMAPS).forEach(function (b) {
-      var img = b.layer ? 'url("https://wmts.geo.admin.ch/1.0.0/' + b.layer + '/default/current/3857/' + THUMB + '.' + b.ext + '"), ' : '';
       var input = el('input', { type: 'radio', name: 'basemap', value: b.id });
       if (b.id === settings.basemap) input.checked = true;
       if (b.id === 'relief' && !dem) input.disabled = true;
       input.addEventListener('change', function () { if (input.checked) setBasemap(b.id); });
-      bm.appendChild(el('label', { title: b.title || b.label }, [input, el('span', { class: 'sw', style: 'background-image:' + img + b.grad }), el('span', { class: 'nm', text: b.label })]));
+      bm.appendChild(el('label', { title: b.title || b.label }, [input, el('span', { class: 'sw', style: 'background-image:' + basemapThumb(b) }), el('span', { class: 'nm', text: b.label })]));
     });
     var ov = $('overlays');
     (ARTIFACT ? [] : OVERLAYS).forEach(function (o) {
-      var input = el('input', { type: 'checkbox' });
+      var input = el('input', { type: 'checkbox', 'data-ov': o.id });
       input.checked = !!settings.overlays[o.id];
-      input.addEventListener('change', function () {
-        settings.overlays[o.id] = input.checked; saveSettings();
-        if (map && map.getLayer('ov-' + o.id)) map.setLayoutProperty('ov-' + o.id, 'visibility', input.checked ? 'visible' : 'none');
-      });
+      input.addEventListener('change', function () { setOverlay(o.id, input.checked); });
       ov.appendChild(el('label', null, [input, el('span', { text: o.label }), el('small', { text: o.hint })]));
     });
     var op = $('ov-opacity'), opOut = $('ov-opacity-out');
@@ -1150,20 +1293,20 @@
       veilBox.addEventListener('change', function () { setVeil(veilBox.checked); });
     }
     $('view-home').addEventListener('click', function () { goHome(true); });
-    $('view-top').addEventListener('click', function () { map.easeTo({ pitch: 0, bearing: 0, duration: 800 }); });
-    $('view-tilt').addEventListener('click', function () { map.easeTo({ pitch: 62, duration: 800 }); });
+    $('view-top').addEventListener('click', function () { kam.ease({ pitch: 0, bearing: 0 }, 1100); });
+    $('view-tilt').addEventListener('click', function () { kam.ease({ pitch: 62 }, 1100); });
+    var camSeg = $('cam-seg');
+    if (camSeg) Array.prototype.forEach.call(camSeg.querySelectorAll('button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-cam') === settings.cam));
+      b.addEventListener('click', function () { setCamPace(b.getAttribute('data-cam')); });
+    });
   }
   function setupPoiToggles() {
     var box = $('poi-toggles'); clear(box);
     POI_TOGGLES.forEach(function (t) {
       var input = el('input', { type: 'checkbox', 'data-poi': t.id });
       input.checked = !!settings.show[t.id];
-      input.addEventListener('change', function () {
-        settings.show[t.id] = input.checked; saveSettings();
-        t.layers.forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', input.checked ? 'visible' : 'none'); });
-        if (t.id === 'gafor' || t.id === 'passroutes') sync3d();
-        L.emit('show', t.id, input.checked);
-      });
+      input.addEventListener('change', function () { setShow(t.id, input.checked); });
       var ico;
       if (t.icon && ICON_URL[t.icon]) ico = el('span', { class: 'ico' }, [el('img', { src: ICON_URL[t.icon], alt: '', width: '20', height: '20', style: 'object-fit:contain' })]);
       else ico = el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:0;border-top:4px ' + (t.dashed ? 'dashed ' : 'solid ') + t.swatch + ';border-radius:2px' })]);
@@ -1172,7 +1315,7 @@
     // Routen auf ihrer Höhe in der Luft statt nur als Linie am Boden
     var air = el('input', { type: 'checkbox', id: 'routes3d' });
     air.checked = !!settings.routes3d; air.disabled = !dem || !R3;
-    air.addEventListener('change', function () { settings.routes3d = air.checked; saveSettings(); sync3d(); renderRouteCard(); L.emit('routes3d', in3d()); });
+    air.addEventListener('change', function () { setRoutes3d(air.checked); });
     box.appendChild(el('label', { title: 'GAFOR-Routen auf ihrer Referenzhöhe und die geplante Route auf ihrer Flughöhe zeigen, mit einem Vorhang bis zum Boden' }, [air,
       el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:11px;border-top:4px solid ' + COLOR.route + ';border-radius:2px;background:linear-gradient(' + COLOR.route + '55,' + COLOR.route + '08)' })]),
       el('span', { text: 'Routen in 3D auf ihrer Höhe' })]));
@@ -1182,6 +1325,7 @@
     Array.prototype.forEach.call($('unit-seg').querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-unit') === settings.unit)); });
     if (map) ['peaks', 'passes'].forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, 'text-field', elevField()); });
     renderRouteList(); renderRouteCard(); closePopup();
+    L.emit('unit', settings.unit);
   }
 
   /* ---------- Bedienfeld, Bereiche, Darstellung, Hinweis ---------- */
@@ -1313,11 +1457,11 @@
     var x0 = 180, y0 = 90, x1 = -180, y1 = -90;
     l.ring.forEach(function (c) { x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0]); y1 = Math.max(y1, c[1]); });
     closePopup();
-    map.fitBounds([[x0, y0], [x1, y1]], { padding: { top: 90, right: 70, bottom: 90, left: 70 }, pitch: 45, bearing: 0, maxZoom: 12.5, duration: 1600 });
+    kam.fit([[x0, y0], [x1, y1]], { padding: { top: 90, right: 70, bottom: 90, left: 70 }, pitch: 45, bearing: 0, maxZoom: 12.5 }, 1900);
   }
   function flyToPoint(lon, lat, zoom) {
     if (!wide()) setPanel(false);
-    map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), zoom), pitch: Math.max(map.getPitch(), 55), duration: 1600 });
+    kam.fly({ center: [lon, lat], zoom: Math.max(map.getZoom(), zoom), pitch: Math.max(map.getPitch(), 55) });
   }
   function localSearch(q, onlyPoints) {
     var n = norm(q); if (!n) return [];
@@ -1430,9 +1574,9 @@
   }
 
   /* ---------- Karte: Bedienelemente und Ereignisse ---------- */
-  function ButtonControl(defs) { this.defs = defs; }
+  function ButtonControl(defs, cls) { this.defs = defs; this.cls = cls || ''; }
   ButtonControl.prototype.onAdd = function () {
-    var box = el('div', { class: 'maplibregl-ctrl maplibregl-ctrl-group' });
+    var box = el('div', { class: 'maplibregl-ctrl maplibregl-ctrl-group' + (this.cls ? ' ' + this.cls : '') });
     this.defs.forEach(function (d) {
       var b = el('button', { type: 'button', title: d.title, 'aria-label': d.title, class: d.text ? 'txt' : '' });
       if (d.text) b.textContent = d.text;
@@ -1452,7 +1596,9 @@
 
   var HIT = ['airports', 'peaks', 'passes', 'places-major', 'places', 'route-shield-gafor', 'route-shield-pass', 'route-line-gafor', 'route-line-pass'];
   var EXTRA_HIT = [];          // Ebenen anderer Teile (Wetterstationen, Wegpunkte), über denen der Zeiger zur Hand wird
+  var EXTRA_TEST = [];         // dasselbe für Dinge, die keine Kartenebene sind (Lufträume in der Luft): Funktionen (Bildpunkt) -> wahr oder falsch
   function extraHitAt(point) {
+    if (EXTRA_TEST.some(function (fn) { try { return !!fn(point); } catch (e) { return false; } })) return true;
     var layers = EXTRA_HIT.filter(function (l) { return map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none'; });
     if (!layers.length) return false;
     return map.queryRenderedFeatures([[point.x - 7, point.y - 7], [point.x + 7, point.y + 7]], { layers: layers }).length > 0;
@@ -1596,10 +1742,10 @@
       container: 'map', style: buildStyle(),
       center: [8.23, 46.62], zoom: 7.2, pitch: 50, bearing: 0,
       minZoom: 5.6, maxZoom: ARTIFACT ? 13.4 : 17, maxPitch: 80,
-      maxBounds: ARTIFACT ? [[2.6, 43.6], [13.9, 49.9]] : [[1.5, 43.2], [15.2, 50.2]],
+      maxBounds: ARTIFACT ? [[2.2, 42.4], [14.3, 51.0]] : [[0.8, 41.6], [15.9, 51.6]],          // in der Höhe grosszügig: auf einem hohen Handybildschirm hat sonst nicht die ganze Schweiz Platz
       hash: useHash, attributionControl: false, fadeDuration: 150, cancelPendingTileRequestsWhileZooming: true
     });
-    map.addControl(new maplibregl.AttributionControl({ compact: !wide() }), 'bottom-right');
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');          // Quellen hinter dem Knopf «i»: beim Start offen, nach der ersten Bewegung der Karte eingeklappt
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 110 }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'nautical', maxWidth: 110 }), 'bottom-right');
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -1607,21 +1753,26 @@
       { title: 'Ganze Schweiz zeigen', svg: iconHome, run: function () { goHome(true); } },
       { title: 'Zwischen Ansicht von oben und Schrägansicht wechseln', text: '3D',
         init: function (b) { map.on('pitchend', function () { b.setAttribute('aria-pressed', String(map.getPitch() > 5)); }); b.setAttribute('aria-pressed', 'true'); },
-        run: function () { map.easeTo({ pitch: map.getPitch() > 5 ? 0 : 60, duration: 800 }); } }
-    ]), 'top-right');
-    if (!ARTIFACT) {       // im Artefakt-Rahmen gibt es keinen Standort
-      try { map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }), 'top-right'); } catch (e) { /* ohne Standort */ }
-    }
+        run: function () { kam.ease({ pitch: map.getPitch() > 5 ? 0 : 60 }, 1100); } }
+    ], 'ctrl-view'), 'top-right');
     if (document.fullscreenEnabled) map.addControl(new maplibregl.FullscreenControl(), 'top-right');
+    // Die eigene Position (gps.js) und die Kartenauswahl (mapmenu.js) hängen ihre Knöpfe selber ein; die Reihenfolge regelt das Stylesheet
+    [['.maplibregl-ctrl-zoom-in', 'ctrl-nav'], ['.maplibregl-ctrl-fullscreen', 'ctrl-full']].forEach(function (c) {
+      var b = map.getContainer().querySelector(c[0]); if (b && b.parentNode) b.parentNode.classList.add(c[1]);
+    });
+    applyPace();
 
     if (!hasHash || !useHash) { try { map.jumpTo(homeCamera()); } catch (e) { /* Startansicht bleibt */ } }
 
+    map.on('styleimagemissing', needShield);
     map.on('load', function () {
       makeIcons();
       addDataLayers();
       setupPoiToggles();
       setupMapEvents();
       L.fireApp(window.AlpiNavApp);          // Wetter, Routenplaner, Flugmodus und Konto hängen sich hier ein
+      if ((!hasHash || !useHash) && !wide()) { try { map.jumpTo(homeCamera()); } catch (e) { /* Startansicht bleibt */ } }      // am Handy: jetzt stehen alle Knöpfe am Rand, die Startansicht richtet sich danach
+      if (R3 && window.AlpiMesh3D) window.AlpiMesh3D.attach(map, 'route-wps');      // Körper (Lufträume, Wolken) unter den Bändern der Routen
       if (R3) { R3.attach(map, 'route-wps'); sync3d(); L.emit('routes3d', in3d()); }      // über allen Linien am Boden, unter den Beschriftungen
       L.on('flying', function (on) { veilDim = !!on; if (map.getLayer('veil')) map.setPaintProperty('veil', 'fill-opacity', veilOpacity()); });
       $('splash').classList.add('done');
@@ -1644,13 +1795,15 @@
     setTimeout(function () { $('splash').classList.add('done'); setTimeout(function () { $('splash').hidden = true; }, 500); }, 9000);
 
     window.AlpiNavApp = { map: map, data: DATA, artifact: ARTIFACT, settings: settings,
-      selectRoute: selectRoute, setBasemap: setBasemap, setVeil: setVeil, setTab: setTab, setPanel: setPanel, setTheme: setTheme, applyBulletin: applyBulletin, notice: notice,
+      selectRoute: selectRoute, setBasemap: setBasemap, setVeil: setVeil, setOverlay: setOverlay, setShow: setShow, setRoutes3d: setRoutes3d, setCamPace: setCamPace, setTab: setTab, setPanel: setPanel, setTheme: setTheme, applyBulletin: applyBulletin, notice: notice,
       openPopup: openPopup, closePopup: closePopup, popNode: popNode, openAirport: openAirport, openPoi: openPoi, openPosition: openPosition,
       flyToPoint: flyToPoint, goHome: goHome, terrainAt: terrainAt, wide: wide, isDark: isDark, panelPadding: panelPadding,
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
       search: { local: localSearch, remote: swisstopoSearch },
-      extraHit: EXTRA_HIT, gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
+      extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
+      layers: { basemaps: BASEMAPS, overlays: OVERLAYS, poi: POI_TOGGLES, thumb: basemapThumb, iconUrl: ICON_URL },
+      gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
       state: function () { return { dem: dem ? dem.id : null, swisstopo: swisstopoOk, period: period, gafor: gafor, settings: settings, selectedRoute: selectedRoute }; } };
   }
 

@@ -574,15 +574,35 @@ button.wp-n:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 30%, t
 .basemaps input:disabled ~ .nm { opacity: .5; }
 
 /* ---------- Karte: Anzeige unten ---------- */
-.readout {
+.footer {
   position: absolute; z-index: 4; left: calc(var(--left) + var(--gap)); bottom: var(--gap);
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: 8px;
+  max-width: calc(100% - var(--left) - 2 * var(--gap) - 130px);
+  pointer-events: none; transition: left .22s ease;
+}
+.footer > * { pointer-events: auto; }
+.panel.closed ~ .footer { left: calc(var(--rail-w) + var(--gap)); max-width: calc(100% - var(--rail-w) - 2 * var(--gap) - 130px); }
+.readout {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
   padding: 6px 11px; border-radius: 8px;
   background: var(--bezel); color: var(--bezel-ink); border: 1px solid var(--bezel-line); box-shadow: var(--shadow-s);
-  font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap;
-  transition: left .22s ease;
+  font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
 }
-.panel.closed ~ .readout { left: calc(var(--rail-w) + var(--gap)); }
+/* Eigene Position: Höhe, Geschwindigkeit und Kurs über Grund, daneben ein Licht für den Zustand */
+.ro-gps {
+  flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px;
+  border: 1px solid var(--bezel-line); border-radius: 8px; background: var(--bezel); color: var(--bezel-ink); box-shadow: var(--shadow-s);
+  font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ro-gps:hover { background: var(--bezel-2); }
+.ro-gps .led { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #6b7a86; }
+.ro-gps.g-fix .led { background: #3aa0ff; box-shadow: 0 0 0 3px rgba(58, 160, 255, .28); }
+.ro-gps.g-search .led { background: #ffcf70; animation: gps-pulse 1.4s ease-in-out infinite; }
+.ro-gps.g-bad .led { background: #ff9c94; }
+.ro-gps.g-off { color: var(--bezel-dim); }
+.ro-gps.follow { border-color: #3aa0ff; }
+.ro-gps:focus-visible { outline-color: var(--bezel-ink); }
+@keyframes gps-pulse { 50% { opacity: .3; } }
 .readout .sep { width: 1px; height: 14px; background: var(--bezel-line); }
 .readout .warn { color: #ffb4ab; font-weight: 700; }
 .readout b { font-weight: 650; }
@@ -662,16 +682,38 @@ button.wp-n:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 30%, t
 
 /* ---------- MapLibre-Anpassungen ---------- */
 .maplibregl-map { font-family: var(--f-body); }
-.maplibregl-ctrl-top-right { top: 56px; right: 2px; }
-.maplibregl-ctrl-group { border-radius: 8px; box-shadow: var(--shadow-s) !important; overflow: hidden; background: var(--paper); }
+.maplibregl-ctrl-top-right { top: 56px; right: 2px; display: flex; flex-direction: column; align-items: flex-end; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl { float: none; }
+.ctrl-layers { order: 1; }
+.ctrl-nav { order: 2; }
+.ctrl-view { order: 3; }
+.ctrl-gps { order: 4; }
+.ctrl-full { order: 5; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 8px 10px 0 0; }
+.maplibregl-ctrl-group { border-radius: 10px; box-shadow: 0 1px 2px rgba(10, 20, 35, .18), 0 4px 14px rgba(10, 20, 35, .16) !important; overflow: hidden; background: var(--paper); }
+.maplibregl-ctrl-group button { width: 36px; height: 36px; transition: background-color .12s ease; }
+.maplibregl-ctrl-group button:not(:disabled):hover { background-color: var(--paper-2); }
 .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
-.maplibregl-ctrl-group button.txt { width: auto; min-width: 29px; padding: 0 8px; font: 700 12px var(--f-display); letter-spacing: .04em; color: var(--ink); }
+.maplibregl-ctrl-group button.txt { width: 36px; min-width: 36px; padding: 0; font: 700 12.5px var(--f-display); letter-spacing: .04em; color: var(--ink); }
 .maplibregl-ctrl-group button.txt[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
-.maplibregl-ctrl-group button svg { width: 17px; height: 17px; display: block; margin: auto; stroke: var(--ink); }
+.maplibregl-ctrl-group button svg { width: 18px; height: 18px; display: block; margin: auto; stroke: var(--ink); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); } }
 :root[data-theme="dark"] .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
-.maplibregl-ctrl.maplibregl-ctrl-attrib { color: #1b2430; background-color: rgba(255, 255, 255, .74); }      /* heller Grund, darum immer dunkle Schrift */
+.maplibregl-ctrl.maplibregl-ctrl-attrib { color: #1b2430; background-color: rgba(255, 255, 255, .86); font-size: 11px; }      /* heller Grund, darum immer dunkle Schrift */
+.maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact { border-radius: 13px; margin: 0 10px 10px 0; max-width: min(430px, calc(100vw - 20px)); box-shadow: 0 1px 4px rgba(10, 20, 35, .22); }
+/* aufgeklappt rücken die Quellen über die Zeile der Anzeige unten, damit sich nichts überdeckt */
+.maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact.maplibregl-compact-show { margin-bottom: 52px; }
 .maplibregl-ctrl-attrib a { color: #1b2430; }
+/* Massstab: zwei feine Balken ohne Kasten, Kilometer und nautische Meilen */
+.maplibregl-ctrl-bottom-right { display: flex; flex-direction: column; align-items: flex-end; }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl { float: none; }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { order: 9; }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-scale {
+  margin: 0 12px 5px 0; padding: 0 4px 1px; height: 15px; box-sizing: border-box;
+  border: 0; border-bottom: 2px solid #1b2430; border-radius: 0; background: none; box-shadow: inset -2px 0 0 #1b2430, inset 2px 0 0 #1b2430;
+  color: #1b2430; font: 700 10.5px/13px var(--f-display); letter-spacing: .03em; text-align: right; white-space: nowrap;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; filter: drop-shadow(0 0 1px rgba(255, 255, 255, .9));
+}
 .maplibregl-popup { z-index: 6; }       /* über Lagebild, Routenkarte und Anzeige unten, unter dem Bedienfeld */
 .maplibregl-popup-content {
   padding: 11px 13px 10px; border-radius: var(--radius); box-shadow: var(--shadow);
@@ -709,7 +751,7 @@ body.picking #map, body.picking .maplibregl-canvas { cursor: crosshair !importan
 /* ---------- Flugmodus ---------- */
 .hud { position: absolute; z-index: 20; inset: 0; pointer-events: none; color: #f1ecdf; font-family: var(--f-display); }
 .hud > * { pointer-events: auto; }
-body.flying .rail, body.flying .panel, body.flying .topbar, body.flying .dock, body.flying .readout, body.flying .fab,
+body.flying .rail, body.flying .panel, body.flying .topbar, body.flying .dock, body.flying .footer, body.flying .readout, body.flying .fab,
 body.flying .maplibregl-ctrl-top-right, body.flying .maplibregl-ctrl-bottom-right, body.flying .notice { display: none !important; }
 .hud-tape {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 24px)); height: 46px;
@@ -809,9 +851,16 @@ body.flying .maplibregl-ctrl-top-right, body.flying .maplibregl-ctrl-bottom-righ
   .strip .cell { flex: 1 0 auto; min-width: 54px; height: 34px; padding: 2px 9px; }
   .strip .v { font-size: 14px; }
   .maplibregl-ctrl-top-right { top: 96px; }
-  .readout, .panel.closed ~ .readout { left: var(--gap); bottom: calc(var(--bar-h) + 30px); max-width: calc(100% - 16px); overflow: hidden; }
+  /* am Handy zoomt man mit zwei Fingern: die Knöpfe dafür und das Vollbild weichen, die Karte gewinnt Platz */
+  @media (pointer: coarse) {
+    .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-in, .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-out, .maplibregl-ctrl-top-right .ctrl-full { display: none; }
+  }
+  .footer, .panel.closed ~ .footer { left: var(--gap); bottom: calc(var(--bar-h) + 8px); max-width: calc(100% - 16px); flex-direction: column-reverse; align-items: flex-start; gap: 6px; }
+  .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact { margin: 0 8px 50px 0; }          /* der Knopf «i» steht rechts in der Zeile der eigenen Position */
+  .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact.maplibregl-compact-show { margin-bottom: 88px; }
+  .readout { max-width: 100%; }
   .readout .opt { display: none; }
-  .dock, .panel.closed ~ .dock { left: var(--gap); right: var(--gap); width: auto; bottom: calc(var(--bar-h) + 66px); }
+  .dock, .panel.closed ~ .dock { left: var(--gap); right: var(--gap); width: auto; bottom: calc(var(--bar-h) + 86px); }
   .notice { top: 104px; left: 50%; max-width: calc(100% - 16px); width: max-content; }
   .maplibregl-ctrl-bottom-right { bottom: var(--bar-h); }
   .hud-box { top: 62px; transform: none; min-width: 88px; padding: 6px 9px; }
@@ -829,6 +878,132 @@ body.flying .maplibregl-ctrl-top-right, body.flying .maplibregl-ctrl-bottom-righ
   .leg-alt { width: 74px; height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .panel, .readout, .dock, .topbar, .splash { transition: none; }
+  .panel, .footer, .dock, .topbar, .splash { transition: none; }
+  .ro-gps.g-search .led, .gps-btn.g-search .core { animation: none; }
 }
 .pop .row:empty, .pop-extra:empty { display: none; }
+
+/* ---------- Eigene Position auf der Karte ---------- */
+.gps-plane {
+  position: absolute; z-index: 1; left: 0; top: 0; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+  pointer-events: none; will-change: transform; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5));
+}
+.gps-plane svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gps-plane .gp-plane { fill: #0a84ff; stroke: #fff; stroke-width: 2.2; stroke-linejoin: round; paint-order: stroke; }
+.gps-plane .gp-dot { display: none; fill: #0a84ff; stroke: #fff; stroke-width: 3; }
+.gps-plane.still .gp-plane { display: none; }
+.gps-plane.still .gp-dot { display: block; }
+.gps-plane.old .gp-plane, .gps-plane.old .gp-dot { fill: #7d8a94; }
+/* Liegt die Position ausserhalb des Ausschnitts, zeigt ein Pfeil am Rand die Richtung und die Entfernung */
+.gps-edge {
+  position: absolute; z-index: 1; left: 0; top: 0; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px 0 7px;
+  border: 2px solid #fff; border-radius: 14px; background: #0a84ff; color: #fff; box-shadow: var(--shadow-s);
+  font: 700 12px/1 var(--f-display); letter-spacing: .02em; font-variant-numeric: tabular-nums; white-space: nowrap; will-change: transform;
+}
+.gps-edge svg { width: 14px; height: 14px; flex: none; fill: #fff; stroke: none; }
+.gps-edge.old { background: #7d8a94; }
+.gps-btn svg { width: 19px !important; height: 19px !important; }
+.gps-btn .ring { fill: none; stroke: var(--ink-3); }
+.gps-btn .core { fill: var(--ink-3); stroke: none; }
+.gps-btn.g-fix .ring { stroke: #0a84ff; }
+.gps-btn.g-fix .core { fill: #0a84ff; }
+.gps-btn.g-search .ring { stroke: var(--ink); }
+.gps-btn.g-search .core { fill: var(--ink); animation: gps-pulse 1.4s ease-in-out infinite; }
+.gps-btn.g-bad .ring { stroke: var(--bad); }
+.gps-btn.g-bad .core { fill: var(--bad); }
+.gps-btn[aria-pressed="true"] { background: var(--accent-soft); }
+.gps-btn.track { background: #0a84ff !important; }
+.gps-btn.track .ring { stroke: #fff; }
+.gps-btn.track .core { fill: #fff; }
+
+/* ---------- Lufträume in 3D: Beschriftung an den Körpern, Schalter ---------- */
+.as-labels { position: absolute; z-index: 1; inset: 0; overflow: hidden; pointer-events: none; }
+.as-label {
+  position: absolute; left: 0; top: 0; display: grid; padding: 2px 7px 3px; text-align: center; white-space: nowrap; line-height: 1.15;
+  border: 1.5px solid #2563eb; border-radius: 6px; background: rgba(255, 255, 255, .88); color: #1c4bb5;
+  font-family: var(--f-display); box-shadow: 0 1px 4px rgba(23, 36, 46, .28); pointer-events: auto; will-change: transform;
+}
+.as-label b { font-size: 11.5px; font-weight: 700; letter-spacing: .03em; }
+.as-label span { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: #2b3a47; }
+.as-label.ctr { border-color: #d81b60; color: #a3134a; }
+.as-label.fiz { border-color: #0f9d7a; color: #0b6e56; }
+.as-label:hover { background: #fff; }
+.checks label.sub { padding-left: 31px; }
+.checks .swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; }
+.small.bad { color: var(--bad); }
+
+
+/* ---------- Kartenmenü: Kartentyp und Ebenen direkt auf der Karte ---------- */
+.mm-btn svg { width: 19px !important; height: 19px !important; }
+.mm-btn[aria-expanded="true"] { background: var(--accent-soft); }
+.mapmenu {
+  position: absolute; z-index: 12; top: 66px; right: 52px; width: 348px; max-width: calc(100% - 68px); max-height: calc(100% - 128px);
+  display: flex; flex-direction: column; overflow: hidden; outline: none;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); animation: mm-in .16s ease-out;
+}
+.mapmenu[hidden], .mm-shade[hidden] { display: none; }
+@keyframes mm-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes mm-up { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+.mm-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 4px 16px; }
+.mm-head strong { font: 700 15px var(--f-display); letter-spacing: .02em; }
+.mm-close { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--ink-2); font-size: 22px; line-height: 1; cursor: pointer; }
+.mm-close:hover { background: var(--paper-2); }
+.mm-body { padding: 0 14px 6px; overflow-y: auto; overscroll-behavior: contain; }
+.mm-body h3 { margin: 14px 2px 8px; font: 600 11.5px var(--f-display); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.mm-body h3:first-child { margin-top: 4px; }
+.mm-types, .mm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
+.mm-type, .mm-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: none;
+  color: var(--ink-2); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.mm-thumb { width: 100%; max-width: 68px; aspect-ratio: 1; border-radius: 12px; background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px rgba(23, 36, 46, .2); }
+.mm-ic { display: grid; place-items: center; width: 100%; max-width: 68px; aspect-ratio: 1; border-radius: 12px; background: var(--paper-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
+.mm-ic svg { width: 26px; height: 26px; }
+.mm-name { max-width: 100%; font-size: 11.5px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.mm-type[aria-checked="true"] .mm-thumb { box-shadow: 0 0 0 2.5px var(--paper), 0 0 0 5px var(--accent); }
+.mm-type[aria-checked="true"] .mm-name, .mm-tile[aria-pressed="true"] .mm-name { color: var(--accent); font-weight: 700; }
+.mm-tile[aria-pressed="true"] .mm-ic { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.mm-type:disabled { opacity: .45; cursor: not-allowed; }
+.mm-type:hover:not(:disabled) .mm-thumb, .mm-tile:hover .mm-ic { filter: brightness(.95); }
+.mm-type:focus-visible, .mm-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 12px; }
+.mm-foot { margin-top: 8px; padding: 8px 16px 12px; border-top: 1px solid var(--line); }
+.mm-shade { display: none; }
+.linkbtn { padding: 4px 0; border: 0; background: none; color: var(--accent); font: 600 13px var(--f-body); text-align: left; cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
+.linkbtn[hidden] { display: none; }
+body.flying .mapmenu, body.flying .mm-shade { display: none !important; }
+@media (max-width: 760px) {
+  .mapmenu {
+    position: fixed; z-index: 40; top: auto; right: 0; bottom: 0; left: 0; width: auto; max-width: none; max-height: min(78vh, 640px);
+    border-width: 1px 0 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation-name: mm-up;
+  }
+  .mm-shade:not([hidden]) { display: block; position: fixed; z-index: 39; inset: 0; background: rgba(10, 16, 21, .4); }
+  .mm-head { padding-top: 14px; }
+  .mm-types, .mm-grid { gap: 12px 10px; }
+  .mm-thumb, .mm-ic { max-width: 72px; }
+}
+@media (prefers-reduced-motion: reduce) { .mapmenu { animation: none; } }
+
+/* ---------- Webcams: Bild und Knopf im Fenster auf der Karte ---------- */
+.cam-frame { position: relative; display: block; margin-top: 8px; min-height: 40px; border-radius: 8px; overflow: hidden; background: var(--paper-2); }
+.cam-frame[hidden] { display: none; }
+.cam-frame.loading { min-height: 150px; }
+.cam-frame.loading::after { content: 'Bild wird geladen …'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--ink-3); }
+.cam-img { display: block; width: 100%; height: auto; max-height: 250px; object-fit: cover; }
+.cam-note { margin: 8px 0 0; }
+a.btn { text-decoration: none; }
+.cam-open svg { flex: none; }
+
+/* ---------- Routenplaner: Griffe zum Ziehen ---------- */
+.wp-marker { touch-action: none; }
+.wp-marker.dragging { cursor: grabbing; box-shadow: 0 0 0 6px rgba(181, 18, 122, .25), 0 2px 10px rgba(0, 0, 0, .5); }
+.wp-mid { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid #b5127a; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); opacity: .92; cursor: grab; touch-action: none; }
+.wp-mid::after { content: ''; position: absolute; inset: -11px; }          /* grössere Fläche für den Finger */
+.wp-mid.off { display: none; }
+.wp-mid.dragging { background: #b5127a; border-color: #fff; cursor: grabbing; }
+.wp-grip { flex: none; display: grid; grid-template-columns: 4px 4px; gap: 3px; padding: 8px 3px 8px 2px; cursor: grab; touch-action: none; }
+.wp-grip i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink-3); }
+.wp-grip.off { visibility: hidden; }
+.wp.sorting { position: relative; z-index: 2; background: var(--paper); box-shadow: var(--shadow); }
+.wp.sorting .wp-grip, body.sorting-wps { cursor: grabbing; }
+body.sorting-wps { user-select: none; -webkit-user-select: none; }

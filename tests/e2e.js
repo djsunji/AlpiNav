@@ -22,6 +22,13 @@ const want = n => !only || only.split(',').includes(n);
     const layers = await page.evaluate(() => window.AlpiNavApp.map.getStyle().layers.map(l => l.id));
     for (const id of ['relief-color', 'relief-shade', 'lakes', 'lake-labels', 'bm-karte', 'bm-luftbild', 'bm-icao', 'ov-ctr', 'route-line-gafor', 'route-line-pass', 'airports', 'peaks', 'passes', 'places', 'places-major', 'route-shield-gafor'])
       check('Ebene vorhanden: ' + id, layers.includes(id));
+    // Alle Ebenen, die auf dem Gelände liegen, stehen vor den übrigen: nur so behält MapLibre das Bild jeder Geländekachel von Bild zu Bild.
+    // Eine Kreis- oder Symbolebene dazwischen kostet in jedem Bild ein Vielfaches an Zeit.
+    const stacks = await page.evaluate(() => { const m = window.AlpiNavApp.map, r = m.painter.renderToTexture; return [window.AlpiNavApp.drapeStacks(), r ? r._stacks.length : 0]; });
+    check('Ebenen am Boden in einem einzigen Stapel (flüssiges Zeichnen mit Gelände)', stacks[0] === 1 && stacks[1] === 1, stacks);
+    const frame = await page.evaluate(() => new Promise(res => { const m = window.AlpiNavApp.map; let k = 0, t0 = 0; const on = () => { if (k === 1) t0 = performance.now(); if (++k > 6) { m.off('render', on); res(Math.round((performance.now() - t0) / 5)); } else m.triggerRepaint(); }; m.on('render', on); m.triggerRepaint(); }));
+    console.log('        Zeit je Bild im Stand:', frame, 'ms');
+    check('Ein Bild der ruhenden Karte ist rasch gezeichnet', frame < 700, frame);
     const counts = await page.evaluate(() => {
       const m = window.AlpiNavApp.map;
       return { routes: m.querySourceFeatures('routes').length, air: m.queryRenderedFeatures({ layers: ['airports'] }).length,

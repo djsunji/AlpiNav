@@ -244,11 +244,12 @@
     map.addSource('wx-ap', { type: 'geojson', data: apData() });
     map.addLayer({ id: 'wx-ap', type: 'circle', source: 'wx-ap', filter: ['any', ['==', ['get', 'major'], 1], ['>=', ['zoom'], 7]], layout: { visibility: 'none' },
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['case', ['==', ['get', 'major'], 1], 9.5, 7.5], 10, ['case', ['==', ['get', 'major'], 1], 16, 13]],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5.4, ['case', ['==', ['get', 'major'], 1], 6, 4.6], 6.4, ['case', ['==', ['get', 'major'], 1], 7.6, 6], 7.5, ['case', ['==', ['get', 'major'], 1], 11, 9],
+          10, ['case', ['==', ['get', 'major'], 1], 16, 13]],
         'circle-color': catColor(),
         'circle-opacity': ['case', ['==', ['get', 'est'], 1], 0.2, ['==', ['get', 'old'], 1], 0.5, 0.92],
         'circle-stroke-color': ['case', ['==', ['get', 'est'], 1], catColor(), '#ffffff'],
-        'circle-stroke-width': ['case', ['==', ['get', 'est'], 1], 2.8, 2],
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 5.4, ['case', ['==', ['get', 'est'], 1], 1.8, 1.3], 7.5, ['case', ['==', ['get', 'est'], 1], 2.8, 2]],
         'circle-stroke-opacity': ['case', ['==', ['get', 'old'], 1], 0.6, 1]
       } }, map.getLayer('airports') ? 'airports' : undefined);
     map.addSource('wx-obs', { type: 'geojson', data: fc([]), attribution: 'Messwerte: © <a href="https://www.meteoschweiz.admin.ch/" target="_blank" rel="noopener">MeteoSchweiz</a>' });
@@ -345,6 +346,14 @@
     if (live && ui.layers.obs) setData('wx-obs', obsData());
     if (live && ui.layers.wind) { setData('wx-wind', windData()); loadWindGround(); }
   }
+  /* Eine Wetter-Ebene schalten, von hier oder aus dem Kartenmenü */
+  function setLayer(id, on) {
+    if (!LAYERS.some(function (d) { return d.id === id; })) return;
+    ui.layers[id] = !!on; save();
+    var box = $('wx-l-' + id); if (box) box.checked = S.live && !!on;
+    applyLayers();
+    L.emit('wx-layer', id, !!on);
+  }
   function segButtons(box, items, current, pick) {
     clear(box);
     items.forEach(function (it) {
@@ -359,7 +368,7 @@
     LAYERS.forEach(function (d) {
       var input = el('input', { type: 'checkbox', id: 'wx-l-' + d.id });
       input.checked = S.live && !!ui.layers[d.id]; input.disabled = !S.live;
-      input.addEventListener('change', function () { ui.layers[d.id] = input.checked; save(); applyLayers(); });
+      input.addEventListener('change', function () { setLayer(d.id, input.checked); });
       box.appendChild(el('label', { class: S.live ? null : 'off' }, [input, el('span', { text: d.label }), el('small', { text: d.hint })]));
     });
     segButtons($('wx-obs-seg'), OBS_MODES.map(function (m) {
@@ -616,6 +625,6 @@
   L.onApp(start);
 
   window.AlpiWxUi = { ui: ui, decode: decode, metarBlock: metarBlock, tafBlock: tafBlock, rwyEnds: rwyEnds, crossText: crossText, openStation: openStation,
-    radar: radar, radarShow: radarShow, applyLayers: applyLayers, openAirportBox: function () { return openAp; },
+    radar: radar, radarShow: radarShow, applyLayers: applyLayers, setLayer: setLayer, layers: LAYERS, openAirportBox: function () { return openAp; },
     windGround: function () { return windGround; } };
 })();
