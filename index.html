@@ -535,7 +535,15 @@ button.wp-n:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 30%, t
 .leg > span:not(:first-child) { text-align: right; }
 .leg-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leg .num { font-family: var(--f-display); font-size: 14px; font-weight: 600; }
-.leg-sub { grid-column: 1 / -1; text-align: left !important; font-size: 11.5px; color: var(--ink-3); }
+.leg-sub { grid-column: 1 / -1; text-align: left !important; font-size: 11.5px; color: var(--ink-3); display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+.leg-altbox { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); white-space: nowrap; }
+.leg-alt {
+  width: 62px; height: 26px; padding: 0 6px; text-align: right;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--paper);
+  font-family: var(--f-display); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.leg-alt::placeholder { color: var(--ink-3); font-weight: 500; opacity: .75; }
+.leg-alt.set { border-color: var(--route); box-shadow: inset 0 0 0 1px var(--route); }
 .leg .bad { color: var(--bad); }
 .leg.total { border-top: 2px solid var(--ink-3); font-weight: 700; }
 .export { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -650,6 +658,9 @@ button.wp-n:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 30%, t
 .profile .p-ref { stroke: var(--route); stroke-width: 1.4; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .profile .p-safe { stroke: var(--bad); stroke-width: 1.1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .profile .p-hit { fill: color-mix(in srgb, var(--bad) 45%, transparent); stroke: none; }
+.profile .p-tight { fill: color-mix(in srgb, #e08600 55%, transparent); stroke: none; }
+.profile .p-path { fill: none; stroke: var(--route); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.profile .p-dot { fill: var(--route); stroke: var(--paper); stroke-width: 1.5; }
 .profile .p-grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .profile .p-cursor { stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .profile text { font: 10.5px var(--f-body); fill: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -839,6 +850,7 @@ body.flying .maplibregl-ctrl-top-right, body.flying .maplibregl-ctrl-bottom-righ
   .hud-info .cues span:nth-child(3) { grid-area: r; }
   .hud-bar button { min-width: 40px; padding: 0 8px; font-size: 12px; }
   .export { grid-template-columns: 1fr; }
+  .leg-alt { width: 74px; height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .panel, .readout, .dock, .topbar, .splash { transition: none; }
@@ -1024,11 +1036,15 @@ body.flying .maplibregl-ctrl-top-right, body.flying .maplibregl-ctrl-bottom-righ
     <div class="fields">
       <label for="plan-tas">Eigengeschwindigkeit<span><input id="plan-tas" type="number" inputmode="numeric" min="40" max="400" step="5" value="100"> kt</span></label>
       <label for="plan-burn">Verbrauch<span><input id="plan-burn" type="number" inputmode="numeric" min="0" max="500" step="1" value="30"> l/h</span></label>
-      <label for="plan-alt">Flughöhe<span><input id="plan-alt" type="number" inputmode="numeric" min="1000" max="19500" step="500" value="6500"> ft</span></label>
+      <label for="plan-alt">Flughöhe<span><input id="plan-alt" type="number" inputmode="numeric" min="500" max="19500" step="500" value="6500"> ft</span></label>
+      <label for="plan-climb">Steigen<span><input id="plan-climb" type="number" inputmode="numeric" min="100" max="3000" step="50" value="500"> ft/min</span></label>
+      <label for="plan-sink">Sinken<span><input id="plan-sink" type="number" inputmode="numeric" min="100" max="3000" step="50" value="500"> ft/min</span></label>
     </div>
     <div class="checks" style="margin-top:6px">
       <label><input id="plan-wind" type="checkbox"><span>Höhenwind aus der Vorhersage einrechnen</span></label>
     </div>
+    <p class="note" id="plan-alt-note">Die Flughöhe gilt für die ganze Route. Im Flugdurchführungsplan bekommt jeder Abschnitt auf Wunsch eine eigene Höhe:
+      so entstehen Höhenstufen, die Karte zeigt die Flugbahn in 3D mit Steig- und Sinkflug.</p>
 
     <h2>Flugdurchführungsplan</h2>
     <div id="plan-sum" class="facts"></div>
@@ -1169,6 +1185,12 @@ body.flying .maplibregl-ctrl-top-right, body.flying .maplibregl-ctrl-bottom-righ
     <p class="small">Die 27 nummerierten Routen entsprechen dem GAFOR-Routennetz der Schweiz mit den amtlichen Referenzhöhen.
       Der Verlauf ist dem Talboden nachgeführt und dient der Übersicht, er ist kein vorgeschriebener Flugweg.
       Die gestrichelten Passrouten mit Buchstaben sind eine inoffizielle Ergänzung.</p>
+    <p class="small">In der 3D-Ansicht schwebt jede Route als Band auf ihrer Referenzhöhe, ein Vorhang reicht bis zum Boden:
+      so zeigt sich, wo das Gelände an die Referenzhöhe heranreicht. Passrouten ohne amtliche Referenzhöhe liegen auf der Höhe
+      ihres höchsten Punkts. Abschalten lässt sich das im Reiter «Karte» mit «Routen in 3D auf ihrer Höhe».</p>
+    <p class="small">Die eigene Route aus dem Planer erscheint als Flugbahn: mit den Höhenstufen der Abschnitte, dem Steigflug
+      ab dem Startplatz und dem Sinkflug zum Zielplatz. Gelb heisst weniger als 1000 ft, rot weniger als 500 ft über dem Gelände
+      unter der Kurslinie.</p>
 
     <h2>Wetterfarben</h2>
     <p class="small">Flugplätze mit METAR werden nach Sicht und Hauptwolkenuntergrenze über dem Platz eingefärbt, mit denselben
@@ -2651,14 +2673,31 @@ window.ALPINAV_CONFIG = {
       '  <rte>\n    <name>' + esc(defaultName(route)) + '</name>\n' + route.wps.map(function (w, i) { return point('rtept', w, i); }).join('\n') + '\n  </rte>\n</gpx>\n';
   }
 
+  /* Höhe je Abschnitt in Fuss: die eigene Höhe des Wegpunkts, an dem er beginnt, sonst die allgemeine Flughöhe */
+  function okAlt(v) { return v !== null && v !== undefined && v !== '' && isFinite(v) && +v >= 500 && +v <= 19500; }
+  function legAlts(route) {
+    var out = [];
+    for (var i = 0; i < route.wps.length - 1; i++) out.push(okAlt(route.wps[i].alt_ft) ? +route.wps[i].alt_ft : (okAlt(route.alt_ft) ? +route.alt_ft : null));
+    return out;
+  }
+  /* Höchste geplante Höhe: die eine Zahl für Programme, die nur eine Reiseflughöhe kennen */
+  function cruiseFt(route) {
+    var top = null;
+    legAlts(route).forEach(function (a) { if (a !== null && (top === null || a > top)) top = a; });
+    return top === null ? (okAlt(route.alt_ft) ? +route.alt_ft : null) : top;
+  }
+
   /* ---------- KML ---------- */
+  /* Mit route.track (Knickpunkte der Flugbahn als [Länge, Breite, Höhe in m]) wird die Linie zur Flugbahn in 3D:
+   * Stufen, Steig- und Sinkflug, mit einem Vorhang bis zum Boden. Sonst liegt die Kurslinie auf der Flughöhe. */
   function kml(route) {
-    var alt = route.alt_ft ? route.alt_ft / 3.28084 : null;
-    var coords = route.wps.map(function (w) { return w.lon.toFixed(6) + ',' + w.lat.toFixed(6) + ',' + (alt === null ? 0 : alt.toFixed(0)); }).join(' ');
+    var alt = route.alt_ft ? route.alt_ft / 3.28084 : null, track = Array.isArray(route.track) && route.track.length >= 2 ? route.track : null;
+    var coords = track ? track.map(function (p) { return (+p[0]).toFixed(6) + ',' + (+p[1]).toFixed(6) + ',' + Math.round(+p[2] || 0); }).join(' ')
+      : route.wps.map(function (w) { return w.lon.toFixed(6) + ',' + w.lat.toFixed(6) + ',' + (alt === null ? 0 : alt.toFixed(0)); }).join(' ');
     return '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n  <name>' + esc(defaultName(route)) + '</name>\n' +
-      '  <Style id="kurs"><LineStyle><color>ff7a12b5</color><width>4</width></LineStyle></Style>\n' +
-      '  <Placemark><name>' + esc(defaultName(route)) + '</name><styleUrl>#kurs</styleUrl><LineString><tessellate>1</tessellate>' +
-      (alt === null ? '' : '<altitudeMode>absolute</altitudeMode>') + '<coordinates>' + coords + '</coordinates></LineString></Placemark>\n' +
+      '  <Style id="kurs"><LineStyle><color>ff7a12b5</color><width>4</width></LineStyle><PolyStyle><color>407a12b5</color></PolyStyle></Style>\n' +
+      '  <Placemark><name>' + esc(defaultName(route)) + '</name><styleUrl>#kurs</styleUrl><LineString>' + (track ? '<extrude>1</extrude>' : '<tessellate>1</tessellate>') +
+      (alt === null && !track ? '' : '<altitudeMode>absolute</altitudeMode>') + '<coordinates>' + coords + '</coordinates></LineString></Placemark>\n' +
       route.wps.map(function (w) {
         return '  <Placemark><name>' + esc(isIcao(w.id) ? w.id + ' ' + w.name.replace(new RegExp('^' + w.id + '\\s*'), '') : w.name) + '</name><Point><coordinates>' +
           w.lon.toFixed(6) + ',' + w.lat.toFixed(6) + ',0</coordinates></Point></Placemark>';
@@ -2685,12 +2724,17 @@ window.ALPINAV_CONFIG = {
   function foreflightUrl(route) {
     var parts = route.wps.map(function (w) { return isIcao(w.id) ? w.id : w.lat.toFixed(4) + '/' + w.lon.toFixed(4); });
     if (route.tas) parts.push(Math.round(route.tas) + 'kts');
-    if (route.alt_ft) parts.push(Math.round(route.alt_ft) + 'ft');
+    var top = cruiseFt(route);
+    if (top) parts.push(Math.round(top) + 'ft');
     return 'foreflightmobile://maps/search?q=' + parts.map(encodeURIComponent).join('+');
   }
+  /* alt_ft an einem Wegpunkt: eigene Flughöhe für den Abschnitt, der dort beginnt (Höhenstufe) */
   function json(route) {
+    var last = route.wps.length - 1;
     return JSON.stringify({ format: 'alpinav-route', version: 1, name: route.name || '', tas: route.tas, burn: route.burn, alt_ft: route.alt_ft,
-      wps: route.wps.map(function (w) { return { name: w.name, id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon.toFixed(6), lat: +w.lat.toFixed(6), elev_m: (w.elev_m === null || w.elev_m === undefined) ? undefined : Math.round(w.elev_m) }; }) }, null, 1);
+      climb: isFinite(route.climb) && route.climb ? +route.climb : undefined, sink: isFinite(route.sink) && route.sink ? +route.sink : undefined,
+      wps: route.wps.map(function (w, i) { return { name: w.name, id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon.toFixed(6), lat: +w.lat.toFixed(6), elev_m: (w.elev_m === null || w.elev_m === undefined) ? undefined : Math.round(w.elev_m),
+        alt_ft: i < last && okAlt(w.alt_ft) ? Math.round(+w.alt_ft) : undefined }; }) }, null, 1);
   }
 
   /* ---------- Einlesen ---------- */
@@ -2703,8 +2747,13 @@ window.ALPINAV_CONFIG = {
       var j; try { j = JSON.parse(s); } catch (e) { throw new Error('Die JSON-Datei ist nicht lesbar.'); }
       var list = j.wps || (j.route && j.route.wps);
       if (!Array.isArray(list)) throw new Error('In der JSON-Datei steht keine Route.');
-      list.forEach(function (w) { if (w && okPoint(+w.lat, +w.lon)) wps.push({ name: String(w.name || w.id || 'Punkt'), id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon, lat: +w.lat, elev_m: isFinite(w.elev_m) ? +w.elev_m : null }); });
-      return done({ name: j.name || '', wps: wps, tas: j.tas, burn: j.burn, alt_ft: j.alt_ft }, filename);
+      list.forEach(function (w) {
+        if (!w || !okPoint(+w.lat, +w.lon)) return;
+        var p = { name: String(w.name || w.id || 'Punkt'), id: w.id || undefined, kind: w.kind || undefined, lon: +w.lon, lat: +w.lat, elev_m: isFinite(w.elev_m) ? +w.elev_m : null };
+        if (okAlt(w.alt_ft)) p.alt_ft = Math.round(+w.alt_ft);
+        wps.push(p);
+      });
+      return done({ name: j.name || '', wps: wps, tas: j.tas, burn: j.burn, alt_ft: j.alt_ft, climb: j.climb, sink: j.sink }, filename);
     }
     if (/<flight-plan[\s>]/i.test(s)) {
       var table = {};
@@ -2774,7 +2823,201 @@ window.ALPINAV_CONFIG = {
   ];
 
   return { FORMATS: FORMATS, fpl: fpl, gpx: gpx, kml: kml, json: json, routeString: routeString, listing: listing, foreflightUrl: foreflightUrl,
-    parse: parse, fileName: fileName, idents: idents, icaoCoord: icaoCoord, defaultName: defaultName };
+    parse: parse, fileName: fileName, idents: idents, icaoCoord: icaoCoord, defaultName: defaultName, legAlts: legAlts, cruiseFt: cruiseFt };
+});
+</script>
+<script>
+/* vpath.js */
+/* AlpiNav – Höhenverlauf einer geplanten Route (window.AlpiVPath). Reine Rechnung, läuft auch unter Node.
+ *
+ * Jeder Abschnitt hat eine Flughöhe. Sie gilt für den ganzen Abschnitt: gestiegen wird schon vor dem Wegpunkt,
+ * gesunken erst danach. Zwischen den Stufen folgt die Bahn der Steig- und der Sinkrate. Beginnt oder endet die
+ * Route auf einem Flugplatz, startet sie auf der Platzhöhe und sinkt am Ende wieder dorthin.
+ *
+ * Distanzen in km, Höhen in Metern über Meer, Raten in ft/min, Geschwindigkeiten in Knoten. */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.AlpiVPath = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  var FT = 0.3048, KT_KM_MIN = 1.852 / 60;
+
+  function num(v, fallback) { return typeof v === 'number' && isFinite(v) ? v : fallback; }
+  /* Steigung in Metern je Kilometer aus der Rate (ft/min) und der Geschwindigkeit über Grund (kt) */
+  function gradient(fpm, kt) { return (Math.max(50, fpm) * FT) / (Math.max(30, kt) * KT_KM_MIN); }
+  function interp(xs, ys, x) {
+    var n = xs.length;
+    if (!n) return null;
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    var lo = 0, hi = n - 1;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (xs[mid] <= x) lo = mid; else hi = mid; }
+    var span = xs[hi] - xs[lo];
+    return span > 0 ? ys[lo] + (ys[hi] - ys[lo]) * (x - xs[lo]) / span : ys[hi];
+  }
+
+  /* o: { legs: [{ km, alt_m, gs_kt, set }], climb_fpm, descent_fpm, start_m, end_m }
+   * start_m und end_m: Höhe des Flugplatzes am Anfang und am Ende, null wenn die Route in der Luft beginnt oder endet.
+   * set: die Höhe dieses Abschnitts wurde ausdrücklich gesetzt und darf vom Sinkflug zum Ziel nicht unterschritten werden. */
+  function build(o) {
+    var legs = (o && o.legs || []).map(function (g) { return { km: Math.max(0, num(g.km, 0)), alt: num(g.alt_m, 0), gs: num(g.gs_kt, 100), set: !!g.set }; });
+    var climb = num(o && o.climb_fpm, 500), descent = num(o && o.descent_fpm, 500);
+    var start = o && o.start_m !== null && o.start_m !== undefined && isFinite(o.start_m) ? +o.start_m : null;
+    var end = o && o.end_m !== null && o.end_m !== undefined && isFinite(o.end_m) ? +o.end_m : null;
+    var bounds = [0];
+    legs.forEach(function (g) { bounds.push(bounds[bounds.length - 1] + g.km); });
+    var len = bounds[bounds.length - 1];
+    var out = { len: len, bounds: bounds, x: [], alt: [], pts: [], legs: [], toc: null, tod: null, surplus_m: 0, start_m: start, end_m: end, climb_fpm: climb, descent_fpm: descent };
+    out.at = function (km) { return interp(out.x, out.alt, km); };
+    if (!legs.length) return out;
+    if (!(len > 0)) { out.x = [0]; out.alt = [start !== null ? start : legs[0].alt]; out.pts = [{ km: 0, alt_m: out.alt[0] }]; return out; }
+
+    // Stützstellen: gleichmässig, dazu genau die Wegpunkte
+    var N = Math.max(8, Math.min(6000, Math.ceil(len / 0.05))), xs = [], i, j;
+    for (i = 0; i <= N; i++) xs.push(len * i / N);
+    xs = xs.concat(bounds.slice(1, -1)).sort(function (a, b) { return a - b; });
+    var x = [xs[0]];
+    for (i = 1; i < xs.length; i++) if (xs[i] - x[x.length - 1] > 1e-9) x.push(xs[i]);
+    var n = x.length, legOf = new Array(n - 1), li = 0;
+    for (j = 0; j < n - 1; j++) {
+      var mid = (x[j] + x[j + 1]) / 2;
+      while (li < legs.length - 1 && mid > bounds[li + 1]) li++;
+      legOf[j] = li;
+    }
+    var last = legs.length - 1;
+    var need = function (pick) {          // tiefste Bahn, die an jeder Stelle die verlangte Höhe hat und die Raten einhält
+      var D = new Array(n), B = new Array(n), F = new Array(n), U = new Array(n), k;
+      for (k = 0; k < n; k++) D[k] = Math.max(k > 0 ? pick(legOf[k - 1]) : -Infinity, k < n - 1 ? pick(legOf[k]) : -Infinity);
+      B[n - 1] = D[n - 1];
+      for (k = n - 2; k >= 0; k--) B[k] = Math.max(D[k], B[k + 1] - gradient(climb, legs[legOf[k]].gs) * (x[k + 1] - x[k]));
+      F[0] = D[0];
+      for (k = 1; k < n; k++) F[k] = Math.max(D[k], F[k - 1] - gradient(descent, legs[legOf[k - 1]].gs) * (x[k] - x[k - 1]));
+      for (k = 0; k < n; k++) U[k] = Math.max(B[k], F[k]);
+      return U;
+    };
+    var U = need(function (l) { return legs[l].alt; });
+    var P1 = U.slice();
+    if (end !== null) {
+      // Sinkflug zum Zielplatz: so spät wie möglich, aber nie unter einen Abschnitt, dessen Höhe ausdrücklich gesetzt ist (der letzte ausgenommen)
+      var X = need(function (l) { return legs[l].set && l < last ? legs[l].alt : -Infinity; });
+      var Q = new Array(n);
+      Q[n - 1] = end;
+      for (j = n - 2; j >= 0; j--) Q[j] = Q[j + 1] + gradient(descent, legs[legOf[j]].gs) * (x[j + 1] - x[j]);
+      for (j = 0; j < n; j++) P1[j] = Math.min(U[j], Math.max(Q[j], X[j]));
+    }
+    var P = new Array(n);
+    P[0] = start !== null ? start : P1[0];
+    for (j = 1; j < n; j++) {
+      var dx = x[j] - x[j - 1], g = legs[legOf[j - 1]];
+      P[j] = Math.max(P[j - 1] - gradient(descent, g.gs) * dx, Math.min(P[j - 1] + gradient(climb, g.gs) * dx, P1[j]));
+    }
+    out.x = x; out.alt = P;
+    if (end !== null && P[n - 1] - end > 0.01) out.surplus_m = P[n - 1] - end;
+
+    // Ende des ersten Steigflugs und Beginn des letzten Sinkflugs
+    var EPS = 0.5;
+    if (start !== null && P[0] < U[0] - EPS) {
+      var top = 0;
+      for (j = 1; j < n; j++) {
+        if (P[j] >= U[j] - EPS) { out.toc = { km: x[j], alt_m: P[j] }; break; }
+        if (P[j] > P[top]) top = j;
+      }
+      if (!out.toc) out.toc = { km: x[top], alt_m: P[top], open: true };         // die verlangte Höhe wird gar nie erreicht
+    }
+    if (end !== null) {
+      j = n - 1;
+      while (j > 0 && P[j - 1] > P[j] + 1e-6) j--;
+      if (j < n - 1 && P[j] - P[n - 1] > EPS) out.tod = { km: x[j], alt_m: P[j] };
+    }
+    // Je Abschnitt: verlangte Höhe, tiefster und höchster Punkt der Bahn, und ab wo die Höhe erreicht ist
+    legs.forEach(function (g, l) {
+      var lo = Infinity, hi = -Infinity, reached = null;
+      for (j = 0; j < n; j++) {
+        if (x[j] < bounds[l] - 1e-9 || x[j] > bounds[l + 1] + 1e-9) continue;
+        if (P[j] < lo) lo = P[j];
+        if (P[j] > hi) hi = P[j];
+        if (reached === null && P[j] >= g.alt - EPS) reached = x[j];
+      }
+      out.legs.push({ from_km: bounds[l], to_km: bounds[l + 1], alt_m: g.alt, min_m: lo, max_m: hi, reached_km: reached });
+    });
+    out.pts = simplify(x, P, bounds);
+    return out;
+  }
+
+  /* Bahn auf ihre Knickpunkte kürzen: Wegpunkte bleiben immer, dazwischen alles, was mehr als 3 m von der Geraden abweicht */
+  function simplify(x, y, keepAt) {
+    var n = x.length, keep = new Uint8Array(n), k = 1, i;
+    keep[0] = 1; keep[n - 1] = 1;
+    for (i = 1; i < n - 1; i++) {
+      while (k < keepAt.length - 1 && keepAt[k] < x[i] - 1e-9) k++;
+      if (Math.abs(keepAt[k] - x[i]) < 1e-9) keep[i] = 1;
+    }
+    var stack = [], a = 0;
+    for (i = 1; i < n; i++) if (keep[i]) { stack.push([a, i]); a = i; }
+    while (stack.length) {
+      var s = stack.pop(), p = s[0], q = s[1], worst = 0, at = -1;
+      for (i = p + 1; i < q; i++) {
+        var d = Math.abs(y[p] + (y[q] - y[p]) * (x[i] - x[p]) / (x[q] - x[p]) - y[i]);
+        if (d > worst) { worst = d; at = i; }
+      }
+      if (at > 0 && worst > 3) { keep[at] = 1; stack.push([p, at]); stack.push([at, q]); }
+    }
+    var out = [];
+    for (i = 0; i < n; i++) if (keep[i]) out.push({ km: x[i], alt_m: y[i] });
+    return out;
+  }
+
+  /* Bereiche um Start und Ziel, in denen die Bahn bewusst tief ist: der Steigflug bis 1000 ft über dem Startplatz
+   * und der Sinkflug ab 1000 ft über dem Zielplatz. Sie enden, sobald die Bahn waagrecht wird: ein tiefer Reiseflug
+   * gehört nicht dazu. Ohne Platz am Anfang oder Ende gibt es den Bereich nicht. */
+  function zones(path) {
+    var res = { dep_km: 0, arr_km: path ? path.len : 0 }, zone = 1000 * FT, k;
+    if (!path || !path.x.length) return res;
+    if (path.start_m !== null) { k = 0; while (k < path.x.length - 1 && path.alt[k + 1] < path.start_m + zone && path.alt[k + 1] > path.alt[k] + 1e-6) k++; res.dep_km = path.x[k]; }
+    if (path.end_m !== null) { k = path.x.length - 1; while (k > 0 && path.alt[k - 1] < path.end_m + zone && path.alt[k - 1] > path.alt[k] + 1e-6) k--; res.arr_km = path.x[k]; }
+    return res;
+  }
+
+  /* Abstand der Bahn zum Gelände unter der Kurslinie.
+   * terrain: { dist: [km], elev: [m oder null] }. Liefert je Stützstelle einen Zustand und zusammenhängende Bereiche:
+   * 0 genug Abstand, 1 weniger als 1000 ft, 2 weniger als 500 ft, 3 das Gelände ist höher als die Bahn.
+   * Kurz nach dem Start und kurz vor der Landung (weniger als 1000 ft über dem Platz) ist die Nähe zum Boden gewollt:
+   * dort zählt nur Gelände, das die Bahn deutlich überragt. */
+  function clearance(path, terrain, opts) {
+    var dist = terrain && terrain.dist || [], elev = terrain && terrain.elev || [], n = Math.min(dist.length, elev.length);
+    var tight = num(opts && opts.tight_ft, 1000) * FT, low = num(opts && opts.low_ft, 500) * FT, z = zones(path);
+    var res = { state: [], gap_m: [], ranges: [], worst: 0, min_m: null, min_km: null, dep_km: z.dep_km, arr_km: z.arr_km };
+    if (!path || !path.x.length || !n) return res;
+    var cur = null;
+    for (var i = 0; i < n; i++) {
+      var h = elev[i], st = 0, gap = null;
+      if (h !== null && h !== undefined && isFinite(h)) {
+        gap = path.at(dist[i]) - h;
+        var near = dist[i] < res.dep_km - 1e-9 || dist[i] > res.arr_km + 1e-9;
+        if (near) st = gap < -15 ? 3 : 0;
+        else {
+          st = gap < 0 ? 3 : gap < low ? 2 : gap < tight ? 1 : 0;
+          if (res.min_m === null || gap < res.min_m) { res.min_m = gap; res.min_km = dist[i]; }
+        }
+      }
+      res.state.push(st); res.gap_m.push(gap);
+      if (st > res.worst) res.worst = st;
+      if (cur && cur.state === st) cur.to_km = dist[i];
+      else {
+        // der Wechsel liegt zwischen zwei Stützstellen: in der Mitte teilen
+        var edge = i > 0 ? (dist[i - 1] + dist[i]) / 2 : dist[i];
+        if (cur) cur.to_km = edge;
+        cur = { from_km: edge, to_km: dist[i], state: st, min_m: gap };
+        res.ranges.push(cur);
+      }
+      if (gap !== null && (cur.min_m === null || gap < cur.min_m)) cur.min_m = gap;
+    }
+    return res;
+  }
+
+  return { build: build, clearance: clearance, zones: zones, gradient: gradient, interp: interp };
 });
 </script>
 <script>
@@ -3022,6 +3265,489 @@ window.ALPINAV_CONFIG = {
 })();
 </script>
 <script>
+/* route3d.js */
+/* AlpiNav – Routen in 3D (window.AlpiRoute3D): Linien auf ihrer Flughöhe über dem Gelände.
+ *
+ * Die Karte selber kann Linien nur auf das Gelände legen. Diese Schicht zeichnet sie darum selbst, mit denselben
+ * Kameradaten wie das Gelände: ein Band auf der Flughöhe (in Bildpunkten gleich breit wie die Linien der Karte),
+ * darunter ein durchscheinender Vorhang bis zum Boden. Berge verdecken, was hinter ihnen liegt; wo das für eine
+ * gewählte Route stört, scheint ihr Band blass durch das Gelände.
+ *
+ * Gruppen (zum Beispiel «gafor», «sel», «plan») werden einzeln gesetzt und haben je eigene Deckkraft und Breite. */
+(function () {
+  'use strict';
+  var L = window.AlpiLib;
+  var ID = 'routes-3d';
+  var OX = L.mercX(8.2), OY = L.mercY(46.8);            // Bezugspunkt mitten in der Schweiz: die Zahlen bleiben klein und damit genau
+  var MAX_QUADS = 16000;                                // Vierecke je Paket (Indizes mit 16 Bit)
+  var RIB_F = 17, CUR_F = 4;                            // Fliesskommazahlen je Eckpunkt (dazu je acht Bytes für Farbe und Art)
+  var WIDTH = [[6, 0.63], [9, 1], [12, 1.47], [15, 2.1]], LANE = [[6, 5.2], [9, 7], [12, 9.2], [15, 12]];
+
+  var map = null, gl = null, before = null, attached = false, enabled = true, flying = false;
+  var groups = {}, order = [];
+  var res = null;                                       // Programme und gemeinsame Puffer im aktuellen Grafikkontext
+  var view = { m: null, w: 0, h: 0, near: 0, exag: 1, zoom: 0, frame: 0 };
+  var info = { draws: 0, error: '', frames: 0 };
+
+  /* ---------- Zeichenprogramme ---------- */
+  var RIB_VS = [
+    'precision highp float;',
+    'attribute vec3 a_pos; attribute vec3 a_other; attribute vec3 a_adj;',
+    'attribute vec4 a_cfg; attribute vec4 a_style; attribute vec4 a_color; attribute vec4 a_extra;',
+    'uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_near; uniform float u_wscale; uniform float u_lane; uniform float u_ghost; uniform float u_mpp;',
+    'varying vec4 v_color; varying vec3 v_edge; varying vec3 v_dash; varying vec2 v_misc;',
+    'void main() {',
+    '  v_color = a_color; v_edge = vec3(0.0); v_dash = vec3(0.0); v_misc = vec2(0.0);',
+    '  vec4 p = u_matrix * vec4(a_pos, 1.0);',
+    '  vec4 q = u_matrix * vec4(a_other, 1.0);',
+    '  if ((u_ghost > 0.5 && a_extra.y < 0.004) || (p.w < u_near && q.w < u_near)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }',
+    '  bool cut = false;',                                                    // Teilstück, das hinter die Kamera reicht: an der vorderen Grenze abschneiden
+    '  if (p.w < u_near) { p = mix(p, q, (u_near - p.w) / (q.w - p.w)); cut = true; }',
+    '  else if (q.w < u_near) { q = mix(q, p, (u_near - q.w) / (p.w - q.w)); }',
+    '  vec2 sp = p.xy / p.w * u_half;',
+    '  vec2 sq = q.xy / q.w * u_half;',
+    '  vec2 d = (sq - sp) * a_cfg.y;',
+    '  float len = length(d);',
+    '  vec2 dir = len > 0.0001 ? d / len : vec2(1.0, 0.0);',
+    '  vec2 off = vec2(-dir.y, dir.x);',
+    '  if (a_cfg.w > 0.5 && !cut) {',                                         // Knick: beide Teilstücke teilen sich die Ecke auf der Winkelhalbierenden
+    '    vec4 r = u_matrix * vec4(a_adj, 1.0);',
+    '    if (r.w < u_near) r = mix(r, p, (u_near - r.w) / (p.w - r.w));',
+    '    vec2 d2 = (sp - r.xy / r.w * u_half) * a_cfg.y;',
+    '    float l2 = length(d2);',
+    '    if (l2 > 0.0001) {',
+    '      vec2 t = dir + d2 / l2;',
+    '      float tl = length(t);',
+    '      if (tl > 0.35) off = vec2(-t.y, t.x) / tl / max(tl * 0.5, 0.5);',
+    '    }',
+    '  }',
+    '  float core = a_style.x * u_wscale;',
+    '  float total = core + a_style.y * u_wscale;',
+    '  if (u_ghost > 0.5) { core *= 0.6; total = core; }',
+    '  float ext = total + 1.0;',
+    '  vec2 pos = sp + off * (a_style.z * u_lane + a_cfg.x * ext);',
+    '  gl_Position = vec4(pos / u_half * p.w, p.z, p.w);',
+    '  v_edge = vec3(a_cfg.x * ext, core, total);',
+    '  v_dash = vec3(a_cfg.z, a_style.w * u_mpp, a_extra.z);',
+    '  v_misc = vec2(a_extra.x, u_ghost > 0.5 ? a_extra.y : 1.0);',
+    '}'].join('\n');
+  var RIB_FS = [
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
+    'uniform float u_dpr; uniform float u_opacity;',
+    'varying vec4 v_color; varying vec3 v_edge; varying vec3 v_dash; varying vec2 v_misc;',
+    'void main() {',
+    '  float a = abs(v_edge.x);',
+    '  float outer = clamp((v_edge.z - a) * u_dpr + 0.5, 0.0, 1.0);',
+    '  float inner = clamp((v_edge.y - a) * u_dpr + 0.5, 0.0, 1.0);',
+    '  if (v_dash.y > 0.0 && fract(v_dash.x / v_dash.y) > v_dash.z) inner = 0.0;',      // Lücke der gestrichelten Linie: nur der Rand bleibt
+    '  float alpha = outer * v_color.a * v_misc.y * u_opacity;',
+    '  if (alpha < 0.02) discard;',
+    '  vec3 rgb = mix(mix(vec3(0.051, 0.09, 0.153), vec3(1.0), v_misc.x), v_color.rgb, inner);',
+    '  gl_FragColor = vec4(rgb * alpha, alpha);',
+    '}'].join('\n');
+  var CUR_VS = [
+    'precision highp float;',
+    'attribute vec3 a_pos; attribute float a_h; attribute vec4 a_color; attribute vec4 a_extra;',
+    'uniform mat4 u_matrix;',
+    'varying vec4 v_color; varying float v_h; varying vec2 v_ab;',
+    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_h = a_h; v_ab = a_extra.xy; }'].join('\n');
+  var CUR_FS = [
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
+    'uniform float u_opacity;',
+    'varying vec4 v_color; varying float v_h; varying vec2 v_ab;',
+    'void main() {',
+    '  float alpha = mix(v_ab.y, v_ab.x, clamp(v_h, 0.0, 1.0)) * v_color.a * u_opacity;',
+    '  if (alpha < 0.004) discard;',
+    '  gl_FragColor = vec4(v_color.rgb * alpha, alpha);',
+    '}'].join('\n');
+
+  function compile(type, src) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { var log = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error('Shader: ' + log); }
+    return s;
+  }
+  function program(vs, fs, attribs, uniforms) {
+    var p = gl.createProgram(), a = compile(gl.VERTEX_SHADER, vs), b = compile(gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(p, a); gl.attachShader(p, b);
+    attribs.forEach(function (name, i) { gl.bindAttribLocation(p, i, name); });
+    gl.linkProgram(p);
+    gl.deleteShader(a); gl.deleteShader(b);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
+    var u = {};
+    uniforms.forEach(function (name) { u[name] = gl.getUniformLocation(p, name); });
+    return { p: p, u: u, n: attribs.length };
+  }
+  function setup() {
+    var vao = null;
+    if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
+    else {
+      var ext = gl.getExtension('OES_vertex_array_object');
+      if (ext) vao = { make: function () { return ext.createVertexArrayOES(); }, bind: function (v) { ext.bindVertexArrayOES(v); }, drop: function (v) { ext.deleteVertexArrayOES(v); } };
+    }
+    var idx = new Uint16Array(MAX_QUADS * 6);
+    for (var i = 0; i < MAX_QUADS; i++) { var o = i * 6, v = i * 4; idx[o] = v; idx[o + 1] = v + 1; idx[o + 2] = v + 2; idx[o + 3] = v + 2; idx[o + 4] = v + 1; idx[o + 5] = v + 3; }
+    var ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    res = {
+      vao: vao, ib: ib,
+      rib: program(RIB_VS, RIB_FS, ['a_pos', 'a_other', 'a_adj', 'a_cfg', 'a_style', 'a_color', 'a_extra'],
+        ['u_matrix', 'u_half', 'u_near', 'u_wscale', 'u_lane', 'u_ghost', 'u_mpp', 'u_dpr', 'u_opacity']),
+      cur: program(CUR_VS, CUR_FS, ['a_pos', 'a_h', 'a_color', 'a_extra'], ['u_matrix', 'u_opacity'])
+    };
+    order.forEach(function (name) { groups[name].gpu = null; });
+  }
+  function dropGpu(g) {
+    if (!g.gpu || !gl) { g.gpu = null; return; }
+    g.gpu.forEach(function (b) {
+      try { gl.deleteBuffer(b.f); gl.deleteBuffer(b.b); if (b.vao && res && res.vao) res.vao.drop(b.vao); } catch (e) { /* Kontext ist weg */ }
+    });
+    g.gpu = null;
+  }
+
+  /* ---------- Daten ---------- */
+  function rgb(hex) {
+    var s = String(hex || '#b5127a').replace('#', '');
+    if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+    var n = parseInt(s, 16);
+    return isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [181, 18, 122];
+  }
+  function byte(v) { return Math.max(0, Math.min(255, Math.round(v * 255))); }
+  /* Weg in die feste Form bringen: Punkte als Zahlenreihe [x, y, Höhe, Boden], dazu laufende Distanz in Metern */
+  function shape(p) {
+    var src = Array.isArray(p.pts) ? p.pts : [], n = 0, xy = new Float64Array(src.length * 4), dist = new Float64Array(src.length), ll = [];
+    for (var i = 0; i < src.length; i++) {
+      var c = src[i];
+      if (!c || !isFinite(c[0]) || !isFinite(c[1])) continue;
+      var alt = isFinite(c[2]) ? +c[2] : 0, ground = (c[3] === null || c[3] === undefined || !isFinite(c[3])) ? null : +c[3];
+      if (n && Math.abs(ll[n - 1][0] - c[0]) < 1e-9 && Math.abs(ll[n - 1][1] - c[1]) < 1e-9 && Math.abs(xy[(n - 1) * 4 + 2] - alt) < 0.01) continue;      // doppelter Punkt
+      xy[n * 4] = L.mercX(+c[0]) - OX; xy[n * 4 + 1] = L.mercY(+c[1]) - OY; xy[n * 4 + 2] = alt; xy[n * 4 + 3] = ground === null ? NaN : ground;
+      dist[n] = n ? dist[n - 1] + L.hav(ll[n - 1], c) * 1000 : 0;
+      ll.push([+c[0], +c[1]]); n++;
+    }
+    var col = rgb(p.color);
+    return { id: p.id === undefined ? '' : p.id, n: n, xy: xy, dist: dist, ll: ll, col: col, opacity: p.opacity === undefined ? 1 : +p.opacity,
+      width: p.width === undefined ? 2 : +p.width, casing: p.casing === undefined ? 1.3 : +p.casing, light: p.light ? 1 : 0, lane: +p.lane || 0,
+      dash: p.dash ? [+p.dash[0] || 14, p.dash[1] === undefined ? 0.6 : +p.dash[1]] : null, ghost: +p.ghost || 0,
+      curtain: p.curtain ? [+p.curtain[0] || 0, +p.curtain[1] || 0] : null, curtainColor: p.curtainColor ? rgb(p.curtainColor) : col,
+      pick: p.pick !== false, proj: null, projFrame: -1 };
+  }
+  function pack(g) {             // Eckpunkte aller Wege der Gruppe in Pakete füllen
+    var packs = [], cur = null;
+    var open = function () {
+      cur = { rq: 0, cq: 0, rf: [], rb: [], cf: [], cb: [] };
+      packs.push(cur);
+    };
+    open();
+    g.paths.forEach(function (p) {
+      if (p.n < 2) return;
+      var segs = p.n - 1;
+      if (cur.rq + segs > MAX_QUADS || (p.curtain && cur.cq + segs > MAX_QUADS)) open();
+      var xy = p.xy, c = p.col, cc = p.curtainColor;
+      for (var i = 0; i < segs && i < MAX_QUADS; i++) {
+        var a = i * 4, b = a + 4, pa = i > 0 ? a - 4 : a, nb = i < segs - 1 ? b + 4 : b;
+        for (var v = 0; v < 4; v++) {
+          var own = v < 2 ? a : b, oth = v < 2 ? b : a, adj = v < 2 ? pa : nb;
+          cur.rf.push(xy[own], xy[own + 1], xy[own + 2], xy[oth], xy[oth + 1], xy[oth + 2], xy[adj], xy[adj + 1], xy[adj + 2],
+            v % 2 ? 1 : -1, v < 2 ? 1 : -1, p.dist[v < 2 ? i : i + 1], adj !== own ? 1 : 0,
+            p.width, p.casing, p.lane, p.dash ? p.dash[0] : 0);
+          cur.rb.push(c[0], c[1], c[2], byte(p.opacity), byte(p.light), byte(p.ghost), byte(p.dash ? p.dash[1] : 1), 0);
+        }
+        cur.rq++;
+        if (p.curtain) {
+          for (var k = 0; k < 4; k++) {
+            var e = k < 2 ? a : b, top = xy[e + 2], ground = isNaN(xy[e + 3]) ? 0 : Math.min(xy[e + 3], top - 20), low = k % 2 === 1;
+            cur.cf.push(xy[e], xy[e + 1], low ? 0 : top, low ? -ground / (top - ground) : 1);
+            cur.cb.push(cc[0], cc[1], cc[2], byte(p.opacity), byte(p.curtain[0]), byte(p.curtain[1]), 0, 0);
+          }
+          cur.cq++;
+        }
+      }
+    });
+    g.packs = packs.filter(function (k) { return k.rq > 0; }).map(function (k) {
+      return { rq: k.rq, cq: k.cq, rf: new Float32Array(k.rf), rb: new Uint8Array(k.rb), cf: new Float32Array(k.cf), cb: new Uint8Array(k.cb) };
+    });
+    g.segs = g.packs.reduce(function (s, k) { return s + k.rq; }, 0);
+    g.dirty = false; dropGpu(g);
+  }
+  function upload(g) {
+    var bind = function (prog, fbuf, bbuf, fsize, layout) {
+      var vao = res.vao ? res.vao.make() : null;
+      if (vao) res.vao.bind(vao);
+      attribs(prog, fbuf, bbuf, fsize, layout);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, res.ib);
+      if (vao) res.vao.bind(null);
+      return vao;
+    };
+    g.gpu = g.packs.map(function (k) {
+      var o = { rq: k.rq, cq: k.cq, f: gl.createBuffer(), b: gl.createBuffer(), cf: null, cb: null, vao: null, cvao: null };
+      gl.bindBuffer(gl.ARRAY_BUFFER, o.f); gl.bufferData(gl.ARRAY_BUFFER, k.rf, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, o.b); gl.bufferData(gl.ARRAY_BUFFER, k.rb, gl.STATIC_DRAW);
+      if (res.vao) o.vao = bind(res.rib, o.f, o.b, RIB_F, RIB_LAYOUT);
+      if (k.cq) {
+        o.cf = gl.createBuffer(); o.cb = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, o.cf); gl.bufferData(gl.ARRAY_BUFFER, k.cf, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, o.cb); gl.bufferData(gl.ARRAY_BUFFER, k.cb, gl.STATIC_DRAW);
+        if (res.vao) o.cvao = bind(res.cur, o.cf, o.cb, CUR_F, CUR_LAYOUT);
+      }
+      return o;
+    });
+  }
+  var RIB_LAYOUT = [[3, 0], [3, 3], [3, 6], [4, 9], [4, 13]], CUR_LAYOUT = [[3, 0], [1, 3]];          // [Anzahl Werte, Abstand] je Attribut
+  function attribs(prog, fbuf, bbuf, fsize, layout) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, fbuf);
+    layout.forEach(function (a, i) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, a[0], gl.FLOAT, false, fsize * 4, a[1] * 4); });
+    gl.bindBuffer(gl.ARRAY_BUFFER, bbuf);
+    var n = layout.length;
+    gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, 4, gl.UNSIGNED_BYTE, true, 8, 0);
+    gl.enableVertexAttribArray(n + 1); gl.vertexAttribPointer(n + 1, 4, gl.UNSIGNED_BYTE, true, 8, 4);
+  }
+
+  /* ---------- Zeichnen ---------- */
+  function interp(table, z) {
+    if (z <= table[0][0]) return table[0][1];
+    for (var i = 1; i < table.length; i++) {
+      if (z <= table[i][0]) { var a = table[i - 1], b = table[i]; return a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]); }
+    }
+    return table[table.length - 1][1];
+  }
+  function exaggeration() {
+    try { var t = map.getTerrain(); return t && isFinite(t.exaggeration) ? t.exaggeration : 1; } catch (e) { return 1; }
+  }
+  /* Abbildung von (x, y, Höhe in Metern) auf den Bildschirm. Die Karte rechnet die Höhe mit dem Massstab der Kartenmitte um, genau wie beim Gelände. */
+  function matrixFrom(main) {
+    var tr = map.transform, zs;
+    try { zs = tr.pixelsPerMeter / tr.worldSize; } catch (e) { zs = NaN; }
+    if (!isFinite(zs) || zs <= 0) zs = window.maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 1).z;
+    var k = zs * exaggeration(), m = new Float64Array(16);
+    for (var i = 0; i < 4; i++) {
+      m[i] = main[i]; m[4 + i] = main[4 + i]; m[8 + i] = main[8 + i] * k;
+      m[12 + i] = OX * main[i] + OY * main[4 + i] + main[12 + i];
+    }
+    return m;
+  }
+  function remember(main, near) {
+    var c = map.getCanvas();
+    view.m = matrixFrom(main); view.near = near;
+    view.w = c.clientWidth || c.width; view.h = c.clientHeight || c.height;
+    view.exag = exaggeration(); view.zoom = map.getZoom(); view.frame++;
+  }
+  function draw(args) {
+    info.draws = 0;
+    if (!res) setup();
+    var main = args && args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : null;
+    if (!main) return;
+    remember(main, args.nearZ || 1);
+    if (!enabled) return;
+    var list = order.map(function (n) { return groups[n]; }).filter(function (g) { return g.visible && g.paths.length; });
+    if (!list.length) return;
+    list.forEach(function (g) { if (g.dirty) pack(g); if (!g.gpu) upload(g); });
+    var m32 = new Float32Array(view.m), lat = map.getCenter().lat;
+    var mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, view.zoom));
+    mpp = Math.pow(2, Math.round(Math.log(mpp) / Math.LN2));                  // Strichlänge in festen Stufen, damit sie beim Zoomen nicht wandert
+    var dpr = (map.getCanvas().width / view.w) || 1, fly = flying ? 0.6 : 1;
+    var wscale = interp(WIDTH, view.zoom) * fly, lane = interp(LANE, view.zoom) * fly;
+    var saved = res.vao ? null : keepAttribs();
+    var use = function (prog) { gl.useProgram(prog.p); gl.uniformMatrix4fv(prog.u.u_matrix, false, m32); };
+    var each = function (prog, curtain, fn) {
+      list.forEach(function (g) {
+        if (!fn(g)) return;
+        g.gpu.forEach(function (b) {
+          var quads = curtain ? b.cq : b.rq; if (!quads) return;
+          if (res.vao) res.vao.bind(curtain ? b.cvao : b.vao);
+          else { if (curtain) attribs(prog, b.cf, b.cb, CUR_F, CUR_LAYOUT); else attribs(prog, b.f, b.b, RIB_F, RIB_LAYOUT); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, res.ib); }
+          gl.drawElements(gl.TRIANGLES, quads * 6, gl.UNSIGNED_SHORT, 0); info.draws++;
+        });
+      });
+    };
+    gl.enable(gl.DEPTH_TEST);
+    // 1. Vorhänge: durchscheinend, vom Gelände verdeckt, ohne selber zu verdecken
+    gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+    use(res.cur);
+    each(res.cur, true, function (g) {
+      var o = g.opacity * g.curtain * (flying ? 0.45 : 1); if (o <= 0.003) return false;
+      gl.uniform1f(res.cur.u.u_opacity, o); return true;
+    });
+    use(res.rib);
+    gl.uniform2f(res.rib.u.u_half, view.w / 2, view.h / 2); gl.uniform1f(res.rib.u.u_near, view.near * 1.02);
+    gl.uniform1f(res.rib.u.u_lane, lane); gl.uniform1f(res.rib.u.u_mpp, mpp); gl.uniform1f(res.rib.u.u_dpr, dpr);
+    // 2. Was das Gelände verdeckt, scheint blass durch (nur Wege, die das verlangen)
+    gl.depthFunc(gl.GREATER);
+    gl.uniform1f(res.rib.u.u_ghost, 1);
+    each(res.rib, false, function (g) {
+      if (!g.ghost || g.opacity <= 0.003) return false;
+      gl.uniform1f(res.rib.u.u_opacity, g.opacity); gl.uniform1f(res.rib.u.u_wscale, wscale * g.width); return true;
+    });
+    // 3. Bänder: deckende Gruppen verdecken einander richtig, abgeblendete liegen einfach übereinander
+    gl.depthFunc(gl.LEQUAL);
+    gl.uniform1f(res.rib.u.u_ghost, 0);
+    each(res.rib, false, function (g) {
+      if (g.opacity <= 0.003) return false;
+      gl.depthMask(g.opacity > 0.98);
+      gl.uniform1f(res.rib.u.u_opacity, g.opacity); gl.uniform1f(res.rib.u.u_wscale, wscale * g.width); return true;
+    });
+    gl.depthMask(true);
+    if (res.vao) res.vao.bind(null); else restoreAttribs(saved);
+  }
+  function keepAttribs() {       // ohne eigene Attributsätze: merken, welche Attribute die Karte eingeschaltet hat
+    var s = [];
+    for (var i = 0; i < 7; i++) s.push(gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_ENABLED));
+    return s;
+  }
+  function restoreAttribs(s) { s.forEach(function (on, i) { if (on) gl.enableVertexAttribArray(i); else gl.disableVertexAttribArray(i); }); }
+
+  var layer = {
+    id: ID, type: 'custom', renderingMode: '3d',
+    onAdd: function (m, context) { gl = context; res = null; info.error = ''; },
+    onRemove: function () {
+      order.forEach(function (n) { dropGpu(groups[n]); });
+      if (res && gl) { try { gl.deleteProgram(res.rib.p); gl.deleteProgram(res.cur.p); gl.deleteBuffer(res.ib); } catch (e) { /* Kontext ist weg */ } }
+      res = null;
+    },
+    render: function (context, args) {
+      info.frames++;
+      try { draw(args); }
+      catch (e) { if (!info.error && window.console) console.warn('AlpiNav 3D-Routen:', e); info.error = String(e && e.message ? e.message : e); enabled = false; }
+    }
+  };
+
+  /* ---------- Schnittstelle ---------- */
+  function group(name) {
+    if (!groups[name]) { groups[name] = { name: name, paths: [], packs: [], gpu: null, dirty: false, segs: 0, opacity: 1, width: 1, curtain: 1, ghost: true, visible: true }; order.push(name); }
+    return groups[name];
+  }
+  function repaint() { if (map && attached) map.triggerRepaint(); }
+  function set(name, paths) {
+    var g = group(name);
+    g.paths = (paths || []).map(shape).filter(function (p) { return p.n >= 2; });
+    g.dirty = true; repaint();
+  }
+  function style(name, o) {
+    var g = group(name);
+    ['opacity', 'width', 'curtain'].forEach(function (k) { if (o && typeof o[k] === 'number' && isFinite(o[k])) g[k] = Math.max(0, o[k]); });
+    if (o && o.ghost !== undefined) g.ghost = !!o.ghost;
+    if (o && o.visible !== undefined) g.visible = !!o.visible;
+    repaint();
+  }
+  function ensureView() {        // Kameradaten auch ohne frisch gezeichnetes Bild (zum Beispiel direkt nach einem Sprung der Kamera)
+    if (!map) return false;
+    try {
+      var d = map.transform.getProjectionDataForCustomLayer(false);
+      if (d && d.mainMatrix) { remember(d.mainMatrix, map.transform.nearZ || view.near || 1); return true; }
+    } catch (e) { /* letzter gezeichneter Stand */ }
+    return !!view.m;
+  }
+  /* Punkt auf den Bildschirm rechnen: Höhe in Metern über Meer (wird wie das Gelände überhöht) */
+  function projectRaw(x, y, alt) {
+    var m = view.m, X = m[0] * x + m[4] * y + m[8] * alt + m[12], Y = m[1] * x + m[5] * y + m[9] * alt + m[13], W = m[3] * x + m[7] * y + m[11] * alt + m[15];
+    return [view.w / 2 + X / W * view.w / 2, view.h / 2 - Y / W * view.h / 2, W];
+  }
+  function project(lon, lat, alt) {
+    if (!ensureView()) return null;
+    var p = projectRaw(L.mercX(lon) - OX, L.mercY(lat) - OY, alt || 0);
+    return { x: p[0], y: p[1], w: p[2], front: p[2] > view.near };
+  }
+  /* Welcher Weg liegt unter dem Zeiger? Liefert { group, id, lane, d (Bildpunkte), km, lon, lat, alt } oder null. */
+  function hit(point, opts) {
+    if (!attached || !enabled || !ensureView()) return null;
+    var tol = (opts && opts.tol) || 9, only = opts && opts.groups, best = null;
+    var laneW = interp(LANE, view.zoom);
+    order.forEach(function (name) {
+      var g = groups[name];
+      if (!g.visible || g.opacity <= 0.003 || (only && only.indexOf(name) < 0)) return;
+      g.paths.forEach(function (p) {
+        if (!p.pick) return;
+        if (p.projFrame !== view.frame) {
+          p.proj = p.proj && p.proj.length === p.n * 3 ? p.proj : new Float64Array(p.n * 3);
+          for (var i = 0; i < p.n; i++) { var s = projectRaw(p.xy[i * 4], p.xy[i * 4 + 1], p.xy[i * 4 + 2]); p.proj[i * 3] = s[0]; p.proj[i * 3 + 1] = s[1]; p.proj[i * 3 + 2] = s[2]; }
+          p.projFrame = view.frame;
+        }
+        var reach = tol + Math.abs(p.lane) * laneW, q = p.proj;
+        for (var k = 0; k < p.n - 1; k++) {
+          var a = k * 3, b = a + 3;
+          if (q[a + 2] <= view.near || q[b + 2] <= view.near) continue;
+          var ax = q[a], ay = q[a + 1], dx = q[b] - ax, dy = q[b + 1] - ay, l2 = dx * dx + dy * dy;
+          var t = l2 > 0 ? Math.max(0, Math.min(1, ((point.x - ax) * dx + (point.y - ay) * dy) / l2)) : 0;
+          var ex = ax + dx * t - point.x, ey = ay + dy * t - point.y, d = Math.sqrt(ex * ex + ey * ey);
+          if (d <= reach && (!best || d < best.d)) {
+            best = { group: name, id: p.id, lane: p.lane, d: d, km: (p.dist[k] + (p.dist[k + 1] - p.dist[k]) * t) / 1000, w: q[a + 2] + (q[b + 2] - q[a + 2]) * t,
+              lon: p.ll[k][0] + (p.ll[k + 1][0] - p.ll[k][0]) * t, lat: p.ll[k][1] + (p.ll[k + 1][1] - p.ll[k][1]) * t,
+              alt: p.xy[k * 4 + 2] + (p.xy[k * 4 + 6] - p.xy[k * 4 + 2]) * t };
+          }
+        }
+      });
+    });
+    if (!best) return null;
+    return hiddenByTerrain(best) ? null : best;          // liegt Gelände vor dem Band, ist es nicht zu sehen und darum auch nicht anklickbar
+  }
+  /* Standort der Kamera im eigenen Koordinatensystem [x, y, Höhe in m]: der Punkt, an dem X, Y und W der Abbildung zugleich null sind */
+  function cameraPos() {
+    var m = view.m; if (!m) return null;
+    var r = [[m[0], m[4], m[8], m[12]], [m[1], m[5], m[9], m[13]], [m[3], m[7], m[11], m[15]]];
+    var det = function (a, b, c) { return a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); };
+    var D = det(r[0], r[1], r[2]);
+    if (!D || !isFinite(D)) return null;
+    var swap = function (k) { return r.map(function (row) { var q = row.slice(0, 3); q[k] = -row[3]; return q; }); };
+    var cx = swap(0), cy = swap(1), cz = swap(2), out = [det(cx[0], cx[1], cx[2]) / D, det(cy[0], cy[1], cy[2]) / D, det(cz[0], cz[1], cz[2]) / D];
+    return isFinite(out[0]) && isFinite(out[1]) && isFinite(out[2]) ? out : null;
+  }
+  /* Verdeckt Gelände die Sicht von der Kamera auf einen Punkt in der Luft? Geprüft wird entlang des Sehstrahls mit den Höhen des Geländes.
+   * (Die Karte selbst kennt den Ort unter dem Zeiger nach einem Kamerasprung nicht immer, darum nicht über map.unproject.) */
+  function hiddenByTerrain(b) {
+    var cam = cameraPos();
+    if (!cam || !map.getTerrain || !map.getTerrain()) return false;
+    try {
+      var bx = L.mercX(b.lon) - OX, by = L.mercY(b.lat) - OY, dx = cam[0] - bx, dy = cam[1] - by, dz = cam[2] - b.alt;
+      var km = Math.sqrt(dx * dx + dy * dy) * 40075 * Math.cos(b.lat * Math.PI / 180), n = Math.max(8, Math.min(120, Math.ceil(km / 0.2)));
+      for (var i = 1; i < n; i++) {
+        var t = i / n, h = map.queryTerrainElevation([L.unmercX(bx + dx * t + OX), L.unmercY(by + dy * t + OY)]);
+        if (h === null || h === undefined || !isFinite(h)) continue;
+        if (h / view.exag > b.alt + dz * t + 20 + km * t * 4) return true;          // etwas Spielraum, er wächst mit dem Abstand zum Band
+      }
+    } catch (e) { /* ohne Geländehöhen zählt der Treffer */ }
+    return false;
+  }
+  function attach(m, beforeId) {
+    map = m; before = beforeId || null;
+    var add = function () {
+      if (map.getLayer(ID)) return;
+      try { map.addLayer(layer, before && map.getLayer(before) ? before : undefined); attached = true; }
+      catch (e) { attached = false; info.error = String(e && e.message ? e.message : e); }
+    };
+    add();
+    map.on('webglcontextrestored', function () { res = null; order.forEach(function (n) { groups[n].gpu = null; }); setTimeout(function () { add(); repaint(); }, 0); });
+    map.on('styledata', function () { if (attached && !map.getLayer(ID)) add(); });
+    L.on('flying', function (on) { flying = !!on; repaint(); });
+    return attached;
+  }
+
+  window.AlpiRoute3D = {
+    id: ID, attach: attach, set: set, style: style, hit: hit, project: project,
+    clear: function (name) { set(name, []); },
+    enable: function (on) { enabled = !!on && !info.error; repaint(); },
+    enabled: function () { return enabled && attached; },
+    ready: function () { return attached; },
+    /* Standort der Kamera als { lon, lat, alt_m } und die Frage, ob Gelände einen Punkt in der Luft verdeckt */
+    camera: function () { if (!ensureView()) return null; var c = cameraPos(); return c ? { lon: L.unmercX(c[0] + OX), lat: L.unmercY(c[1] + OY), alt_m: c[2] } : null; },
+    hidden: function (lon, lat, alt) { return ensureView() ? hiddenByTerrain({ lon: lon, lat: lat, alt: alt }) : false; },
+    stats: function () {
+      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, exag: view.exag, groups: {} };
+      order.forEach(function (n) { var g = groups[n]; if (g.dirty) pack(g); o.groups[n] = { paths: g.paths.length, segs: g.segs, opacity: g.opacity, visible: g.visible }; });
+      return o;
+    },
+    /* Zum Nachsehen und für die Tests: die Wege einer Gruppe mit Farbe, Länge und drei ihrer Punkte als [Länge, Breite, Höhe, Boden] */
+    peek: function (name) {
+      var g = groups[name]; if (!g) return [];
+      var at = function (p, i) { return [p.ll[i][0], p.ll[i][1], p.xy[i * 4 + 2], isNaN(p.xy[i * 4 + 3]) ? null : p.xy[i * 4 + 3]]; };
+      return g.paths.map(function (p) {
+        return { id: p.id, color: '#' + p.col.map(function (c) { return ('0' + c.toString(16)).slice(-2); }).join(''), lane: p.lane, pick: p.pick, ghost: p.ghost, dash: !!p.dash, n: p.n, km: p.dist[p.n - 1] / 1000,
+          first: at(p, 0), mid: at(p, p.n >> 1), last: at(p, p.n - 1) };
+      });
+    }
+  };
+})();
+</script>
+<script>
 /* app.js */
 /* AlpiNav – VFR-Karte Schweiz in 3D. Kartenlogik und Oberfläche. */
 (function () {
@@ -3090,7 +3816,8 @@ window.ALPINAV_CONFIG = {
     unit: saved.unit === 'ft' ? 'ft' : 'm',
     panel: saved.panel !== false,
     tab: saved.tab || 'gafor',
-    gaforAuto: saved.gaforAuto !== false
+    gaforAuto: saved.gaforAuto !== false,
+    routes3d: saved.routes3d !== false
   };
   if (!BASEMAPS.some(function (b) { return b.id === settings.basemap; })) settings.basemap = 'karte';
   var basemapWanted = null;      // gespeicherte Grundkarte, solange wegen fehlender swisstopo-Verbindung das Relief gezeigt wird
@@ -3461,6 +4188,84 @@ window.ALPINAV_CONFIG = {
     if (!map || !map.getSource('routes')) return;
     map.getSource('routes').setData(routeLineData());
     map.getSource('route-labels').setData(routeLabelData());
+    sync3d();
+  }
+
+  /* ---------- Routen in 3D: Band auf der Höhe der Route, darunter ein Vorhang bis zum Boden ---------- */
+  var R3 = window.AlpiRoute3D || null;
+  function in3d() { return !!(R3 && R3.ready() && dem && settings.routes3d); }
+  /* Höhe des Bands in Fuss: die amtliche Referenzhöhe, bei den inoffiziellen Passrouten der höchste Punkt, auf volle 100 ft gerundet */
+  function routeAltFt(r) {
+    return r.kind === 'gafor' ? r.ref_ft : Math.ceil(Math.max(r.max_m, r.top ? r.top.elev_m : 0) * M2FT / 100) * 100;
+  }
+  var geo3d = {};
+  function route3dGeometry(r) {       // je Teilstück Punkte [Länge, Breite, Höhe, Boden], höchstens 600 m auseinander
+    if (geo3d[r.id]) return geo3d[r.id];
+    var alt = routeAltFt(r) / M2FT, prof = r.prof, n = prof.length, len = routeLine(r).len || 1, km = 0, parts = [];
+    var ground = function (d) { var f = clamp(d / len, 0, 1) * (n - 1), i = Math.floor(f), t = f - i; return i >= n - 1 ? prof[n - 1] : prof[i] * (1 - t) + prof[i + 1] * t; };
+    // Wo das Gelände an die Referenzhöhe heranreicht, bleibt das Band knapp darüber, damit es nicht im Boden verschwindet
+    var point = function (c, d) { var g = ground(d); return [c[0], c[1], Math.max(alt, g + 45), g]; };
+    r.parts.forEach(function (p) {
+      var pts = [];
+      p.c.forEach(function (c, i) {
+        if (i > 0) {
+          var a = p.c[i - 1], d = hav(a, c), steps = Math.ceil(d / 0.6);
+          for (var s = 1; s < steps; s++) pts.push(point([a[0] + (c[0] - a[0]) * s / steps, a[1] + (c[1] - a[1]) * s / steps], km + d * s / steps));
+          km += d;
+        }
+        pts.push(point(c, km));
+      });
+      parts.push({ pts: pts, lane: p.lane || 0 });
+    });
+    geo3d[r.id] = { parts: parts, point: point, len: len };
+    return geo3d[r.id];
+  }
+  function route3dPaths(r, selected) {
+    var isG = r.kind === 'gafor', st = isG ? statusOf(r.id) : '', geo = route3dGeometry(r), out = [];
+    var base = { id: r.id, color: isG ? (COLOR[st] || COLOR.route) : COLOR.pass, width: isG ? 1.9 : 1.4, casing: isG ? 1.3 : 1.1, light: !isG, dash: isG ? null : [15, 0.63], curtain: [0.2, 0.03] };
+    if (selected) {
+      // Stangen von den Wegpunkten am Boden hinauf zum Band
+      waypointFractions(r).forEach(function (w) {
+        var top = geo.point(pointAt(r, w.frac), w.frac * geo.len);
+        out.push({ id: r.id, pts: [[top[0], top[1], top[3]], [top[0], top[1], top[2]]], color: '#ffffff', width: 0.75, casing: 0.7, pick: false });
+      });
+      base.width *= 1.3; base.casing = 2.3; base.light = true; base.ghost = 0.45; base.curtain = [0.34, 0.1];
+    }
+    geo.parts.forEach(function (g) { out.push(Object.assign({ pts: g.pts, lane: g.lane }, base)); });
+    return out;
+  }
+  function sync3d() {
+    if (!R3 || !R3.ready()) return;
+    var on = in3d();
+    R3.enable(on);
+    applyRouteOpacity();
+    if (!on) return;
+    var paths = [];
+    DATA.routes.forEach(function (r) {
+      if (settings.show[r.kind === 'gafor' ? 'gafor' : 'passroutes']) paths = paths.concat(route3dPaths(r, false));
+    });
+    R3.set('gafor', paths);
+    sync3dSelection();
+  }
+  function sync3dSelection() {
+    if (!in3d()) return;
+    var r = selectedRoute ? routeById[selectedRoute] : null;
+    if (r && !settings.show[r.kind === 'gafor' ? 'gafor' : 'passroutes']) r = null;
+    R3.set('sel', r ? route3dPaths(r, true) : []);
+    R3.style('gafor', { opacity: r ? 0.42 : 1, curtain: r ? 0.45 : 1 });
+  }
+  /* Linien am Boden: mit den Bändern in 3D bleiben sie als blasse Spur stehen. Die gewählte Route tritt hervor. */
+  function applyRouteOpacity() {
+    if (!map || !map.getLayer('route-glow')) return;
+    var air = in3d(), isSel = ['==', ['get', 'id'], selectedRoute || ''];
+    var line = air ? [0.8, 0.26, 0.5] : [1, 0.4, 1], casing = air ? [0.6, 0.14, 0.34] : [0.95, 0.28, 0.92];      // gewählt, übrige, ohne Auswahl
+    ['route-line-gafor', 'route-line-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, line[0], line[1]] : line[2]); });
+    ['route-casing-gafor', 'route-casing-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, casing[0], casing[1]] : casing[2]); });
+    map.setPaintProperty('route-glow', 'line-opacity', air ? 0.6 : 0.95);
+    ['route-shield-gafor', 'route-shield-pass'].forEach(function (l) {
+      map.setPaintProperty(l, 'icon-opacity', selectedRoute ? ['case', isSel, 1, 0.6] : 1);
+      map.setPaintProperty(l, 'text-opacity', selectedRoute ? ['case', isSel, 1, 0.75] : 1);
+    });
   }
 
   /* ---------- Ansicht ---------- */
@@ -3628,13 +4433,8 @@ window.ALPINAV_CONFIG = {
     if (map && map.getLayer('route-glow')) {
       map.setFilter('route-glow', ['==', ['get', 'id'], selectedRoute || '']);
       map.getSource('route-wps').setData(waypointData(r));
-      var isSel = ['==', ['get', 'id'], selectedRoute || ''];
-      ['route-line-gafor', 'route-line-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, 1, 0.4] : 1); });
-      ['route-casing-gafor', 'route-casing-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, 0.95, 0.28] : 0.92); });
-      ['route-shield-gafor', 'route-shield-pass'].forEach(function (l) {
-        map.setPaintProperty(l, 'icon-opacity', selectedRoute ? ['case', isSel, 1, 0.6] : 1);
-        map.setPaintProperty(l, 'text-opacity', selectedRoute ? ['case', isSel, 1, 0.75] : 1);
-      });
+      applyRouteOpacity();
+      sync3dSelection();
     }
     Array.prototype.forEach.call(document.querySelectorAll('.route-row'), function (row) {
       row.classList.toggle('selected', row.getAttribute('data-id') === selectedRoute);
@@ -3669,6 +4469,7 @@ window.ALPINAV_CONFIG = {
     var fact = function (label, value) { facts.appendChild(el('span', null, [label + ' ', el('b', { text: value })])); };
     if (isG) fact('Referenzhöhe', ftBoth(r.ref_ft));
     else if (r.top) fact('Höchster Pass', r.top.name + ' ' + elevBoth(r.top.elev_m));
+    if (!isG && in3d()) fact('Band in 3D auf', ftBoth(routeAltFt(r)));
     fact('Länge', int(r.len_km) + ' km (' + int(r.len_km * KM2NM) + ' NM)');
     fact('Gelände bis', elevBoth(r.max_m));
     card.appendChild(facts);
@@ -4060,11 +4861,12 @@ window.ALPINAV_CONFIG = {
   function setupPoiToggles() {
     var box = $('poi-toggles'); clear(box);
     POI_TOGGLES.forEach(function (t) {
-      var input = el('input', { type: 'checkbox' });
+      var input = el('input', { type: 'checkbox', 'data-poi': t.id });
       input.checked = !!settings.show[t.id];
       input.addEventListener('change', function () {
         settings.show[t.id] = input.checked; saveSettings();
         t.layers.forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', input.checked ? 'visible' : 'none'); });
+        if (t.id === 'gafor' || t.id === 'passroutes') sync3d();
         L.emit('show', t.id, input.checked);
       });
       var ico;
@@ -4072,6 +4874,13 @@ window.ALPINAV_CONFIG = {
       else ico = el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:0;border-top:4px ' + (t.dashed ? 'dashed ' : 'solid ') + t.swatch + ';border-radius:2px' })]);
       box.appendChild(el('label', null, [input, ico, el('span', { text: t.label })]));
     });
+    // Routen auf ihrer Höhe in der Luft statt nur als Linie am Boden
+    var air = el('input', { type: 'checkbox', id: 'routes3d' });
+    air.checked = !!settings.routes3d; air.disabled = !dem || !R3;
+    air.addEventListener('change', function () { settings.routes3d = air.checked; saveSettings(); sync3d(); renderRouteCard(); L.emit('routes3d', in3d()); });
+    box.appendChild(el('label', { title: 'GAFOR-Routen auf ihrer Referenzhöhe und die geplante Route auf ihrer Flughöhe zeigen, mit einem Vorhang bis zum Boden' }, [air,
+      el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:11px;border-top:4px solid ' + COLOR.route + ';border-radius:2px;background:linear-gradient(' + COLOR.route + '55,' + COLOR.route + '08)' })]),
+      el('span', { text: 'Routen in 3D auf ihrer Höhe' })]));
   }
   function setUnit(u) {
     settings.unit = u === 'ft' ? 'ft' : 'm'; saveSettings();
@@ -4357,17 +5166,29 @@ window.ALPINAV_CONFIG = {
     var layers = HIT.filter(function (l) { return map.getLayer(l); });
     var box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
     var feats = map.queryRenderedFeatures(box, { layers: layers });
-    if (!feats.length) return null;
     feats.sort(function (a, b) { return HIT.indexOf(a.layer.id) - HIT.indexOf(b.layer.id); });
-    return feats[0];
+    var top = feats[0] || null;
+    if (top && HIT.indexOf(top.layer.id) < 7) return top;          // Markierungen und Routenschilder liegen zuoberst
+    var air = in3d() ? R3.hit(point, { groups: ['sel', 'gafor'] }) : null;      // Band einer Route in der Luft
+    if (air && routeById[air.id]) return { layer: { id: 'route-3d' }, properties: { id: air.id } };
+    return top;
+  }
+  /* Ort im Gelände unter einem Bildpunkt. MapLibre liest ihn aus einem Hilfsbild des Geländes. Nach einem Kamerasprung (Suche, Route wählen,
+   * Flug) gehört dieses Bild manchmal noch zum alten Ausschnitt: dann läge der Ort auf Meereshöhe hinter dem Hang statt am Hang.
+   * Darum das Hilfsbild als veraltet melden, bevor gelesen wird. */
+  function stalePick() { var f = map && map.painter && map.painter.terrainFacilitator; if (dem && f && map.terrain) { f.depthDirty = true; return true; } return false; }
+  function groundAt(point, fallback) {
+    try { if (stalePick()) return map.unproject(point); } catch (e) { /* dann der Ort, den MapLibre geliefert hat */ }
+    return fallback;
   }
   function setupMapEvents() {
+    map.on('moveend', function () { if (stalePick()) map.triggerRepaint(); });          // auch die Anzeige unter dem Zeiger liest dann wieder das richtige Gelände
     map.on('click', function (e) {
       if (document.body.classList.contains('flying')) return;
-      var f = hitAt(e.point);
-      var ev = { lngLat: e.lngLat, point: e.point, feature: f, handled: false, target: e.originalEvent ? e.originalEvent.target : null };
+      var f = hitAt(e.point), here = groundAt(e.point, e.lngLat);
+      var ev = { lngLat: here, point: e.point, feature: f, handled: false, target: e.originalEvent ? e.originalEvent.target : null };
       L.emit('map-click', ev); if (ev.handled) return;
-      if (!f) { openPosition(e.lngLat); return; }
+      if (!f) { openPosition(here); return; }
       var p = f.properties, id = f.layer.id;
       if (id === 'airports') openAirport(DATA.airports[p.idx]);
       else if (id === 'peaks') openPoi('peak', DATA.peaks[p.idx]);
@@ -4506,6 +5327,7 @@ window.ALPINAV_CONFIG = {
       setupPoiToggles();
       setupMapEvents();
       L.fireApp(window.AlpiNavApp);          // Wetter, Routenplaner, Flugmodus und Konto hängen sich hier ein
+      if (R3) { R3.attach(map, 'route-wps'); sync3d(); L.emit('routes3d', in3d()); }      // über allen Linien am Boden, unter den Beschriftungen
       $('splash').classList.add('done');
       setTimeout(function () { $('splash').hidden = true; }, 500);
       if (ARTIFACT) {
@@ -4532,7 +5354,7 @@ window.ALPINAV_CONFIG = {
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
       search: { local: localSearch, remote: swisstopoSearch },
-      extraHit: EXTRA_HIT, gafor: gaforApi, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
+      extraHit: EXTRA_HIT, gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
       state: function () { return { dem: dem ? dem.id : null, swisstopo: swisstopoOk, period: period, gafor: gafor, settings: settings, selectedRoute: selectedRoute }; } };
   }
 
@@ -5569,22 +6391,27 @@ window.ALPINAV_CONFIG = {
 </script>
 <script>
 /* plan.js */
-/* AlpiNav – Routenplaner (window.AlpiPlan): Wegpunkte setzen, Flugdurchführungsplan rechnen, Geländeprofil,
- * Lufträume entlang der Strecke, Speichern, Export und Import. */
+/* AlpiNav – Routenplaner (window.AlpiPlan): Wegpunkte setzen, Flugdurchführungsplan rechnen, Höhenstufen und Flugbahn in 3D,
+ * Geländeprofil, Lufträume entlang der Strecke, Speichern, Export und Import. */
 (function () {
   'use strict';
-  var L = window.AlpiLib, A = window.AlpiAero, X = window.AlpiExport, D = window.AlpiDem, maplibregl = window.maplibregl;
+  var L = window.AlpiLib, A = window.AlpiAero, X = window.AlpiExport, D = window.AlpiDem, V = window.AlpiVPath, maplibregl = window.maplibregl;
   var $ = L.$, el = L.el, svgEl = L.svgEl, clear = L.clear, int = L.int, dec = L.dec, store = L.store, clamp = L.clamp;
   var M2FT = L.M2FT, KM2NM = L.KM2NM;
   var BOLD = 'KlokanTech Noto Sans Bold';
-  var LINE = '#b5127a';
+  var LINE = '#b5127a', TIGHT = '#e08600', LOW = '#d6202f';          // Flugbahn: genug Abstand, weniger als 1000 ft, weniger als 500 ft über Grund
   var app = null, map = null;
   var markers = [], picking = false, cardClosed = false, seq = 0, lastDrag = 0, profileMarker = null;
   var terrainCache = {}, profileCache = { key: '', data: null }, air = { key: '', rows: null, state: '' };
-  var calc = { legs: [], nm: 0, min: 0, fuel: 0, terrainMax: null, profile: null, windUsed: false, windErr: '' };
+  var calc = { legs: [], nm: 0, min: 0, fuel: 0, terrainMax: null, profile: null, vpath: null, clear: null, windUsed: false, windErr: '' };
 
   /* ---------- Route als Daten ---------- */
-  function blank(keep) { return { id: null, name: '', tas: keep ? keep.tas : 100, burn: keep ? keep.burn : 30, alt_ft: keep ? keep.alt_ft : 6500, wind: keep ? keep.wind : false, wps: [] }; }
+  function blank(keep) {
+    return { id: null, name: '', tas: keep ? keep.tas : 100, burn: keep ? keep.burn : 30, alt_ft: keep ? keep.alt_ft : 6500,
+      climb: keep ? keep.climb : 500, sink: keep ? keep.sink : 500, wind: keep ? keep.wind : false, wps: [] };
+  }
+  function okAlt(v) { return v !== null && v !== undefined && v !== '' && isFinite(v) && +v >= 500 && +v <= 19500; }
+  function okRate(v) { return v !== null && v !== undefined && v !== '' && isFinite(v) && +v >= 100 && +v <= 3000; }
   function clean(o) {
     var p = blank();
     if (!o || typeof o !== 'object') return p;
@@ -5592,19 +6419,36 @@ window.ALPINAV_CONFIG = {
     p.name = String(o.name || '').slice(0, 60);
     if (isFinite(o.tas) && +o.tas >= 40 && +o.tas <= 400) p.tas = Math.round(+o.tas);
     if (isFinite(o.burn) && o.burn !== null && +o.burn >= 0 && +o.burn <= 500) p.burn = +o.burn;
-    if (isFinite(o.alt_ft) && +o.alt_ft >= 500 && +o.alt_ft <= 19500) p.alt_ft = Math.round(+o.alt_ft);
+    if (okAlt(o.alt_ft)) p.alt_ft = Math.round(+o.alt_ft);
+    if (okRate(o.climb)) p.climb = Math.round(+o.climb);
+    if (okRate(o.sink)) p.sink = Math.round(+o.sink);
     p.wind = !!o.wind;
     (Array.isArray(o.wps) ? o.wps : []).slice(0, 60).forEach(function (w) {
       if (!w || !isFinite(w.lon) || !isFinite(w.lat) || w.lon === null || w.lat === null || Math.abs(+w.lat) > 90 || Math.abs(+w.lon) > 180) return;
-      p.wps.push({ name: String(w.name || 'Wegpunkt').slice(0, 60), id: /^[A-Z]{4}$/.test(w.id || '') ? w.id : undefined, kind: typeof w.kind === 'string' ? w.kind.slice(0, 12) : undefined,
-        lon: +w.lon, lat: +w.lat, elev_m: (w.elev_m !== null && w.elev_m !== undefined && isFinite(w.elev_m)) ? +w.elev_m : null });
+      var q = { name: String(w.name || 'Wegpunkt').slice(0, 60), id: /^[A-Z]{4}$/.test(w.id || '') ? w.id : undefined, kind: typeof w.kind === 'string' ? w.kind.slice(0, 12) : undefined,
+        lon: +w.lon, lat: +w.lat, elev_m: (w.elev_m !== null && w.elev_m !== undefined && isFinite(w.elev_m)) ? +w.elev_m : null };
+      if (okAlt(w.alt_ft)) q.alt_ft = Math.round(+w.alt_ft);          // eigene Flughöhe für den Abschnitt ab diesem Punkt
+      p.wps.push(q);
     });
+    if (p.wps.length) delete p.wps[p.wps.length - 1].alt_ft;
     return p;
   }
   var plan = clean(store.get('plan', null));
   var saveDraft = L.debounce(function () { store.set('plan', plan); }, 300);
-  function route() { return { name: plan.name || X.defaultName(plan), tas: plan.tas, burn: plan.burn, alt_ft: plan.alt_ft, wps: plan.wps }; }
+  function route() {
+    return { name: plan.name || X.defaultName(plan), tas: plan.tas, burn: plan.burn, alt_ft: plan.alt_ft, climb: plan.climb, sink: plan.sink, wps: plan.wps,
+      vpath: calc.vpath && plan.wps.length >= 2 ? calc.vpath : null, track: track3d() };
+  }
   function coords() { return plan.wps.map(function (w) { return [w.lon, w.lat]; }); }
+  /* Flughöhe eines Abschnitts in Fuss: die eigene Höhe des Wegpunkts, an dem er beginnt, sonst die allgemeine Flughöhe */
+  function legAlt(i) { var w = plan.wps[i]; return w && okAlt(w.alt_ft) ? w.alt_ft : plan.alt_ft; }
+  function hasSteps() { for (var i = 0; i < plan.wps.length - 1; i++) if (legAlt(i) !== plan.alt_ft) return true; return false; }
+  function altRange() {
+    var lo = plan.alt_ft, hi = plan.alt_ft;
+    for (var i = 0; i < plan.wps.length - 1; i++) { var a = legAlt(i); if (i === 0 || a < lo) lo = a; if (i === 0 || a > hi) hi = a; }
+    return [lo, hi];
+  }
+  function altText() { var r = altRange(); return r[0] === r[1] ? int(r[0]) + ' ft' : int(r[0]) + ' bis ' + int(r[1]) + ' ft'; }
   function routeKey() { return plan.wps.map(function (w) { return w.lon.toFixed(4) + ',' + w.lat.toFixed(4); }).join('|'); }
   function shortName(w) { return w.id || w.name; }
   function deg(v) { var r = Math.round(v) % 360; return L.pad3(r === 0 ? 360 : r) + '°'; }
@@ -5616,6 +6460,7 @@ window.ALPINAV_CONFIG = {
       var a = [w[i - 1].lon, w[i - 1].lat], b = [w[i].lon, w[i].lat], km = L.hav(a, b), mid = L.mix(a, b, 0.5);
       var tc = L.bearing(a, b), v = A.declination(mid[0], mid[1]);
       legs.push({ a: a, b: b, mid: mid, from: w[i - 1], to: w[i], km: km, nm: km * KM2NM, tc: tc, variation: v, mc: L.wrap360(tc - v), mh: L.wrap360(tc - v),
+        alt_ft: legAlt(i - 1), set: okAlt(w[i - 1].alt_ft),
         wca: 0, gs: plan.tas, wind: null, ok: true, min: 0, fuel: 0, terrain: terrainCache[legKey(a, b)] === undefined ? null : terrainCache[legKey(a, b)] });
     }
     return legs;
@@ -5631,6 +6476,18 @@ window.ALPINAV_CONFIG = {
       if (g.terrain !== null && (tmax === null || g.terrain > tmax)) tmax = g.terrain;
     });
     calc.nm = nm; calc.min = okAll ? min : null; calc.fuel = okAll ? min / 60 * plan.burn : null; calc.terrainMax = tmax;
+    buildPath();
+  }
+  /* Höhenverlauf: Stufen je Abschnitt, dazwischen Steig- und Sinkflug. Auf Flugplätzen beginnt und endet die Bahn am Boden. */
+  function fieldElev(w) { return w && (w.kind === 'airport' || w.id) && w.elev_m !== null && w.elev_m !== undefined && isFinite(w.elev_m) ? w.elev_m : null; }
+  function buildPath() {
+    if (!V || !calc.legs.length) { calc.vpath = null; calc.clear = null; return; }
+    calc.vpath = V.build({
+      legs: calc.legs.map(function (g) { return { km: g.km, alt_m: g.alt_ft / M2FT, gs_kt: g.ok && g.gs > 0 ? g.gs : plan.tas, set: g.set }; }),
+      climb_fpm: plan.climb, descent_fpm: plan.sink, start_m: fieldElev(plan.wps[0]), end_m: fieldElev(plan.wps[plan.wps.length - 1])
+    });
+    var pr = calc.profile;
+    calc.clear = pr && pr.elev.length ? V.clearance(calc.vpath, { dist: pr.dist, elev: pr.elev }) : null;
   }
   function applyWind(list) {
     calc.legs.forEach(function (g, i) {
@@ -5644,7 +6501,7 @@ window.ALPINAV_CONFIG = {
   function run() {
     if (!app) return;
     var my = ++seq;
-    calc = { legs: legsOf(), nm: 0, min: 0, fuel: 0, terrainMax: null, profile: profileCache.key === routeKey() ? profileCache.data : null, windUsed: false, windErr: '' };
+    calc = { legs: legsOf(), nm: 0, min: 0, fuel: 0, terrainMax: null, profile: profileCache.key === routeKey() ? profileCache.data : null, vpath: null, clear: null, windUsed: false, windErr: '' };
     totals(); renderAll();
     if (!calc.legs.length) { renderAirspace(); return; }
     // Höhenwind
@@ -5652,10 +6509,18 @@ window.ALPINAV_CONFIG = {
       var W = window.AlpiWx;
       if (!W || app.artifact) { calc.windErr = 'Im Artefakt gibt es keinen Höhenwind, gerechnet wird ohne Wind.'; renderCalc(); }
       else {
-        W.windsAt(calc.legs.map(function (g) { return g.mid; }), plan.alt_ft).then(function (list) {
+        // je Druckfläche ein Abruf: Abschnitte auf verschiedenen Höhen haben verschiedenen Wind
+        var legs = calc.legs, levels = {};
+        legs.forEach(function (g, i) { var lv = A.levelFor(g.alt_ft); (levels[lv] = levels[lv] || { alt: g.alt_ft, idx: [] }).idx.push(i); });
+        Promise.all(Object.keys(levels).map(function (lv) {
+          var gr = levels[lv];
+          return W.windsAt(gr.idx.map(function (i) { return legs[i].mid; }), gr.alt).then(function (list) { return { idx: gr.idx, list: list }; });
+        })).then(function (res) {
           if (my !== seq) return;
-          if (!list.some(function (w) { return w; })) throw new Error('leer');
-          applyWind(list); totals(); renderCalc(); drawLine();
+          var all = [];
+          res.forEach(function (r) { r.idx.forEach(function (i, k) { all[i] = r.list[k]; }); });
+          if (!all.some(function (w) { return w; })) throw new Error('leer');
+          applyWind(all); totals(); drawLine(); renderCalc();
         }).catch(function () { if (my === seq) { calc.windErr = 'Der Höhenwind ist im Moment nicht abrufbar, gerechnet wird ohne Wind.'; renderCalc(); } });
       }
     }
@@ -5673,11 +6538,11 @@ window.ALPINAV_CONFIG = {
         });
       }, Promise.resolve()).catch(function () { /* ohne Geländeangabe */ });
       if (!calc.profile && plan.wps.length >= 2) {
-        var key = routeKey();
-        D.profile(coords(), 260).then(function (p) {
+        var key = routeKey(), km = calc.nm / KM2NM;
+        D.profile(coords(), clamp(Math.ceil(km / 0.2) + 1, 260, 900)).then(function (p) {
           profileCache = { key: key, data: p };
           if (my !== seq) return;
-          calc.profile = p; renderCard();
+          calc.profile = p; buildPath(); renderCalc();
         }).catch(function () { /* Profil bleibt leer */ });
       }
     }
@@ -5700,17 +6565,30 @@ window.ALPINAV_CONFIG = {
     if (air.state === 'off') { box.appendChild(el('p', { class: 'small muted', text: app && app.artifact ? 'Im Artefakt lassen sich die Lufträume nicht abfragen.' : 'Die Lufträume sind im Moment nicht abrufbar.' })); return; }
     if (air.state === 'load' || !air.rows) { box.appendChild(el('p', { class: 'small muted', text: air.state === 'fail' ? 'Die Lufträume sind im Moment nicht abrufbar.' : 'Lufträume werden abgefragt …' })); return; }
     if (!air.rows.length) { box.appendChild(el('p', { class: 'small muted', text: 'Die Kurslinie berührt keine Kontrollzone, keinen Nahkontrollbezirk und keine Fluginformationszone.' })); return; }
-    air.rows.forEach(function (r) { box.appendChild(AS.rowNode(r, plan.alt_ft)); });
-    box.appendChild(el('p', { class: 'small muted', style: 'margin-top:8px', text: 'Rot: die geplante Flughöhe von ' + int(plan.alt_ft) + ' ft liegt in diesem Luftraum. Quelle: BAZL über geo.admin.ch. Gefahren- und Sperrgebiete sowie das DABS sind nicht berücksichtigt.' }));
+    air.rows.forEach(function (r) { box.appendChild(AS.rowNode(r, altIn(r))); });
+    box.appendChild(el('p', { class: 'small muted', style: 'margin-top:8px', text: 'Rot: ' + (hasSteps() ? 'eine der geplanten Flughöhen (' + altText() + ')' : 'die geplante Flughöhe von ' + int(plan.alt_ft) + ' ft') +
+      ' liegt in diesem Luftraum. Quelle: BAZL über geo.admin.ch. Gefahren- und Sperrgebiete sowie das DABS sind nicht berücksichtigt.' }));
+  }
+
+  /* Geplante Höhe, die in einem Luftraum liegt (sonst die allgemeine Flughöhe). Wo genau die Route den Luftraum quert, ist nicht bekannt:
+   * darum zählt jede Höhe, die auf einem Abschnitt geplant ist. */
+  function altIn(row) {
+    var AS = window.AlpiAirspace, hit = null, maybe = null;
+    for (var i = 0; i < plan.wps.length - 1; i++) {
+      var a = legAlt(i), t = AS.touches(row, a);
+      if (t === 'in' && hit === null) hit = a; else if (t === 'maybe' && maybe === null) maybe = a;
+    }
+    return hit !== null ? hit : maybe !== null ? maybe : plan.alt_ft;
   }
 
   /* ---------- Karte: Kurslinie und Wegpunkte ---------- */
   function lineData() {
-    var f = [], c = coords();
+    var f = [], c = coords(), steps = hasSteps();
     if (c.length >= 2) f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: { kind: 'line' } });
     calc.legs.forEach(function (g) {
       if (g.km < 1.5) return;
-      f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [g.a, g.b] }, properties: { kind: 'leg', label: deg(g.mh) + '  ' + dec(g.nm, g.nm < 10 ? 1 : 0).replace(',0', '') + ' NM' } });
+      f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [g.a, g.b] }, properties: { kind: 'leg',
+        label: deg(g.mh) + '  ' + dec(g.nm, g.nm < 10 ? 1 : 0).replace(',0', '') + ' NM' + (steps ? '  ' + int(g.alt_ft) + ' ft' : '') } });
     });
     return { type: 'FeatureCollection', features: f };
   }
@@ -5727,6 +6605,68 @@ window.ALPINAV_CONFIG = {
       paint: { 'text-color': '#7d0a55', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2 } });
   }
   function drawLine() { var s = map && map.getSource('plan'); if (s) s.setData(lineData()); }
+
+  /* ---------- Flugbahn in 3D: Band auf der geplanten Höhe, Vorhang bis zum Boden ---------- */
+  function mercMix(a, b, f) { return [a[0] + (b[0] - a[0]) * f, L.unmercY(L.mercY(a[1]) + (L.mercY(b[1]) - L.mercY(a[1])) * f)]; }
+  function posAt(line, km) {          // Punkt auf der Kurslinie, gerade wie die Linie auf der Karte
+    var d = clamp(km, 0, line.len), i = 0;
+    while (i < line.cum.length - 2 && line.cum[i + 1] < d) i++;
+    var seg = line.cum[i + 1] - line.cum[i];
+    return mercMix(line.pts[i], line.pts[i + 1], seg > 0 ? (d - line.cum[i]) / seg : 0);
+  }
+  function track3d() {                // Knickpunkte der Flugbahn als [Länge, Breite, Höhe in m]
+    var vp = calc.vpath;
+    if (!vp || plan.wps.length < 2 || vp.pts.length < 2) return null;
+    var line = L.lineOf(coords());
+    return vp.pts.map(function (p) { var c = posAt(line, p.km); return [c[0], c[1], p.alt_m]; });
+  }
+  function groundAt(km) {
+    var pr = calc.profile; if (!pr || !pr.elev.length) return null;
+    if (!pr.clean) pr.clean = pr.elev.map(function (v) { return v === null || v === undefined || !isFinite(v) ? NaN : v; });
+    var h = V.interp(pr.dist, pr.clean, km);
+    return h === null || isNaN(h) ? null : h;
+  }
+  function stateAt(km) {
+    var r = calc.clear ? calc.clear.ranges : [];
+    for (var i = 0; i < r.length; i++) if (km >= r[i].from_km && km <= r[i].to_km) return r[i].state;
+    return 0;
+  }
+  function draw3d() {
+    var R = window.AlpiRoute3D; if (!R || !app || !map) return;
+    var vp = calc.vpath, air = !!(app.in3d() && plan.wps.length >= 2 && vp && vp.x.length > 1 && vp.len > 0);
+    if (map.getLayer('plan-line')) { map.setPaintProperty('plan-line', 'line-opacity', air ? 0.5 : 1); map.setPaintProperty('plan-casing', 'line-opacity', air ? 0.45 : 0.95); }
+    if (!air) { R.clear('plan'); return; }
+    var line = L.lineOf(coords()), ks = line.cum.slice();
+    vp.pts.forEach(function (p) { ks.push(p.km); });
+    (calc.clear ? calc.clear.ranges : []).forEach(function (r) { ks.push(r.from_km); ks.push(r.to_km); });
+    ks.sort(function (a, b) { return a - b; });
+    var st = [ks[0]];                                     // Stützstellen: Knicke, Wegpunkte, Farbwechsel, dazwischen höchstens 1,5 km Abstand
+    for (var i = 1; i < ks.length; i++) {
+      var prev = st[st.length - 1], gap = ks[i] - prev;
+      if (gap < 0.02) continue;
+      for (var k = 1, n = Math.ceil(gap / 1.5); k < n; k++) st.push(prev + gap * k / n);
+      st.push(ks[i]);
+    }
+    var point = function (km) { var c = posAt(line, km); return [c[0], c[1], vp.at(km), groundAt(km)]; };
+    var paths = [], run = null;
+    for (var j = 0; j < st.length - 1; j++) {
+      var s = stateAt((st[j] + st[j + 1]) / 2);
+      if (!run || run.state !== s) {
+        run = { state: s, id: 'plan', pts: [point(st[j])], color: s >= 2 ? LOW : s === 1 ? TIGHT : LINE, width: 2.1, casing: 1.5, light: true,
+          ghost: s >= 2 ? 0.85 : 0.5, curtain: s >= 2 ? [0.4, 0.16] : [0.3, 0.07] };
+        paths.push(run);
+      }
+      run.pts.push(point(st[j + 1]));
+    }
+    // Stangen von den Wegpunkten am Boden hinauf zur Flugbahn
+    var posts = [];
+    plan.wps.forEach(function (w, wi) {
+      var km = line.cum[wi], top = vp.at(km), g = groundAt(km), foot = w.elev_m !== null && w.elev_m !== undefined && isFinite(w.elev_m) ? w.elev_m : g;
+      if (foot === null || top - foot < 25) return;
+      posts.push({ id: 'post', pts: [[w.lon, w.lat, foot], [w.lon, w.lat, top]], color: '#ffffff', width: 0.8, casing: 0.7, ghost: 0.3, pick: false });
+    });
+    R.set('plan', posts.concat(paths));
+  }
   function drawMarkers() {
     markers.forEach(function (m) { m.remove(); }); markers = [];
     plan.wps.forEach(function (w, i) {
@@ -5739,8 +6679,9 @@ window.ALPINAV_CONFIG = {
       });
       m.on('dragend', function () {
         lastDrag = Date.now();
-        var p = m.getLngLat(), near = nearName(p.lng, p.lat);
+        var p = m.getLngLat(), near = nearName(p.lng, p.lat), was = plan.wps[i];
         plan.wps[i] = { name: near ? near.name : 'Wegpunkt ' + (i + 1), id: near && near.id ? near.id : undefined, kind: near ? near.kind : 'coord', lon: near && near.snap ? near.lon : p.lng, lat: near && near.snap ? near.lat : p.lat, elev_m: near && near.snap ? near.elev_m : null };
+        if (was && okAlt(was.alt_ft)) plan.wps[i].alt_ft = was.alt_ft;          // die Höhe des Abschnitts bleibt beim Verschieben
         fillElevation(plan.wps[i]);
         changed();
       });
@@ -5777,6 +6718,7 @@ window.ALPINAV_CONFIG = {
 
   /* ---------- Wegpunkte ändern ---------- */
   function changed(opts) {
+    if (plan.wps.length) delete plan.wps[plan.wps.length - 1].alt_ft;          // nach dem letzten Punkt beginnt kein Abschnitt mehr
     saveDraft();
     L.emit('plan-changed');
     if (plan.wps.length >= 2 && app.selectedRoute()) app.selectRoute(null);      // die eigene Route hat Vorrang vor der gewählten GAFOR-Route
@@ -5790,7 +6732,8 @@ window.ALPINAV_CONFIG = {
       elev_m: (p.elev_m === null || p.elev_m === undefined || !isFinite(p.elev_m)) ? null : p.elev_m };
     var last = plan.wps[plan.wps.length - 1];
     if (index === undefined && last && L.hav([last.lon, last.lat], [w.lon, w.lat]) < 0.03) { say('warn', w.name + ' ist bereits der letzte Punkt der Route.'); return; }
-    if (index === undefined) plan.wps.push(w); else plan.wps.splice(index, 0, w);
+    if (index === undefined) plan.wps.push(w);
+    else { var prev = plan.wps[index - 1]; if (prev && okAlt(prev.alt_ft)) w.alt_ft = prev.alt_ft; plan.wps.splice(index, 0, w); }          // ein eingefügter Punkt teilt den Abschnitt: beide Hälften behalten dessen Höhe
     fillElevation(w); say('', ''); changed();
   }
   function setRoute(o, opts) {
@@ -5869,7 +6812,7 @@ window.ALPINAV_CONFIG = {
   /* GAFOR- oder Passroute in den Planer übernehmen */
   L.on('route-to-plan', function (r) {
     var top = r.ref_ft || (r.top ? r.top.elev_m * M2FT : r.max_m * M2FT);
-    setRoute({ name: r.id + ' ' + r.name, tas: plan.tas, burn: plan.burn, wind: plan.wind, alt_ft: clamp(Math.ceil((top + 1000) / 500) * 500, 2000, 19500),
+    setRoute({ name: r.id + ' ' + r.name, tas: plan.tas, burn: plan.burn, wind: plan.wind, climb: plan.climb, sink: plan.sink, alt_ft: clamp(Math.ceil((top + 1000) / 500) * 500, 2000, 19500),
       wps: r.wps.map(function (w) { var near = nearName(w[0], w[1]); return near && near.snap ? near : { name: w[2], kind: 'place', lon: w[0], lat: w[1], elev_m: null }; }) });
     app.setTab('plan');
     say('good', 'Route ' + r.id + ' übernommen. Die Kurslinie verbindet die Wegpunkte gerade, der Talverlauf der GAFOR-Route ist nur Orientierung.');
@@ -5883,6 +6826,7 @@ window.ALPINAV_CONFIG = {
   }
   function syncInputs() {
     $('plan-name').value = plan.name; $('plan-tas').value = String(plan.tas); $('plan-burn').value = String(plan.burn); $('plan-alt').value = String(plan.alt_ft); $('plan-wind').checked = !!plan.wind;
+    $('plan-climb').value = String(plan.climb); $('plan-sink').value = String(plan.sink);
   }
   function kindText(w) { return w.kind === 'airport' ? 'Flugplatz' : w.kind === 'pass' ? 'Pass' : w.kind === 'peak' ? 'Gipfel' : w.kind === 'place' ? 'Ort' : 'Punkt'; }
   function wxChip(w) {
@@ -5916,8 +6860,11 @@ window.ALPINAV_CONFIG = {
   function fact(k, v, unit, sub, cls) {
     return el('div', null, [el('span', { class: 'k', text: k }), el('span', { class: 'v' + (cls ? ' ' + cls : '') }, [v, unit ? el('small', { text: unit }) : null]), el('span', { class: 's', text: sub || '\u00a0' })]);
   }
-  function clearance() {            // Abstand der Flughöhe zum höchsten Gelände im Streifen, in Fuss
-    return calc.terrainMax === null ? null : plan.alt_ft - calc.terrainMax * M2FT;
+  function legGap(g) { return g.terrain === null ? null : g.alt_ft - g.terrain * M2FT; }      // Abstand der Flughöhe des Abschnitts zum höchsten Gelände im Streifen, in Fuss
+  function clearance() {            // kleinster solcher Abstand über alle Abschnitte
+    var min = null;
+    calc.legs.forEach(function (g) { var c = legGap(g); if (c !== null && (min === null || c < min)) min = c; });
+    return min;
   }
   function renderSum() {
     var box = $('plan-sum'); clear(box);
@@ -5930,54 +6877,143 @@ window.ALPINAV_CONFIG = {
     var dusk = dest ? A.sunTimes(Date.now(), dest.lat, dest.lon).dusk : null;
     box.appendChild(fact('Tag bis', dusk ? L.localClock(dusk) : '–', '', dusk ? 'Dämmerung am Ziel' : ''));
   }
-  function renderLegs() {
-    var box = $('plan-legs'); clear(box);
-    if (!calc.legs.length) return;
-    var withWind = calc.windUsed;
-    box.appendChild(el('div', { class: 'leg head' }, [el('span', { text: 'Nach' }),
-      el('span', { text: withWind ? 'MH' : 'MC', title: withWind ? 'Missweisender Steuerkurs, mit Wind gerechnet' : 'Missweisender Kurs, ohne Wind' }),
-      el('span', { text: 'NM' }), el('span', { text: 'Zeit' }), el('span', { text: 'Liter' })]));
-    calc.legs.forEach(function (g, i) {
-      var cl = g.terrain === null ? null : plan.alt_ft - g.terrain * M2FT, low = cl !== null && cl < 1000;
-      var sub = 'TC ' + deg(g.tc) + (g.wind ? ' · Wind ' + L.pad3(g.wind.dir) + '°/' + Math.round(g.wind.kt) + ' kt · GS ' + (g.ok ? Math.round(g.gs) + ' kt' : '–') : '') +
-        (g.terrain === null ? '' : ' · Gelände bis ' + int(g.terrain * M2FT) + ' ft' + (low ? (cl < 0 ? ', höher als die Flughöhe' : ', nur ' + int(cl) + ' ft Abstand') : ''));
-      box.appendChild(el('div', { class: 'leg' }, [
-        el('span', { class: 'leg-name', text: (i + 2) + '  ' + shortName(g.to), title: shortName(g.from) + ' nach ' + shortName(g.to) }),
-        el('span', { class: 'num', text: deg(g.mh) }),
-        el('span', { class: 'num', text: dec(g.nm, g.nm < 10 ? 1 : 0) }),
-        el('span', { class: 'num' + (g.min === null ? ' bad' : ''), text: g.min === null ? '–' : L.hm(g.min) }),
-        el('span', { class: 'num', text: g.fuel === null ? '–' : dec(g.fuel, g.fuel < 10 ? 1 : 0) }),
-        el('span', { class: 'leg-sub' + (low || !g.ok ? ' bad' : ''), text: sub + (g.ok ? '' : ' · der Wind ist stärker als das Flugzeug schnell') })
-      ]));
-    });
-    box.appendChild(el('div', { class: 'leg total' }, [el('span', { class: 'leg-name', text: 'Total' }), el('span'),
-      el('span', { class: 'num', text: dec(calc.nm, calc.nm < 10 ? 1 : 0) }), el('span', { class: 'num', text: calc.min === null ? '–' : L.hm(calc.min) }),
-      el('span', { class: 'num', text: calc.fuel === null ? '–' : int(calc.fuel) })]));
-    var v = calc.legs[0].variation;
-    box.appendChild(el('p', { class: 'small muted', style: 'margin:8px 0 0', text: 'Kurse missweisend, Missweisung rund ' + dec(Math.abs(v), 1) + '° ' + (v >= 0 ? 'Ost' : 'West') + ' (WMM). ' +
-      (withWind ? 'Höhenwind der Vorhersage auf ' + calc.legs.filter(function (g) { return g.wind; })[0].wind.level + ' hPa eingerechnet.' : 'Ohne Wind gerechnet.') + ' Treibstoff ohne Rollen, Steigflug und Reserve.' }));
+  function setLegAlt(i, text) {      // eigene Flughöhe für den Abschnitt ab Wegpunkt i; leer heisst: wieder die allgemeine Flughöhe
+    var w = plan.wps[i]; if (!w) return;
+    var raw = String(text === null || text === undefined ? '' : text).trim().replace(/[’'\s]/g, '').replace(',', '.'), v = parseFloat(raw);
+    if (raw === '') delete w.alt_ft;
+    else if (okAlt(v)) w.alt_ft = Math.round(v);
+    else { say('warn', 'Die Flughöhe muss zwischen 500 und 19’500 ft liegen.'); renderLegs(); return; }
+    say('', '');
+    saveDraft(); L.emit('plan-changed'); run();
   }
+  function legRow(i) {               // Zeile eines Abschnitts; den Inhalt setzt fillLeg, so behält ein Höhenfeld beim Neurechnen Fokus und Auswahl
+    var alt = el('input', { class: 'leg-alt', type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: '6', 'data-leg': String(i) });
+    var stored = function () { var w = plan.wps[i]; return w && okAlt(w.alt_ft) ? String(w.alt_ft) : ''; };
+    var commit = function () {
+      if (!alt.isConnected || alt.value.trim() === stored()) return;
+      setLegAlt(i, alt.value);
+      alt.value = stored();          // übernommen oder abgelehnt: im Feld steht, was gilt
+    };
+    alt.addEventListener('change', commit);
+    alt.addEventListener('blur', commit);            // ein mit den Pfeiltasten gesetzter Wert löst kein «change» aus
+    alt.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); alt.blur(); }
+      else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {          // in Schritten von 500 ft, sofort wirksam
+        ev.preventDefault();
+        var g = calc.legs[i], cur = okAlt(parseFloat(alt.value)) ? parseFloat(alt.value) : g ? g.alt_ft : plan.alt_ft, up = ev.key === 'ArrowUp';
+        alt.value = String(clamp(up ? Math.floor(cur / 500) * 500 + 500 : Math.ceil(cur / 500) * 500 - 500, 500, 19500));
+        commit();
+      }
+    });
+    return el('div', { class: 'leg' }, [el('span', { class: 'leg-name' }), el('span', { class: 'num' }), el('span', { class: 'num' }), el('span', { class: 'num' }), el('span', { class: 'num' }),
+      el('span', { class: 'leg-sub' }, [el('label', { class: 'leg-altbox' }, ['Höhe ', alt, ' ft']), el('span')])]);
+  }
+  function fillLeg(row, g, i) {
+    var q = row.children, cl = legGap(g), low = cl !== null && cl < 1000, alt = q[5].querySelector('.leg-alt');
+    q[0].textContent = (i + 2) + '  ' + shortName(g.to); q[0].title = shortName(g.from) + ' nach ' + shortName(g.to);
+    q[1].textContent = deg(g.mh);
+    q[2].textContent = dec(g.nm, g.nm < 10 ? 1 : 0);
+    q[3].textContent = g.min === null ? '–' : L.hm(g.min); q[3].className = 'num' + (g.min === null ? ' bad' : '');
+    q[4].textContent = g.fuel === null ? '–' : dec(g.fuel, g.fuel < 10 ? 1 : 0);
+    q[5].className = 'leg-sub' + (low || !g.ok ? ' bad' : '');
+    q[5].lastChild.textContent = 'TC ' + deg(g.tc) + (g.wind ? ' · Wind ' + L.pad3(g.wind.dir) + '°/' + Math.round(g.wind.kt) + ' kt · GS ' + (g.ok ? Math.round(g.gs) + ' kt' : '–') : '') +
+      (g.terrain === null ? '' : ' · Gelände bis ' + int(g.terrain * M2FT) + ' ft' + (low ? (cl < 0 ? ', höher als die Flughöhe' : ', nur ' + int(cl) + ' ft Abstand') : '')) +
+      (g.ok ? '' : ' · der Wind ist stärker als das Flugzeug schnell');
+    alt.placeholder = String(plan.alt_ft);
+    alt.title = 'Eigene Flughöhe für diesen Abschnitt in Fuss. Leer: es gilt die allgemeine Flughöhe von ' + int(plan.alt_ft) + ' ft.';
+    alt.setAttribute('aria-label', 'Flughöhe von ' + shortName(g.from) + ' nach ' + shortName(g.to) + ' in Fuss');
+    alt.classList.toggle('set', !!g.set);
+    if (document.activeElement !== alt) alt.value = g.set ? String(g.alt_ft) : '';          // wer gerade tippt, wird nicht überschrieben
+  }
+  function renderLegs() {
+    var box = $('plan-legs'), n = calc.legs.length, rows = box.querySelectorAll('.leg:not(.head):not(.total)');
+    if (!n) { clear(box); return; }
+    var withWind = calc.windUsed, v = calc.legs[0].variation;
+    var head = el('div', { class: 'leg head' }, [el('span', { text: 'Nach' }),
+      el('span', { text: withWind ? 'MH' : 'MC', title: withWind ? 'Missweisender Steuerkurs, mit Wind gerechnet' : 'Missweisender Kurs, ohne Wind' }),
+      el('span', { text: 'NM' }), el('span', { text: 'Zeit' }), el('span', { text: 'Liter' })]);
+    var total = el('div', { class: 'leg total' }, [el('span', { class: 'leg-name', text: 'Total' }), el('span'),
+      el('span', { class: 'num', text: dec(calc.nm, calc.nm < 10 ? 1 : 0) }), el('span', { class: 'num', text: calc.min === null ? '–' : L.hm(calc.min) }),
+      el('span', { class: 'num', text: calc.fuel === null ? '–' : int(calc.fuel) })]);
+    var note = el('p', { class: 'small muted', style: 'margin:8px 0 0', text: 'Kurse missweisend, Missweisung rund ' + dec(Math.abs(v), 1) + '° ' + (v >= 0 ? 'Ost' : 'West') + ' (WMM). ' +
+      (withWind ? 'Höhenwind der Vorhersage auf ' + windLevels() + ' hPa eingerechnet.' : 'Ohne Wind gerechnet.') + ' Zeit und Treibstoff ohne Rollen, Zuschlag für den Steigflug und Reserve.' });
+    if (rows.length !== n) {         // andere Zahl von Abschnitten: neu aufbauen
+      clear(box); box.appendChild(head);
+      calc.legs.forEach(function (g, i) { box.appendChild(legRow(i)); });
+      box.appendChild(total); box.appendChild(note);
+      rows = box.querySelectorAll('.leg:not(.head):not(.total)');
+    } else { box.replaceChild(head, box.firstChild); box.replaceChild(total, rows[n - 1].nextSibling); box.replaceChild(note, box.lastChild); }
+    calc.legs.forEach(function (g, i) { fillLeg(rows[i], g, i); });
+  }
+  function windLevels() {
+    var seen = [];
+    calc.legs.forEach(function (g) { if (g.wind && seen.indexOf(g.wind.level) < 0) seen.push(g.wind.level); });
+    return seen.length > 1 ? seen.slice(0, -1).join(', ') + ' und ' + seen[seen.length - 1] : String(seen[0]);
+  }
+  function legAtKm(km) {
+    var b = calc.vpath ? calc.vpath.bounds : [0];
+    for (var i = 0; i < calc.legs.length; i++) if (km <= b[i + 1] + 1e-6) return i;
+    return calc.legs.length - 1;
+  }
+  function nmAt(km) { return dec(km * KM2NM, 0) + ' NM'; }
   function renderWarn() {
     var box = $('plan-warn'); clear(box);
     var warn = function (text, kind) { box.appendChild(el('div', { class: 'feedback ' + (kind || 'warn'), text: text })); };
     if (!calc.legs.length) return;
     if (calc.windErr) warn(calc.windErr);
-    var bad = calc.legs.filter(function (g) { return g.terrain !== null && plan.alt_ft - g.terrain * M2FT < 500; });
-    var tight = calc.legs.filter(function (g) { var c = g.terrain === null ? null : plan.alt_ft - g.terrain * M2FT; return c !== null && c >= 500 && c < 1000; });
-    var names = function (list) { return list.map(function (g) { return shortName(g.from) + ' nach ' + shortName(g.to); }).join(', '); };
-    if (bad.length) warn('Gelände zu hoch für ' + int(plan.alt_ft) + ' ft auf: ' + names(bad) + '. Im Streifen von einer Seemeile beidseits der Kurslinie reicht das Gelände bis ' +
+    var bad = calc.legs.filter(function (g) { var c = legGap(g); return c !== null && c < 500; });
+    var tight = calc.legs.filter(function (g) { var c = legGap(g); return c !== null && c >= 500 && c < 1000; });
+    var names = function (list) { return list.map(function (g) { return shortName(g.from) + ' nach ' + shortName(g.to) + (hasSteps() ? ' (' + int(g.alt_ft) + ' ft)' : ''); }).join(', '); };
+    if (bad.length) warn('Gelände zu hoch für ' + (hasSteps() ? 'die geplante Höhe' : int(plan.alt_ft) + ' ft') + ' auf: ' + names(bad) + '. Im Streifen von einer Seemeile beidseits der Kurslinie reicht das Gelände bis ' +
       int(Math.max.apply(null, bad.map(function (g) { return g.terrain; })) * M2FT) + ' ft. Höher planen oder die Strecke mit Zwischenpunkten durch das Tal legen.', 'bad');
     if (tight.length) warn('Weniger als 1000 ft über dem höchsten Gelände auf: ' + names(tight) + '.');
     if (D && !D.ready()) warn('Ohne Geländedaten kann der Planer die Höhen nicht prüfen.');
+    // Flugbahn: reicht der Steigflug, und kommt sie im Steig- oder Sinkflug dem Gelände zu nahe?
+    var vp = calc.vpath, cl = calc.clear;
+    if (vp && vp.toc) {
+      if (vp.toc.open) warn('Die Strecke ist zu kurz, um mit ' + int(plan.climb) + ' ft/min auf die geplante Höhe zu steigen: erreicht werden ' + int(vp.toc.alt_m * M2FT / 100) * 100 + ' ft.');
+      else {
+        var late = [];
+        for (var li = 1; li < calc.legs.length; li++) {
+          var at = vp.bounds[li], have = vp.at(at) * M2FT, g = calc.legs[li];
+          if (at < vp.toc.km - 0.3 && have < g.alt_ft - 100) late.push(shortName(g.from) + ' (dort erst ' + int(Math.round(have / 100) * 100) + ' statt ' + int(g.alt_ft) + ' ft)');
+        }
+        if (late.length) warn('Der Steigflug mit ' + int(plan.climb) + ' ft/min reicht nicht bis ' + late.join(', ') + '. Die Höhe ist nach ' + nmAt(vp.toc.km) + ' erreicht.');
+      }
+    }
+    if (vp && vp.surplus_m > 30) warn('Über dem Ziel ist die Flugbahn noch ' + int(Math.round(vp.surplus_m * M2FT / 100) * 100) + ' ft über dem Platz: der Sinkflug mit ' + int(plan.sink) + ' ft/min kann wegen der gesetzten Höhe erst nach ' +
+      nmAt(vp.tod ? vp.tod.km : vp.len) + ' beginnen. Höhe über dem Platz abbauen oder für den letzten Abschnitt eine tiefere Höhe setzen.');
+    if (vp && cl) {
+      var slope = function (r) {       // nur Stellen im Steig- oder Sinkflug: den Reiseflug prüft schon der Streifen oben
+        var mid = (r.from_km + r.to_km) / 2, g = calc.legs[legAtKm(mid)];
+        return g && vp.at(mid) * M2FT < g.alt_ft - 60;
+      };
+      // zusammenhängende Stellen sind ein Hindernis, genannt wird es mit seinem schlechtesten Zustand
+      var spots = [], spot = null;
+      cl.ranges.forEach(function (r) {
+        if (!r.state || !slope(r)) { spot = null; return; }
+        var mid = (r.from_km + r.to_km) / 2;
+        if (spot && Math.abs(spot.to_km - r.from_km) < 1e-6) { spot.to_km = r.to_km; if (r.state > spot.state) { spot.state = r.state; spot.at = mid; } }
+        else { spot = { to_km: r.to_km, state: r.state, at: mid }; spots.push(spot); }
+      });
+      var where = function (state) {
+        return spots.filter(function (o) { return o.state === state; }).map(function (o) { var g = calc.legs[legAtKm(o.at)]; return shortName(g.from) + ' nach ' + shortName(g.to) + ' bei ' + nmAt(o.at); })
+          .filter(function (t, i, a) { return a.indexOf(t) === i; }).slice(0, 4).join(', ');
+      };
+      var hit = where(3), near = where(2), close = where(1);
+      if (hit) warn('Im Steig- oder Sinkflug führt die Flugbahn ins Gelände: ' + hit + '. Früher steigen, später sinken oder die Strecke anders legen.', 'bad');
+      if (near) warn('Im Steig- oder Sinkflug weniger als 500 ft über dem Gelände unter der Kurslinie: ' + near + '.', 'bad');
+      if (close && !hit && !near) warn('Im Steig- oder Sinkflug weniger als 1000 ft über dem Gelände unter der Kurslinie: ' + close + '.');
+    }
     var AS = window.AlpiAirspace;
     if (AS && air.rows && air.key === routeKey()) {
-      var inside = air.rows.filter(function (r) { return AS.touches(r, plan.alt_ft) === 'in' && r.type !== 'CTA'; });
-      if (inside.length) warn('Auf ' + int(plan.alt_ft) + ' ft führt die Kurslinie durch: ' + inside.map(function (r) { return r.type + ' ' + r.name; }).join(', ') + '. Bedingungen und Freigaben gemäss VFR Manual klären oder umfliegen.');
+      var inside = air.rows.filter(function (r) { return AS.touches(r, altIn(r)) === 'in' && r.type !== 'CTA'; });
+      if (inside.length) warn('Auf ' + altText() + ' führt die Kurslinie durch: ' + inside.map(function (r) { return r.type + ' ' + r.name; }).join(', ') + '. Bedingungen und Freigaben gemäss VFR Manual klären oder umfliegen.');
     }
     var dest = plan.wps[plan.wps.length - 1], now = Date.now(), s = A.sunTimes(now, dest.lat, dest.lon);
     if (calc.min !== null && s.dusk && s.dawn && now > s.dawn && now < s.dusk && now + calc.min * 60000 > s.dusk) warn('Bei einem Abflug jetzt läge die Ankunft nach dem Ende der bürgerlichen Dämmerung (' + L.localClock(s.dusk) + ' Uhr am Ziel).');
   }
-  function renderCalc() { renderSum(); renderLegs(); renderWarn(); renderCard(); }
+  function renderCalc() { renderSum(); renderLegs(); renderWarn(); renderCard(); draw3d(); }
   function renderAll() { renderWps(); renderCalc(); drawLine(); renderAirspace(); }
 
   /* ---------- Karte mit Höhenprofil am unteren Rand ---------- */
@@ -5988,31 +7024,38 @@ window.ALPINAV_CONFIG = {
     if (profileMarker) { profileMarker.remove(); profileMarker = null; }
     if (plan.wps.length < 2 || cardClosed || (app.selectedRoute() && app.settings.tab !== 'plan') || document.body.classList.contains('flying')) { card.hidden = true; return; }
     card.hidden = false;
-    var r = route();
-    card.appendChild(el('div', { class: 'rc-head' }, [el('span', { class: 'shield plan', text: 'PLAN' }), el('h3', { text: r.name, title: r.name }),
+    var name = plan.name || X.defaultName(plan), vp = calc.vpath;
+    card.appendChild(el('div', { class: 'rc-head' }, [el('span', { class: 'shield plan', text: 'PLAN' }), el('h3', { text: name, title: name }),
       el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Höhenprofil schliessen', title: 'Schliessen', onclick: function () { cardClosed = true; renderCard(); } }, '×')]));
     var facts = el('div', { class: 'rc-facts' }), cl = clearance();
     var f = function (label, value, cls) { facts.appendChild(el('span', null, [label + ' ', el('b', { class: cls || null, text: value })])); };
     f('Distanz', dec(calc.nm, calc.nm < 100 ? 1 : 0) + ' NM');
     if (calc.min !== null) f('Flugzeit', L.hm(calc.min));
-    f('Flughöhe', int(plan.alt_ft) + ' ft');
+    f('Flughöhe', altText());
+    if (vp && vp.toc && !vp.toc.open && vp.toc.km > 0.5) f('Steigflug bis', nmAt(vp.toc.km));
+    if (vp && vp.tod && vp.len - vp.tod.km > 0.5) f('Sinkflug ab', nmAt(vp.tod.km));
     if (calc.terrainMax !== null) f('Gelände bis', app.elevBoth(calc.terrainMax), cl !== null && cl < 500 ? 'bad' : null);
     card.appendChild(facts);
     var prof = el('div', { class: 'profile' }); card.appendChild(prof);
-    card.appendChild(el('div', { class: 'profile-cap' }, [el('span', { text: shortName(plan.wps[0]) }), el('span', { text: 'Gelände unter der Kurslinie, rot: weniger als 1000 ft Abstand' }), el('span', { text: shortName(plan.wps[plan.wps.length - 1]) })]));
+    card.appendChild(el('div', { class: 'profile-cap' }, [el('span', { text: shortName(plan.wps[0]) }),
+      el('span', { text: 'Flugbahn und Gelände, gelb unter 1000 ft, rot unter 500 ft Abstand' }), el('span', { text: shortName(plan.wps[plan.wps.length - 1]) })]));
     drawProfile(prof);
   }
   function drawProfile(box) {
-    var pr = calc.profile;
+    var pr = calc.profile, vp = calc.vpath, cl = calc.clear;
     if (!pr || !pr.elev.length) { box.appendChild(el('div', { class: 'profile-wait', text: D && D.ready() ? 'Das Geländeprofil wird gerechnet …' : 'Ohne Geländedaten gibt es kein Profil.' })); return; }
     var W = Math.max(260, Math.round(box.clientWidth || 560)), H = 118, mL = 44, mR = 8, mT = 14, mB = 6, iw = W - mL - mR, ih = H - mT - mB;
     var ft = app.settings.unit === 'ft', k = ft ? M2FT : 1;
-    var elev = pr.elev.map(function (v) { return v === null || !isFinite(v) ? 0 : v; }), n = elev.length, altM = plan.alt_ft / M2FT, safeM = altM - 1000 / M2FT;
-    var lo = Math.min.apply(null, elev), hi = Math.max(Math.max.apply(null, elev), altM), span = Math.max(300, hi - lo);
+    var elev = pr.elev.map(function (v) { return v === null || !isFinite(v) ? 0 : v; }), n = elev.length;
+    var len = pr.len > 0 ? pr.len : 1, cruise = plan.alt_ft / M2FT, sloped = !!(vp && vp.x.length > 1);
+    var bahn = sloped && vp.pts.length > 1 ? vp.pts : [{ km: 0, alt_m: cruise }, { km: len, alt_m: cruise }];      // Knickpunkte der Flugbahn
+    var pathAt = function (km) { return sloped ? vp.at(km) : cruise; };
+    var lo = Math.min.apply(null, elev), hi = Math.max(Math.max.apply(null, elev), Math.max.apply(null, bahn.map(function (p) { return p.alt_m; }))), span = Math.max(300, hi - lo);
     var y0 = Math.max(0, lo - span * 0.08), y1 = hi + span * 0.16;
-    var PX = function (i) { return mL + (n > 1 ? i / (n - 1) : 0) * iw; };
+    var KX = function (km) { return mL + clamp(km / len, 0, 1) * iw; };
+    var PX = function (i) { return KX(pr.dist[i]); };
     var PY = function (m) { return mT + (1 - (m - y0) / (y1 - y0)) * ih; };
-    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, role: 'img', 'aria-label': 'Höhenprofil der geplanten Route' });
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, role: 'img', 'aria-label': 'Höhenprofil der geplanten Route mit der Flugbahn' });
     var stepU = niceStep((y1 - y0) * k / 4.2), u0 = Math.ceil(y0 * k / stepU) * stepU;
     for (var u = u0; u <= y1 * k - stepU * 0.15; u += stepU) {
       var gy = PY(u / k);
@@ -6024,11 +7067,23 @@ window.ALPINAV_CONFIG = {
     for (var i = 1; i < n; i++) d += 'L' + PX(i).toFixed(1) + ' ' + PY(elev[i]).toFixed(1);
     var area = d + 'L' + PX(n - 1).toFixed(1) + ' ' + (mT + ih) + 'L' + PX(0).toFixed(1) + ' ' + (mT + ih) + 'Z';
     svg.appendChild(svgEl('path', { class: 'p-area', d: area }));
-    // Gelände, das näher als 1000 ft an die Flughöhe reicht: rot
-    var clipId = 'plan-clip-' + (++clipSeq), clip = svgEl('clipPath', { id: clipId });
-    clip.appendChild(svgEl('rect', { x: mL, y: 0, width: iw, height: Math.max(0, PY(safeM)) }));
-    svg.appendChild(clip);
-    svg.appendChild(svgEl('path', { class: 'p-hit', d: area, 'clip-path': 'url(#' + clipId + ')' }));
+    // Gelände, dem die Flugbahn zu nahe kommt: alles, was höher reicht als 1000 ft unter der Bahn. Gelb unter 1000 ft Abstand, rot unter 500 ft.
+    var margin = 1000 / M2FT, caps = { 1: '', 2: '' };
+    (cl ? cl.ranges : []).forEach(function (r) {
+      if (!r.state) return;
+      var xa = KX(r.from_km), xb = KX(r.to_km);
+      if (xb - xa < 2) { var mid = (xa + xb) / 2; xa = mid - 1; xb = mid + 1; }
+      var c = 'M' + xa.toFixed(1) + ' ' + PY(pathAt(r.from_km) - margin).toFixed(1);
+      bahn.forEach(function (p) { if (p.km > r.from_km && p.km < r.to_km) c += 'L' + KX(p.km).toFixed(1) + ' ' + PY(p.alt_m - margin).toFixed(1); });
+      caps[r.state >= 2 ? 2 : 1] += c + 'L' + xb.toFixed(1) + ' ' + PY(pathAt(r.to_km) - margin).toFixed(1) + 'L' + xb.toFixed(1) + ' -4L' + xa.toFixed(1) + ' -4Z';
+    });
+    [1, 2].forEach(function (st) {
+      if (!caps[st]) return;
+      var clipId = 'plan-clip-' + (++clipSeq), clip = svgEl('clipPath', { id: clipId });
+      clip.appendChild(svgEl('path', { d: caps[st] }));
+      svg.appendChild(clip);
+      svg.appendChild(svgEl('path', { class: st === 2 ? 'p-hit' : 'p-tight', d: area, 'clip-path': 'url(#' + clipId + ')' }));
+    });
     svg.appendChild(svgEl('path', { class: 'p-line', d: d }));
     // Wegpunkte
     var line = L.lineOf(coords());
@@ -6039,24 +7094,42 @@ window.ALPINAV_CONFIG = {
       svg.appendChild(tick);
       var lab = svgEl('text', { x: clamp(wx, mL + 14, W - mR - 14), y: mT - 4, 'text-anchor': 'middle' }); lab.textContent = String(wi + 1); svg.appendChild(lab);
     });
-    var ay = PY(altM);
-    svg.appendChild(svgEl('line', { class: 'p-ref', x1: mL, x2: W - mR, y1: ay, y2: ay }));
-    var at = svgEl('text', { class: 'p-reftext', x: W - mR - 2, y: ay - 4, 'text-anchor': 'end' }); at.textContent = 'Flughöhe ' + int(plan.alt_ft) + ' ft'; svg.appendChild(at);
+    // Flugbahn: Stufen, dazwischen Steig- und Sinkflug
+    var pd = '';
+    bahn.forEach(function (p, bi) { pd += (bi ? 'L' : 'M') + KX(p.km).toFixed(1) + ' ' + PY(p.alt_m).toFixed(1); });
+    svg.appendChild(svgEl('path', { class: 'p-path', d: pd }));
+    var flats = [];                         // waagrechte Stücke bekommen ihre Höhe angeschrieben, wo der Platz reicht
+    for (var b = 1; b < bahn.length; b++) {
+      var p0 = bahn[b - 1], p1 = bahn[b], prev = flats[flats.length - 1];
+      if (Math.abs(p1.alt_m - p0.alt_m) > 1.5) continue;
+      if (prev && Math.abs(prev.to - p0.km) < 1e-6 && Math.abs(prev.alt - p0.alt_m) < 1.5) prev.to = p1.km; else flats.push({ from: p0.km, to: p1.km, alt: p0.alt_m });
+    }
+    flats.forEach(function (s, si) {
+      var xa = KX(s.from), xb = KX(s.to); if (xb - xa < 58) return;
+      var at = svgEl('text', { class: 'p-reftext', x: ((xa + xb) / 2).toFixed(1), y: (PY(s.alt) - 4.5).toFixed(1), 'text-anchor': 'middle' });
+      at.textContent = (flats.length === 1 && xb - xa > 150 ? 'Flughöhe ' : '') + int(Math.round(s.alt * M2FT / 10) * 10) + ' ft'; svg.appendChild(at);
+    });
     var cur = svgEl('line', { class: 'p-cursor', x1: 0, x2: 0, y1: mT, y2: mT + ih, visibility: 'hidden' });
     svg.appendChild(cur);
+    var dot = svgEl('circle', { class: 'p-dot', r: 3.5, cx: 0, cy: 0, visibility: 'hidden' });
+    svg.appendChild(dot);
     box.appendChild(svg);
     var tip = el('div', { class: 'p-tip', hidden: '' }); box.appendChild(tip);
     var move = function (ev) {
       var rect = svg.getBoundingClientRect(), px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
-      var frac = clamp((px * (W / rect.width) - mL) / iw, 0, 1), idx = Math.round(frac * (n - 1)), cx = PX(idx);
+      var frac = clamp((px * (W / rect.width) - mL) / iw, 0, 1), idx = Math.round(frac * (n - 1)), cx = PX(idx), km = pr.dist[idx];
+      var bahnM = pathAt(km), gap = (bahnM - elev[idx]) * M2FT;
       cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.setAttribute('visibility', 'visible');
-      tip.hidden = false; tip.style.left = clamp(cx / W * rect.width, 90, rect.width - 90) + 'px';
-      var gap = plan.alt_ft - elev[idx] * M2FT;
-      tip.textContent = dec(frac * line.len * KM2NM, 1) + ' NM  ·  ' + app.elevBoth(elev[idx]) + '  ·  ' + (gap >= 0 ? int(gap) + ' ft darüber' : int(-gap) + ' ft darunter');
+      dot.setAttribute('cx', cx); dot.setAttribute('cy', PY(bahnM)); dot.setAttribute('visibility', 'visible');
+      tip.hidden = false;
+      tip.textContent = dec(km * KM2NM, 1) + ' NM  ·  Gelände ' + app.elevLabel(elev[idx]) + '  ·  Flugbahn ' + int(Math.round(bahnM * M2FT / 10) * 10) + ' ft, ' +
+        (gap >= 0 ? int(gap) + ' ft darüber' : int(-gap) + ' ft darunter');
+      var half = Math.min(rect.width / 2, tip.offsetWidth / 2 + 2);
+      tip.style.left = clamp(cx / W * rect.width, half, rect.width - half) + 'px';
       var p = pr.pts[idx];
       if (!profileMarker) profileMarker = new maplibregl.Marker({ element: el('div', { class: 'dot-marker' }) }).setLngLat(p).addTo(map); else profileMarker.setLngLat(p);
     };
-    var leave = function () { cur.setAttribute('visibility', 'hidden'); tip.hidden = true; if (profileMarker) { profileMarker.remove(); profileMarker = null; } };
+    var leave = function () { cur.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.hidden = true; if (profileMarker) { profileMarker.remove(); profileMarker = null; } };
     svg.addEventListener('mousemove', move); svg.addEventListener('mouseleave', leave);
     svg.addEventListener('touchstart', move, { passive: true }); svg.addEventListener('touchmove', move, { passive: true }); svg.addEventListener('touchend', leave);
   }
@@ -6147,7 +7220,7 @@ window.ALPINAV_CONFIG = {
     if (!plan.id) plan.id = L.uid();
     saveDraft();
     var b = $('plan-save'); b.disabled = true;
-    acc.routes.save({ id: plan.id, name: plan.name, tas: plan.tas, burn: plan.burn, alt_ft: plan.alt_ft, wind: plan.wind, wps: plan.wps, nm: Math.round(calc.nm) }).then(function (res) {
+    acc.routes.save({ id: plan.id, name: plan.name, tas: plan.tas, burn: plan.burn, alt_ft: plan.alt_ft, climb: plan.climb, sink: plan.sink, wind: plan.wind, wps: plan.wps, nm: Math.round(calc.nm) }).then(function (res) {
       b.disabled = false;
       say(res.error ? 'warn' : 'good', 'Route «' + plan.name + '» gespeichert' + (res.cloud ? ', sie liegt auch ' + (res.where || 'in deinem Konto') + '.'
         : res.error ? ' auf diesem Gerät. Der Abgleich ist fehlgeschlagen: ' + res.error
@@ -6215,7 +7288,8 @@ window.ALPINAV_CONFIG = {
       rd.onload = function () {
         try {
           var r = X.parse(String(rd.result || ''), file.name);
-          setRoute({ name: r.name, tas: r.tas || plan.tas, burn: (r.burn === undefined || r.burn === null) ? plan.burn : r.burn, alt_ft: r.alt_ft || plan.alt_ft, wind: plan.wind, wps: r.wps });
+          setRoute({ name: r.name, tas: r.tas || plan.tas, burn: (r.burn === undefined || r.burn === null) ? plan.burn : r.burn, alt_ft: r.alt_ft || plan.alt_ft,
+            climb: r.climb || plan.climb, sink: r.sink || plan.sink, wind: plan.wind, wps: r.wps });
           say('good', 'Route «' + (plan.name || file.name) + '» mit ' + plan.wps.length + ' Wegpunkten eingelesen.');
         } catch (e) { say('bad', e && e.message ? e.message : 'Die Datei ist nicht lesbar.'); }
         input.value = '';
@@ -6235,12 +7309,13 @@ window.ALPINAV_CONFIG = {
       $(id).addEventListener('input', function () {
         var v = parseFloat(String(this.value).replace(',', '.'));
         if (!isFinite(v) || v < lo || v > hi) return;
-        plan[key] = key === 'burn' ? v : Math.round(v); saveDraft(); compute();
+        plan[key] = key === 'burn' ? v : Math.round(v); saveDraft(); L.emit('plan-changed'); compute();
         if (key === 'alt_ft') renderAirspace();
       });
       $(id).addEventListener('change', function () { this.value = String(plan[key]); });
     };
     numField('plan-tas', 'tas', 40, 400); numField('plan-burn', 'burn', 0, 500); numField('plan-alt', 'alt_ft', 500, 19500);
+    numField('plan-climb', 'climb', 100, 3000); numField('plan-sink', 'sink', 100, 3000);
     $('plan-wind').addEventListener('change', function () { plan.wind = this.checked; saveDraft(); compute(); });
     $('plan-pick').addEventListener('click', function () { if (picking) { stopPicking(); say('', ''); } else startPicking(); });
     $('plan-save').addEventListener('click', saveRoute);
@@ -6248,11 +7323,18 @@ window.ALPINAV_CONFIG = {
       if (plan.wps.length < 2) { say('warn', 'Zum Abfliegen braucht die Route mindestens zwei Punkte.'); return; }
       stopPicking(); L.emit('plan-fly', route());
     });
-    $('plan-reverse').addEventListener('click', function () { if (plan.wps.length < 2) return; plan.wps.reverse(); changed(); say('', 'Die Route läuft jetzt in der Gegenrichtung.'); });
+    $('plan-reverse').addEventListener('click', function () {
+      if (plan.wps.length < 2) return;
+      var alts = plan.wps.slice(0, -1).map(function (w) { return w.alt_ft; }).reverse();          // Höhe je Abschnitt, in der neuen Reihenfolge
+      plan.wps.reverse();
+      plan.wps.forEach(function (w, i) { if (okAlt(alts[i])) w.alt_ft = alts[i]; else delete w.alt_ft; });
+      changed(); say('', 'Die Route läuft jetzt in der Gegenrichtung.');
+    });
     $('plan-new').addEventListener('click', function () { stopPicking(); plan = blank(plan); syncInputs(); say('', ''); changed(); });
     L.on('layout', function () { if (!$('plan-card').hidden) renderCard(); });
     L.on('route-selected', function () { renderCard(); });
     L.on('flying', function () { renderCard(); });
+    L.on('routes3d', function () { draw3d(); });
     L.on('wx-metar', L.debounce(renderWps, 200)); L.on('wx-est', L.debounce(renderWps, 200));
     plan.wps.forEach(fillElevation);
     renderWps(); drawMarkers(); renderSaved(); run();
@@ -6272,7 +7354,7 @@ window.ALPINAV_CONFIG = {
  * gezeigt, so wie es draussen aussieht. Die Kamera sitzt knapp hinter dem Flugzeug oder im Cockpit. */
 (function () {
   'use strict';
-  var L = window.AlpiLib, D = window.AlpiDem;
+  var L = window.AlpiLib, D = window.AlpiDem, V = window.AlpiVPath;
   var $ = L.$, el = L.el, svgEl = L.svgEl, clear = L.clear, int = L.int, dec = L.dec, clamp = L.clamp, store = L.store;
   var RAD = Math.PI / 180, M2FT = L.M2FT, KM2NM = L.KM2NM, KT = 0.514444, G = 9.80665, EARTH = 40075016.686;
   var AREA = [5.2, 45.3, 11.3, 48.3];                         // Fluggebiet: West, Süd, Ost, Nord
@@ -6281,6 +7363,7 @@ window.ALPINAV_CONFIG = {
    * Von aussen neigt sich die Kamera nur zum Teil mit, den Rest zeigt das Flugzeugbild. */
   var PPD = 5.2, TAPE_W = 520;                                // Kursband: Bildpunkte pro Grad und Breite
   var MIN_AGL = 45, CEILING = 6100;                           // m
+  var PATH_CLEAR = 165;                                       // m: so nahe darf das Gelände einer geplanten Flugbahn kommen, bevor der Autopilot darüber steigt (gut 500 ft)
   var HANDLERS = ['scrollZoom', 'boxZoom', 'dragRotate', 'dragPan', 'keyboard', 'doubleClickZoom', 'touchZoomRotate', 'touchPitch'];
   var WARPS = [1, 2, 4, 8];
   var THIN = ['route-glow', 'route-casing-pass', 'route-casing-gafor', 'route-line-pass', 'route-line-gafor', 'plan-casing', 'plan-line'], THIN_BY = 0.5;
@@ -6306,11 +7389,22 @@ window.ALPINAV_CONFIG = {
     best.d = Math.sqrt(best.d) * 111.2;
     return best;
   }
-  function planRoute(r) {                         // Route aus dem Planer: gerade Strecken, geplante Flughöhe
+  function planRoute(r) {                         // Route aus dem Planer: gerade Strecken, geflogen wird die geplante Flugbahn mit ihren Höhenstufen
     var pts = r.wps.map(function (w) { return [w.lon, w.lat]; }), line = L.lineOf(pts);
+    var path = V && r.vpath && r.vpath.x && r.vpath.x.length > 1 && Math.abs(r.vpath.len - line.len) < 0.05 ? r.vpath : null, z = path ? V.zones(path) : null;
     return { kind: 'plan', name: r.name, line: line, marks: r.wps.map(function (w, i) { return { name: w.id || w.name, km: line.cum[i] }; }),
-      cruise: r.alt_ft / M2FT, clear: 305, spd: r.tas };
+      cruise: r.alt_ft / M2FT, clear: path ? PATH_CLEAR : 305, spd: r.tas, path: path, dep_km: z ? z.dep_km : 0, arr_km: z ? z.arr_km : line.len,
+      up: path ? Math.max(10, path.climb_fpm * 0.00508 * 1.25) : 10, down: path ? Math.max(5.1, path.descent_fpm * 0.00508 * 1.25) : 5.1 };
   }
+  /* Verlangter Abstand zum Gelände auf einer geplanten Flugbahn. Kurz nach dem Start und kurz vor der Landung ist die Bahn bewusst tief:
+   * dort wächst der Abstand mit der Höhe über dem Platz. */
+  function clearAt(route, km) {
+    var p = route.path;
+    if (p.start_m !== null && km < route.dep_km) return clamp((p.at(km) - p.start_m) * 0.5, MIN_AGL, route.clear);
+    if (p.end_m !== null && km > route.arr_km) return clamp((p.at(km) - p.end_m) * 0.5, MIN_AGL, route.clear);
+    return route.clear;
+  }
+  function nearField(route, km) { var p = route && route.path; return !!p && ((p.start_m !== null && km < route.dep_km) || (p.end_m !== null && km > route.arr_km)); }
   function gaforRoute(r) {                        // GAFOR- oder Passroute: dem Talverlauf nach, rund 1500 ft über dem Gelände
     var rl = app.routeLine(r), line = { pts: rl.pts, cum: rl.cum, len: rl.len };
     var marks = r.wps.map(function (w) { return { name: w[2], km: nearOnLine(line, w, 0, line.pts.length - 2).km }; }).sort(function (a, b) { return a.km - b.km; });
@@ -6321,21 +7415,29 @@ window.ALPINAV_CONFIG = {
   function terrain(lon, lat) { var h = D && D.ready() ? D.sampleNow(lon, lat) : null; return h !== null && isFinite(h) ? h : null; }
   function scanAhead() {       // Höhenkacheln voraus anfordern und das höchste Gelände auf den nächsten Kilometern der Route merken
     if (S.route) {
-      var line = S.route.line, max = null;
+      var line = S.route.line, max = null, path = S.route.path, raise = 0;
       [0.3, 0.8, 1.4, 2, 2.8, 3.6, 4.5, 5.5].forEach(function (d) {
         if (S.km + d > line.len + 0.5) return;
-        var p = L.lineAt(line, Math.min(line.len, S.km + d)).p, h = terrain(p[0], p[1]);
-        if (h !== null && (max === null || h > max)) max = h;
+        var at = Math.min(line.len, S.km + d), p = L.lineAt(line, at).p, h = terrain(p[0], p[1]);
+        if (h === null) return;
+        if (max === null || h > max) max = h;
+        if (path) raise = Math.max(raise, h + clearAt(S.route, at) - path.at(at));          // so viel muss die Bahn angehoben werden, damit sie hier durchkommt
       });
-      if (S.ground !== null && (max === null || S.ground > max)) max = S.ground;
-      S.aheadMax = max;
+      if (S.ground !== null) {
+        if (max === null || S.ground > max) max = S.ground;
+        if (path) raise = Math.max(raise, S.ground + clearAt(S.route, S.km) - path.at(S.km));
+      }
+      S.aheadMax = max; S.raise = raise;
     }
     [2, 5].forEach(function (km) { var q = L.destination([S.lon, S.lat], S.hdg, km); terrain(q[0], q[1]); });
   }
   function guide() {           // Autopilot: Kurs auf einen Punkt etwas weiter vorn auf der Route, Höhe mit Abstand zum Gelände
     var line = S.route.line, v = S.spd * KT;
     var look = clamp(v * 10 / 1000, 0.5, 2.5) + Math.min(S.off, 3);
-    var target = L.lineAt(line, Math.min(line.len, S.km + look)).p, here = [S.lon, S.lat];
+    var target = L.lineAt(line, Math.min(line.len, S.km + look)).p, here = [S.lon, S.lat], path = S.route.path;
+    if (path)                  // geplante Flugbahn: ihr folgen (sechs Sekunden vorausgeschaut, damit Steig- und Sinkflug ohne Rückstand beginnen), angehoben nur, wo das Gelände zu nahe kommt
+      return { hdg: L.hav(here, target) > 0.05 ? L.bearing(here, target) : S.hdg, alt: path.at(Math.min(line.len, S.km + v * 6 / 1000)) + S.raise,
+        raised: S.raise - (S.ground !== null ? Math.max(0, S.ground + MIN_AGL - path.at(S.km)) : 0) > 15 };          // am Boden des Platzes zählt der Mindestabstand nicht als Ausweichen
     var floor = S.aheadMax !== null ? S.aheadMax + S.route.clear : (S.ground !== null ? S.ground + S.route.clear : null);
     return { hdg: L.hav(here, target) > 0.05 ? L.bearing(here, target) : S.hdg, alt: Math.max(S.route.cruise, floor === null ? 0 : floor),
       raised: S.route.cruise > 0 && floor !== null && floor > S.route.cruise + 15 };
@@ -6355,7 +7457,7 @@ window.ALPINAV_CONFIG = {
     if (S.ap && S.route) {
       var gd = guide();
       bankT = clamp(L.angDiff(gd.hdg, S.hdg) * 1.3, -30, 30);
-      vsT = clamp((gd.alt - S.alt) / 6, -5.1, 10);
+      vsT = clamp((gd.alt - S.alt) / 6, -(S.route.down || 5.1), S.route.up || 10);
       S.raised = gd.raised;
     } else {
       bankT = ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * 30;
@@ -6573,6 +7675,7 @@ window.ALPINAV_CONFIG = {
     // Warnung
     var alert = '', cls = '';
     if (S.paused) { alert = 'PAUSE'; cls = 'warn'; }
+    else if (S.ap && nearField(S.route, S.km)) alert = '';          // nach dem Start und vor der Landung auf der geplanten Bahn ist die Nähe zum Boden gewollt
     else if (agl !== null && agl < 500) alert = 'GELÄNDE';
     else if (agl !== null && agl < 1000 && S.vs < -0.5) { alert = 'TIEF'; cls = 'warn'; }
     ui.alert.hidden = !alert; setText(ui.alert, alert); ui.alert.className = 'hud-alert' + (cls ? ' ' + cls : '');
@@ -6681,7 +7784,7 @@ window.ALPINAV_CONFIG = {
     var keep = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), maxPitch: map.getMaxPitch(), fov: map.getVerticalFieldOfView(), handlers: {}, hash: null };
     S = { lon: o.lon, lat: o.lat, alt: clamp(o.alt, 0, CEILING), hdg: L.wrap360(o.hdg || 0), spd: clamp(Math.round(o.spd || prefs.speed), 50, 300), vs: 0, bank: 0,
       ground: o.ground === undefined ? null : o.ground, view: prefs.view, warp: 1, paused: false, ap: !!o.route, route: o.route || null, km: 0, seg: 0, off: 0, done: false,
-      flown: 0, scan: 0, aheadMax: null, raised: false, cues: null, lookAt: 0, note: '', noteUntil: 0, shade: null, last: 0, hudAt: 0, dirty: false, fov: 50, keep: keep };
+      flown: 0, scan: 0, aheadMax: null, raise: 0, raised: false, cues: null, lookAt: 0, note: '', noteUntil: 0, shade: null, last: 0, hudAt: 0, dirty: false, fov: 50, keep: keep };
     keys = {};
     app.closePopup();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -6753,7 +7856,8 @@ window.ALPINAV_CONFIG = {
     var line = route.line;
     if (!line || line.pts.length < 2 || line.len < 0.5) { say('warn', 'Die Route ist zu kurz zum Abfliegen.'); return Promise.resolve(false); }
     var p0 = line.pts[0], p1 = L.lineAt(line, Math.min(line.len, 0.4)).p;
-    return launch({ lon: p0[0], lat: p0[1], alt: route.cruise || 0, minAgl: route.clear, hdg: L.bearing(p0, p1), spd: route.spd || prefs.speed, route: route });
+    return launch({ lon: p0[0], lat: p0[1], alt: route.path ? route.path.at(0) : route.cruise || 0, minAgl: route.path ? clearAt(route, 0) : route.clear,
+      hdg: L.bearing(p0, p1), spd: route.spd || prefs.speed, route: route });
   }
   function startFromPanel() {
     if (prefs.from === 'route') {
@@ -6786,7 +7890,7 @@ window.ALPINAV_CONFIG = {
     var planOpt = document.querySelector('#fly-route option[value="plan"]'), P = window.AlpiPlan;
     if (planOpt) { var has = P && P.get().wps.length >= 2; planOpt.textContent = has ? 'Meine Route: ' + P.route().name : 'Meine Route (Planer ist leer)'; }
     var hint = $('fly-route-hint');
-    if (hint) hint.textContent = prefs.from !== 'route' ? '' : prefs.route === 'plan' ? 'Der Autopilot hält die geplante Flughöhe und steigt, wo das Gelände höher ist.'
+    if (hint) hint.textContent = prefs.from !== 'route' ? '' : prefs.route === 'plan' ? 'Der Autopilot fliegt die geplante Flugbahn mit ihren Höhenstufen ab und steigt, wo das Gelände zu nahe kommt.'
       : 'Der Autopilot folgt dem Tal mit rund 1500 ft Abstand zum Gelände.';
     $('fly-alt').disabled = prefs.from !== 'map';
   }
@@ -6834,7 +7938,8 @@ window.ALPINAV_CONFIG = {
   window.AlpiFly = {
     running: function () { return !!S; },
     state: function () { return S ? { lon: S.lon, lat: S.lat, alt: S.alt, hdg: S.hdg, spd: S.spd, vs: S.vs, bank: S.bank, ground: S.ground, view: S.view, warp: S.warp, paused: S.paused, ap: S.ap,
-      route: S.route ? S.route.name : null, km: S.km, off: S.off, len: S.route ? S.route.line.len : 0, done: S.done, shade: S.shade, flown: S.flown, cues: S.cues } : null; },
+      route: S.route ? S.route.name : null, km: S.km, off: S.off, len: S.route ? S.route.line.len : 0, done: S.done, shade: S.shade, flown: S.flown, cues: S.cues,
+      path: S.route && S.route.path ? S.route.path.at(S.km) : null, raise: S.raise, raised: S.raised, near: nearField(S.route, S.km) } : null; },
     start: startFromPanel, stop: function () { end(); },
     free: function (o) { return launch({ lon: o.lon, lat: o.lat, alt: o.alt_ft / M2FT, hdg: o.hdg || 0, spd: o.spd }); },
     /* Für Tests: die Zeit von Hand vorstellen (Sekunden im Flug), ohne auf den Bildaufbau zu warten */
@@ -6876,11 +7981,15 @@ window.ALPINAV_CONFIG = {
       var p = { name: String(w.name || 'Wegpunkt').slice(0, 60), lon: +w.lon, lat: +w.lat, elev_m: (w.elev_m !== null && w.elev_m !== undefined && isFinite(w.elev_m)) ? +w.elev_m : null };
       if (typeof w.id === 'string' && /^[A-Z]{4}$/.test(w.id)) p.id = w.id;
       if (typeof w.kind === 'string' && /^[a-z]{1,12}$/.test(w.kind)) p.kind = w.kind;
+      var alt = num(w.alt_ft, 500, 19500, null);          // eigene Flughöhe für den Abschnitt ab diesem Punkt (Höhenstufe)
+      if (alt !== null) p.alt_ft = Math.round(alt);
       wps.push(p);
     });
     if (wps.length < 2) return null;
+    delete wps[wps.length - 1].alt_ft;
     return { id: typeof o.id === 'string' && ID_RE.test(o.id) ? o.id : L.uid(), name: String(o.name || 'Route').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Route',
-      tas: Math.round(num(o.tas, 40, 400, 100)), burn: num(o.burn, 0, 500, 30), alt_ft: Math.round(num(o.alt_ft, 500, 19500, 6500)), wind: !!o.wind, wps: wps,
+      tas: Math.round(num(o.tas, 40, 400, 100)), burn: num(o.burn, 0, 500, 30), alt_ft: Math.round(num(o.alt_ft, 500, 19500, 6500)),
+      climb: Math.round(num(o.climb, 100, 3000, 500)), sink: Math.round(num(o.sink, 100, 3000, 500)), wind: !!o.wind, wps: wps,
       nm: Math.round(num(o.nm, 0, 99999, 0)), updated: Math.round(num(o.updated, 1, 9e12, Date.now())), cloud: typeof o.cloud === 'string' ? o.cloud.slice(0, 128) : '' };
   }
   function plain(r) { var c = JSON.parse(JSON.stringify(r)); delete c.cloud; return c; }
