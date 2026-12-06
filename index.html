@@ -1097,7 +1097,8 @@ body.flying .maplibregl-ctrl-top-right, body.flying .maplibregl-ctrl-bottom-righ
     <div class="only-artifact">
       <h2>Grundkarte</h2>
       <p class="note" style="margin-top:0">Im Artefakt gibt es nur das Relief mit mitgeliefertem Gelände, weil hier fremde Kartendienste gesperrt sind.
-        Landeskarte, Luftbild, ICAO-Karte, Lufträume und das Live-Wetter zeigt die Datei <b>AlpiNav.html</b> oder die Online-Fassung.</p>
+        Landeskarte, Luftbild, ICAO-Karte, Lufträume und das Live-Wetter zeigt die
+        <a href="https://djsunji.github.io/AlpiNav/" target="_blank" rel="noopener">Online-Fassung</a> oder die Datei <b>AlpiNav.html</b>.</p>
     </div>
 
     <h2>Markierungen</h2>
@@ -4484,7 +4485,7 @@ window.ALPINAV_CONFIG = {
       setTimeout(function () { $('splash').hidden = true; }, 500);
       if (ARTIFACT) {
         if (!store.get('hint-artifact', false)) {
-          notice('Im Artefakt zeigt AlpiNav das Relief mit mitgeliefertem Gelände. Landeskarte, Luftbild und ICAO-Karte von swisstopo lädt nur die Datei AlpiNav.html.', 'artifact');
+          notice('Im Artefakt zeigt AlpiNav das Relief mit mitgeliefertem Gelände. Landeskarte, Luftbild, ICAO-Karte und Live-Wetter gibt es in der Online-Fassung (Link im Reiter «Karte») und in der Datei AlpiNav.html.', 'artifact');
         }
       } else if (!swisstopoOk) {
         notice(dem ? 'Die swisstopo-Karten sind im Moment nicht erreichbar, darum wird nur das Relief gezeigt. Sobald die Verbindung steht, lädt die App Landeskarte, Luftbild und ICAO-Karte von selbst.'
