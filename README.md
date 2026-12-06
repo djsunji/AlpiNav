@@ -20,7 +20,7 @@ Karten, Luftbild, Gelände und Wetter werden beim Betrachten aus dem Internet ge
 | **Wetter** | METAR und TAF der Flugplätze, im Klartext entschlüsselt, Flugplätze nach Flugwetter eingefärbt. Ebenen auf der Karte: Regenradar als Film, Messwerte von MeteoSchweiz, Höhenwind. Rechner für Dichtehöhe, Seitenwind, Sonne und Dämmerung. |
 | **Route** | Routenplaner: Start, Ziel und Zwischenpunkte über die Suche, per Klick in die Karte oder als Koordinaten. Flugdurchführungsplan mit Kursen, Missweisung, Wind, Zeit und Treibstoff. Jeder Abschnitt kann eine eigene Flughöhe bekommen (Höhenstufen): mit Steig- und Sinkrate entsteht daraus die Flugbahn, die in 3D über der Karte schwebt und im Höhenprofil über dem Gelände steht, gelb und rot, wo sie ihm zu nahe kommt. Lufträume entlang der Route. Export als Garmin FPL, GPX, KML (mit der Flugbahn in 3D für Google Earth) und Routentext, dazu ein Link, der die Route direkt in ForeFlight öffnet. Import von FPL, GPX, KML und der eigenen Sicherung. Für Jeppesen gibt es keinen eigenen Export mehr: Mobile FliteDeck (2024) und Mobile FliteDeck VFR (2020) sind eingestellt, Nachfolger ist ForeFlight Mobile. |
 | **Flug** | Virtuell über das 3D-Gelände fliegen: frei ab Kartenmitte, über einem Flugplatz oder entlang einer Route mit Autopilot, der bei der eigenen Route die geplante Flugbahn mit ihren Höhenstufen abfliegt. Die Anzeige nennt markante Punkte links, voraus und rechts. |
-| **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Markierungen, Überhöhung, Meter oder Fuss, hell oder dunkel. |
+| **Karte** | Grundkarte (Landeskarte, Luftbild, ICAO-Karte, Segelflugkarte, Gefahrenzonenkarte, Karte grau, Relief), Luftraum-Ebenen des BAZL, Markierungen, Überhöhung, Meter oder Fuss, hell oder dunkel. Ab der Landesgrenze ist die Karte weisslich abgeblendet (abschaltbar). |
 | **Konto** | Anmelden mit E-Mail und Passwort, gespeicherte Routen auf allen Geräten, Sicherung als Datei. |
 | **Info** | Bedienung, Quellen und Lizenzen. |
 
@@ -60,7 +60,7 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/` | Seite (`index.html`), Gestaltung (`app.css`) und die Teile der App (siehe unten), erzeugte Daten (`data.js`, `glyphs.js`, `stations.js`) |
+| `src/` | Seite (`index.html`), Gestaltung (`app.css`) und die Teile der App (siehe unten), erzeugte Daten (`data.js`, `glyphs.js`, `stations.js`, `border.js`) |
 | `data-src/` | Quelldaten: Namen, Koordinaten, Flugplätze, Routen, Tallinien, Seeumrisse, Wetterstationen |
 | `tools/` | Skripte zum Aufbereiten der Daten, zum Bauen der einen Datei, der Online-Fassung und der Artefakt-Fassung |
 | `vendor/` | MapLibre GL JS 5.24.1, Schrift-Glyphen (Noto Sans), Lizenztexte |
@@ -71,7 +71,7 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 | --- | --- |
 | `lib.js` | Hilfen: Rechnen auf der Kugel, Koordinaten, Speicher, Netz, Dateien sichern |
 | `tiles.js` | Kacheln der Grundkarten auf das Gebiet der Kartenblätter begrenzen |
-| `app.js` | Karte, Ebenen, Suche, Routenkarte, Bedienfeld |
+| `app.js` | Karte, Ebenen, Suche, Routenkarte, Bedienfeld, weisslicher Schleier über dem Ausland |
 | `gafor.js` | GAFOR-Bulletin lesen und auswerten |
 | `metar.js` | METAR und TAF entschlüsseln |
 | `aero.js` | Flugrechnungen: Dichtehöhe, Winddreieck, Missweisung, Tageslicht |
@@ -90,6 +90,13 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 ```
 python3 -I tools/build_data.py .     # data-src/ -> src/data.js (braucht numpy und Pillow, lädt Höhenkacheln nach build/dem)
 python3 -I tools/build_html.py .     # src/ + vendor/ -> dist/AlpiNav.html
+```
+
+Die Landesgrenze in `src/border.js` stammt von swisstopo, aufbereitet von Quattroshapes (CC BY) und Who's On First.
+Neu erzeugen lässt sie sich aus deren Datei für die Schweiz (Adresse im Kopf des Skripts):
+
+```
+python3 -I tools/make_border.py . 85633051.geojson     # Umriss auf rund 20 m vereinfacht -> src/border.js
 ```
 
 Nur wenn Routen in `data-src/routes.txt` geändert werden, vorher die Tallinien neu legen (braucht zusätzlich
@@ -142,6 +149,7 @@ damit sie auch ohne Zugang zu diesen Diensten laufen.
 
 - Karten, Luftbild, Namen, Höhen, Seeumrisse: Bundesamt für Landestopografie swisstopo, BAFU (geo.admin.ch)
 - ICAO-Karte, Segelflugkarte, Lufträume, Landeplätze: Bundesamt für Zivilluftfahrt BAZL; Sperr- und Gefahrenzonenkarte: VBS
+- Landesgrenze: swisstopo, aufbereitet von Quattroshapes (CC BY) und Who's On First
 - Gelände in 3D: Mapterhorn (in der Schweiz aus swissALTI3D), Ersatz: Terrain Tiles (Mapzen, AWS Open Data)
 - Flugplätze und Pisten: OurAirports (Public Domain)
 - GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz

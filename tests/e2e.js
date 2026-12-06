@@ -2,7 +2,7 @@
 'use strict';
 const path = require('path');
 const assert = require('assert');
-const { open, settle } = require('./harness');
+const { open, settle, colorsAt } = require('./harness');
 const OUT = path.join(__dirname, 'out');
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 const only = process.argv[2] || '';
@@ -32,6 +32,27 @@ const want = n => !only || only.split(',').includes(n);
     check('Flugplätze sichtbar', counts.air > 30, counts.air);
     check('GAFOR-Schilder sichtbar', counts.shields >= 25, counts.shields);
     check('Städte sichtbar', counts.cities >= 14, counts.cities);
+
+    // Ausland: ab der Landesgrenze weisslich, die Schweiz unverändert. Gemessen wird an denselben Bildpunkten mit und ohne Schleier.
+    {
+      const abroad = [[6.45, 47.3], [9.85, 47.3], [8.75, 45.82], [7.9, 47.75], [6.6, 46.0]], home = [[8.1, 47.15], [7.3, 46.75], [9.3, 46.75], [8.6, 46.35]];
+      const veil = await page.evaluate(() => { const m = window.AlpiNavApp.map, ids = m.getStyle().layers.map(l => l.id);
+        return { layer: !!m.getLayer('veil'), vis: m.getLayoutProperty('veil', 'visibility'), below: ids.indexOf('veil') > ids.indexOf('bm-karte') && ids.indexOf('veil') < ids.indexOf('ov-ctr') && ids.indexOf('veil') < ids.indexOf('route-glow'),
+          box: document.getElementById('veil').checked, rings: window.ALPINAV_BORDER.rings.map(r => r.length / 2) }; });
+      check('Schleier über dem Ausland: Ebene liegt über der Grundkarte und unter Lufträumen und Routen, Schalter ist an', veil.layer && veil.vis === 'visible' && veil.below && veil.box && veil.rings[0] > 3000, JSON.stringify(veil));
+      const light = c => (c ? Math.min(c[0], c[1], c[2]) : -1);
+      const on = await colorsAt(page, abroad.concat(home));
+      await page.evaluate(() => window.AlpiNavApp.setVeil(false));
+      await settle(page);
+      const off = await colorsAt(page, abroad.concat(home));
+      const gain = abroad.map((p, i) => light(on[i]) - light(off[i])), same = home.map((p, i) => Math.abs(light(on[abroad.length + i]) - light(off[abroad.length + i])));
+      check('Ausland ist mit Schleier deutlich heller', gain.filter(g => g > 25).length >= 4 && Math.min(...gain) >= 0, JSON.stringify({ gain, on: on.slice(0, 5), off: off.slice(0, 5) }));
+      check('Die Schweiz bleibt, wie sie ist', Math.max(...same) <= 6, JSON.stringify(same));
+      const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('alpinav.settings') || '{}').veil);
+      check('Schleier aus ist gemerkt', stored === false, String(stored));
+      await page.evaluate(() => window.AlpiNavApp.setVeil(true));
+      await settle(page);
+    }
 
     // Route wählen -> Karte + Höhenprofil
     await page.click('.route-row[data-id="72"] .pick');
@@ -107,6 +128,11 @@ const want = n => !only || only.split(',').includes(n);
     await page.click('#basemaps label:has(input[value="relief"])');
     await page.click('#view-home');
     await settle(page);
+    await page.uncheck('#veil');
+    const veilOff = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), edge: window.AlpiNavApp.map.getLayoutProperty('veil-edge', 'visibility'), set: window.AlpiNavApp.settings.veil }));
+    await page.check('#veil');
+    const veilOn = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), set: window.AlpiNavApp.settings.veil }));
+    check('Schalter «Ausland weisslich abblenden» im Reiter «Karte» schaltet den Schleier', veilOff.vis === 'none' && veilOff.edge === 'none' && veilOff.set === false && veilOn.vis === 'visible' && veilOn.set === true, JSON.stringify([veilOff, veilOn]));
     await shot(page, '06-karte-tab-relief');
     check('Seenamen im Relief sichtbar', (await page.evaluate(() => window.AlpiNavApp.map.getLayoutProperty('lake-labels', 'visibility'))) === 'visible');
     const peakField = await page.evaluate(() => JSON.stringify(window.AlpiNavApp.map.getLayoutProperty('peaks', 'text-field')));

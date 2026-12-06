@@ -19,6 +19,7 @@ const isWhite = c => c && c[0] > 240 && c[1] > 240 && c[2] > 240;
     await page.evaluate(() => {
       const app = window.AlpiNavApp, map = app.map;
       app.setBasemap('luftbild'); app.setPanel(false);
+      app.setVeil(false);          // der Schleier über dem Ausland würde die Testkacheln aufhellen
       // Linien und Markierungen aus, damit die Messpunkte nur die Grundkarte treffen
       map.getStyle().layers.filter(l => l.type === 'symbol' || l.type === 'line' || l.type === 'circle').forEach(l => map.setLayoutProperty(l.id, 'visibility', 'none'));
     });
@@ -41,7 +42,7 @@ const isWhite = c => c && c[0] > 240 && c[1] > 240 && c[2] > 240;
   // Landeskarte hineingezoomt: ganz weisse Kacheln (ausserhalb der Kartenblätter) werden durch die gröbere Stufe ersetzt
   {
     const { browser, page, log } = await open({ mapterhorn: 'aws', tile: MAGENTA, whiteFrom: 12, hash: '#12.6/46.02/6.75/0/20' });
-    await page.evaluate(() => { window.AlpiNavApp.setBasemap('karte'); window.AlpiNavApp.setPanel(false); });
+    await page.evaluate(() => { window.AlpiNavApp.setBasemap('karte'); window.AlpiNavApp.setPanel(false); window.AlpiNavApp.setVeil(false); });
     await settle(page);
     await page.waitForTimeout(1500);
     await settle(page);

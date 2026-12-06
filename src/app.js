@@ -66,7 +66,8 @@
     panel: saved.panel !== false,
     tab: saved.tab || 'gafor',
     gaforAuto: saved.gaforAuto !== false,
-    routes3d: saved.routes3d !== false
+    routes3d: saved.routes3d !== false,
+    veil: saved.veil !== false
   };
   if (!BASEMAPS.some(function (b) { return b.id === settings.basemap; })) settings.basemap = 'karte';
   var basemapWanted = null;      // gespeicherte Grundkarte, solange wegen fehlender swisstopo-Verbindung das Relief gezeigt wird
@@ -157,6 +158,35 @@
     return { type: 'raster', tiles: [clipped ? window.AlpiTiles.url(def.layer, def.ext) : wmts(def.layer, def.ext || 'png')], tileSize: 256, bounds: SWISS_BOUNDS, maxzoom: def.maxzoom,
       attribution: def.attr || (def.layer.indexOf('ch.bazl') === 0 ? ATTR_BAZL : ATTR_SWISSTOPO) };
   }
+  /* ---------- Ausland: ab der Landesgrenze liegt ein weisslicher Schleier über der Karte ---------- */
+  var BORDER = (function () {      // Ringe [[Länge, Breite], ...]: zuerst die Schweiz, dann die Enklaven im Landesinnern
+    var B = window.ALPINAV_BORDER;
+    if (!B || !Array.isArray(B.rings) || !B.rings.length || !(B.scale > 0)) return null;
+    var rings = B.rings.map(function (r) {
+      var x = 0, y = 0, out = [];
+      for (var i = 0; i + 1 < r.length; i += 2) { x += r[i]; y += r[i + 1]; out.push([x / B.scale, y / B.scale]); }
+      if (out.length) out.push(out[0]);
+      return out;
+    }).filter(function (r) { return r.length > 3; });
+    return rings.length ? rings : null;
+  })();
+  var veilDim = false;             // im Flugmodus zählt das Gelände, der Schleier tritt zurück
+  function veilData() {
+    var world = [[-40, 20], [70, 20], [70, 70], [-40, 70], [-40, 20]];
+    return fc([{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [world, BORDER[0]] }, properties: {} }].concat(BORDER.slice(1).map(function (r) {
+      return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [r] }, properties: {} };
+    })));
+  }
+  function veilOpacity() {         // herausgezoomt deutlich, nah an der Grenze bleibt die Karte dahinter lesbar
+    var k = veilDim ? 0.4 : 1;
+    return ['interpolate', ['linear'], ['zoom'], 6, 0.66 * k, 9, 0.62 * k, 12, 0.5 * k, 15, 0.4 * k];
+  }
+  function setVeil(on) {
+    settings.veil = !!on; saveSettings();
+    var box = $('veil'); if (box) box.checked = settings.veil;
+    if (map) ['veil', 'veil-edge'].forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', settings.veil ? 'visible' : 'none'); });
+  }
+
   function buildStyle() {
     var sources = {}, layers = [];
     layers.push({ id: 'bg', type: 'background', paint: { 'background-color': '#dbe4ec' } });
@@ -184,6 +214,17 @@
       layers.push({ id: 'bm-' + b.id, type: 'raster', source: 'bm-' + b.id,
         layout: { visibility: b.id === settings.basemap ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 180 } });
     });
+    if (BORDER) {       // über Relief und Grundkarte, unter den Luftfahrt-Ebenen, Routen und Markierungen
+      var veilVis = settings.veil ? 'visible' : 'none';
+      sources.veil = { type: 'geojson', data: veilData(), tolerance: 0.2 };
+      sources['veil-edge'] = { type: 'geojson', tolerance: 0.2,
+        data: fc(BORDER.map(function (r) { return { type: 'Feature', geometry: { type: 'LineString', coordinates: r }, properties: {} }; })) };
+      layers.push({ id: 'veil', type: 'fill', source: 'veil', layout: { visibility: veilVis },
+        paint: { 'fill-color': '#ffffff', 'fill-opacity': veilOpacity(), 'fill-antialias': false } });
+      layers.push({ id: 'veil-edge', type: 'line', source: 'veil-edge', layout: { visibility: veilVis, 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#55626e', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.9, 10, 1.3, 14, 1.8],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.55, 11, 0.45, 14, 0] } });
+    }
     OVERLAYS.forEach(function (o) {
       if (ARTIFACT) return;
       sources['ov-' + o.id] = rasterSource(o);
@@ -1103,6 +1144,11 @@
       src.appendChild(el('a', { href: dem.link[0], target: '_blank', rel: 'noopener', text: dem.link[1] }));
       src.appendChild(document.createTextNode(dem.note));
     } else if (src && !dem) { src.hidden = true; }
+    var veilBox = $('veil');
+    if (veilBox) {
+      veilBox.checked = !!settings.veil; veilBox.disabled = !BORDER;
+      veilBox.addEventListener('change', function () { setVeil(veilBox.checked); });
+    }
     $('view-home').addEventListener('click', function () { goHome(true); });
     $('view-top').addEventListener('click', function () { map.easeTo({ pitch: 0, bearing: 0, duration: 800 }); });
     $('view-tilt').addEventListener('click', function () { map.easeTo({ pitch: 62, duration: 800 }); });
@@ -1577,6 +1623,7 @@
       setupMapEvents();
       L.fireApp(window.AlpiNavApp);          // Wetter, Routenplaner, Flugmodus und Konto hängen sich hier ein
       if (R3) { R3.attach(map, 'route-wps'); sync3d(); L.emit('routes3d', in3d()); }      // über allen Linien am Boden, unter den Beschriftungen
+      L.on('flying', function (on) { veilDim = !!on; if (map.getLayer('veil')) map.setPaintProperty('veil', 'fill-opacity', veilOpacity()); });
       $('splash').classList.add('done');
       setTimeout(function () { $('splash').hidden = true; }, 500);
       if (ARTIFACT) {
@@ -1597,7 +1644,7 @@
     setTimeout(function () { $('splash').classList.add('done'); setTimeout(function () { $('splash').hidden = true; }, 500); }, 9000);
 
     window.AlpiNavApp = { map: map, data: DATA, artifact: ARTIFACT, settings: settings,
-      selectRoute: selectRoute, setBasemap: setBasemap, setTab: setTab, setPanel: setPanel, setTheme: setTheme, applyBulletin: applyBulletin, notice: notice,
+      selectRoute: selectRoute, setBasemap: setBasemap, setVeil: setVeil, setTab: setTab, setPanel: setPanel, setTheme: setTheme, applyBulletin: applyBulletin, notice: notice,
       openPopup: openPopup, closePopup: closePopup, popNode: popNode, openAirport: openAirport, openPoi: openPoi, openPosition: openPosition,
       flyToPoint: flyToPoint, goHome: goHome, terrainAt: terrainAt, wide: wide, isDark: isDark, panelPadding: panelPadding,
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,

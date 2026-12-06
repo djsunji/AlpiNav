@@ -286,6 +286,9 @@
         Landeskarte, Luftbild, ICAO-Karte, Lufträume und das Live-Wetter zeigt die
         <a href="https://djsunji.github.io/AlpiNav/" target="_blank" rel="noopener">Online-Fassung</a> oder die Datei <b>AlpiNav.html</b>.</p>
     </div>
+    <div class="checks" style="margin-top:10px">
+      <label title="Die Schweiz bleibt, wie sie ist. Ab der Landesgrenze liegt ein weisslicher Schleier über der Karte."><input id="veil" type="checkbox" checked><span>Ausland weisslich abblenden</span></label>
+    </div>
 
     <h2>Markierungen</h2>
     <div id="poi-toggles" class="checks"></div>
@@ -338,7 +341,8 @@
     <h2>Bedienung</h2>
     <p class="small">Ziehen verschiebt die Karte, das Mausrad zoomt. Mit der rechten Maustaste oder <kbd>Ctrl</kbd> + Ziehen
       wird die Karte gedreht und geneigt, auf dem Touchscreen mit zwei Fingern. Ein Klick auf eine Markierung oder Route zeigt
-      die Details, ein Klick ins Gelände die Koordinaten, die Höhe und die Lufträume an diesem Punkt.</p>
+      die Details, ein Klick ins Gelände die Koordinaten, die Höhe und die Lufträume an diesem Punkt.
+      Ab der Landesgrenze ist die Karte weisslich abgeblendet, abschalten lässt sich das im Reiter «Karte».</p>
 
     <h2>Routen</h2>
     <p class="small">Die 27 nummerierten Routen entsprechen dem GAFOR-Routennetz der Schweiz mit den amtlichen Referenzhöhen.
@@ -362,6 +366,7 @@
       <li class="only-file">ICAO-Karte, Segelflugkarte, Lufträume und Landeplätze: Bundesamt für Zivilluftfahrt BAZL, Sperr- und Gefahrenzonenkarte: VBS (geo.admin.ch)</li>
       <li class="only-artifact">Namen, Koordinaten und Höhen der Markierungen: <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">Bundesamt für Landestopografie swisstopo</a> (geo.admin.ch)</li>
       <li>Seeumrisse in der Relief-Ansicht: swisstopo und Bundesamt für Umwelt BAFU (VECTOR25 und swissTLMRegio, vereinfacht)</li>
+      <li>Landesgrenze: swisstopo, aufbereitet von <a href="https://github.com/foursquare/quattroshapes" target="_blank" rel="noopener">Quattroshapes</a> (CC BY) und <a href="https://whosonfirst.org/docs/licenses/" target="_blank" rel="noopener">Who’s On First</a></li>
       <li id="src-dem">Gelände in 3D: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a>, in der Schweiz aus swissALTI3D</li>
       <li>Flugplätze und Pisten: <a href="https://ourairports.com/" target="_blank" rel="noopener">OurAirports</a> (Public Domain)</li>
       <li>GAFOR-Routen, Referenzhöhen und Kategorien: Angaben von skybriefing und MeteoSchweiz</li>
@@ -430,6 +435,7 @@
 <script src="data.js"></script>
 <script src="glyphs.js"></script>
 <script src="stations.js"></script>
+<script src="border.js"></script>
 <script src="config.js"></script>
 <script src="lib.js"></script>
 <script src="gafor.js"></script>

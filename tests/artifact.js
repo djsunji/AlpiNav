@@ -26,7 +26,7 @@ const OUT = path.join(__dirname, 'out');
     check('mitgeliefertes Gelände gewählt', st.dem === 'eigen', st.dem);
     check('Grundkarte ist das Relief', st.settings.basemap === 'relief', st.settings.basemap);
     const layers = await page.evaluate(() => window.AlpiNavApp.map.getStyle().layers.map(l => l.id));
-    for (const id of ['relief-color', 'relief-shade', 'lakes', 'lake-labels', 'route-line-gafor', 'airports', 'peaks', 'passes', 'places'])
+    for (const id of ['relief-color', 'relief-shade', 'lakes', 'veil', 'veil-edge', 'lake-labels', 'route-line-gafor', 'airports', 'peaks', 'passes', 'places'])
       check('Ebene vorhanden: ' + id, layers.includes(id));
     check('keine swisstopo-Ebenen', !layers.some(id => /^(bm|ov)-/.test(id)), layers.filter(id => /^(bm|ov)-/.test(id)).join(','));
     check('Hinweis zum Artefakt sichtbar', /Artefakt/.test(await page.locator('#notice-text').innerText()));
