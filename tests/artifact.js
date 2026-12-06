@@ -120,6 +120,7 @@ const OUT = path.join(__dirname, 'out');
     check('GPX als ZIP-Archiv über die Dateiablage des Artefakts', saved[0] && /\.gpx\.zip$/.test(saved[0].filename) && saved[0].head === '504b0304' && saved[0].size > 400, JSON.stringify(saved[0]));
     check('Sicherung direkt als JSON', saved[1] && /\.json$/.test(saved[1].filename) && saved[1].size > 200, JSON.stringify(saved[1]));
     check('Rückmeldung nennt die Datei', /\.json erstellt/.test(await txt('#plan-feedback')), await txt('#plan-feedback'));
+    check('kein Link mit eigenem Schema im Artefakt (ForeFlight)', (await page.locator('#plan-foreflight').count()) === 0);
 
     // Flugmodus über dem mitgelieferten Gelände
     await page.click('#plan-fly');
@@ -166,6 +167,18 @@ const OUT = path.join(__dirname, 'out');
     await page.evaluate(() => window.AlpiNavApp.setTab('konto'));
     await page.waitForFunction(() => /nur in diesem Browserfenster/.test(document.getElementById('acct-card').textContent), null, { timeout: 15000 }).catch(() => {});
     check('Ohne Speicher: Hinweis im Konto-Reiter', /nur in diesem Browserfenster/.test(await page.evaluate(() => document.getElementById('acct-card').textContent)));
+    await page.evaluate(() => {
+      const d = window.AlpiNavApp.data, ap = id => d.airports.find(a => a.icao === id);
+      const wp = a => ({ name: a.name, id: a.icao, kind: 'airport', lon: a.lon, lat: a.lat, elev_m: a.elev_ft / 3.28084 });
+      window.AlpiPlan.set({ name: 'Ohne Ablage', tas: 110, burn: 30, alt_ft: 6500, wps: [wp(ap('LSZB')), wp(ap('LSZG'))] });
+      window.AlpiNavApp.setTab('plan');
+    });
+    await page.click('#plan-export [data-format="gpx"]');
+    await page.waitForFunction(() => /nicht gespeichert/.test(document.getElementById('plan-feedback').textContent), null, { timeout: 5000 }).catch(() => {});
+    check('Ohne Dateiablage: ehrliche Meldung statt eines stillen Fehlschlags', /konnte nicht gespeichert werden/.test(await page.evaluate(() => document.getElementById('plan-feedback').textContent)), await page.evaluate(() => document.getElementById('plan-feedback').textContent));
+    await page.click('#plan-save');
+    await page.waitForFunction(() => /gespeichert/.test(document.getElementById('plan-feedback').textContent) && document.querySelector('#plan-saved .saved-row'), null, { timeout: 5000 }).catch(() => {});
+    check('Ohne Speicher: die Route bleibt im Browser', await page.evaluate(() => JSON.parse(localStorage.getItem('alpinav.routes') || '[]').length === 1 && !/Gesichert/.test(document.querySelector('#plan-saved .saved-row').textContent)));
     check('Ohne Speicher: keine Konsolenfehler', log.errors.length === 0, log.errors.slice(0, 5).join(' | '));
     await browser.close();
   }

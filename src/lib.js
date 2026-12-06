@@ -265,7 +265,7 @@
     };
     if (root.claude && typeof root.claude.use === 'function') {
       return root.claude.use('downloads').then(function (dl) {
-        if (!dl) return viaLink();
+        if (!dl) return root.ALPINAV_MODE === 'artifact' ? '' : viaLink();          // im Artefakt sind gewöhnliche Downloads gesperrt: nicht so tun, als ob
         var direct = ARTIFACT_TYPES.test(filename), name = direct ? filename : filename + '.zip';
         return dl.save({ filename: name, data: direct ? blob : L.zipOne(filename, text) }).then(function () { return name; });
       }).catch(function () { return ''; });

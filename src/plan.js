@@ -626,7 +626,8 @@
     X.FORMATS.forEach(function (f) {
       box.appendChild(el('button', { class: 'btn', type: 'button', 'data-format': f.id, onclick: function () { exportAs(f); } }, [el('span', { text: f.label }), el('small', { text: f.hint })]));
     });
-    box.appendChild(el('a', { class: 'btn', id: 'plan-foreflight', href: '#', onclick: function (ev) {
+    // Der Link mit eigenem Schema öffnet die App auf dem Gerät. Im Artefakt sind solche Links gesperrt, dort bleibt die Datei.
+    if (!app.artifact) box.appendChild(el('a', { class: 'btn', id: 'plan-foreflight', href: '#', onclick: function (ev) {
       if (plan.wps.length < 2) { ev.preventDefault(); say('warn', 'Für ForeFlight braucht die Route mindestens zwei Punkte.'); return; }
       this.href = X.foreflightUrl(route());
       say('', 'Der Link öffnet die Route in ForeFlight, wenn die App auf diesem Gerät installiert ist (iPad oder iPhone).');
