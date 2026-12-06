@@ -12,10 +12,10 @@
   var CATS = [
     { id: 'all', label: 'Alles' },
     { id: 'ort', label: 'Orte', title: 'Orte' },
-    { id: 'ap', label: 'Flugplätze', title: 'Flugplätze' },
+    { id: 'ap', label: 'Flugplätze', title: 'Flugplätze', only: 'luft' },
     { id: 'berg', label: 'Gipfel, Pässe, Seen', title: 'Gipfel, Pässe und Seen' },
-    { id: 'route', label: 'Flugrouten', title: 'Flugrouten' },
-    { id: 'weg', label: 'Wandern', title: 'Wanderrouten und Klettersteige', file: true },
+    { id: 'route', label: 'Flugrouten', title: 'Flugrouten', only: 'luft' },
+    { id: 'weg', label: 'Wandern', title: 'Wanderrouten, Klettersteige und Hütten', file: true, only: 'fuss' },
     { id: 'cam', label: 'Webcams', title: 'Webcams', file: true },
     { id: 'app', label: 'Karte und App', title: 'Karte und App' }
   ];
@@ -28,6 +28,7 @@
     route: ['M5 17.500 9.500 8l5 7 4.500-9', 'M5 19.400a1.900 1.900 0 1 0 0-3.800 1.900 1.900 0 0 0 0 3.800z', 'M19 7.900a1.900 1.900 0 1 0 0-3.800 1.900 1.900 0 0 0 0 3.800z'],
     star: ['M12 4l2.400 5 5.400.700-4 3.800 1 5.400L12 16.300 7.200 18.900l1-5.400-4-3.800 5.400-.700z'],
     hike: ['M13 4.800a1.600 1.600 0 1 0 0-3.200 1.600 1.600 0 0 0 0 3.200z', 'M9 21l2-6-2.500-2.500L10 7l3 1 2 3 3 1', 'M13 21l-.500-5', 'M7.500 11 10 7'],
+    hut: ['M3 11.500 12 4l9 7.500', 'M5.500 9.700V20h13V9.700', 'M10 20v-5.500h4V20'],
     ferrata: ['M4 21 9 4', 'M14 21 19 4', 'M5.700 15h9.800', 'M7.200 10h9.800', 'M8.500 5.500h9.900'],
     cam: ['M4 8h3.200l1.300-2h7l1.300 2H20v10.500H4z', 'M12 16.300a3.100 3.100 0 1 0 0-6.200 3.100 3.100 0 0 0 0 6.200z'],
     layers: ['M12 4 3 9l9 5 9-5z', 'm3 13.500 9 5 9-5'],
@@ -56,6 +57,10 @@
     var S = { open: false, cat: 'all', q: '', items: [], opts: [], active: -1, pending: 0, seq: 0, abort: null };
     var recent = store.get('search-recent', []); if (!Array.isArray(recent)) recent = [];
     var cats = CATS.filter(function (c) { return file || !c.file; });
+    /* Je nach Modus: in der Luft keine Wanderrouten, Klettersteige und Hütten, zu Fuss keine Flugplätze und Flugrouten */
+    var CAT_ONLY = {}; CATS.forEach(function (c) { if (c.only) CAT_ONLY[c.id] = c.only; });
+    function catOk(id) { return !app.modeOk || app.modeOk(CAT_ONLY[id]); }
+    function hikeMode() { return !!app.mode && app.mode() === 'fuss'; }
 
     /* ---------- was es zu finden gibt ---------- */
     var KIND = { 'Flugplatz': ['ap', 'ap'], 'GAFOR-Route': ['route', 'route'], 'Passroute': ['route', 'route'], 'Ort': ['ort', 'pin'], 'Gipfel': ['berg', 'peak'], 'Pass': ['berg', 'pass'], 'See': ['berg', 'lake'] };
@@ -88,19 +93,19 @@
     function buildAppItems() {
       var out = [], MM = window.AlpiMapMenu, s = app.settings;
       var words = { as3d: 'luftraum ctr tma fiz 3d sektor', routes3d: 'routen 3d höhe band', wx3d: 'wolken niederschlag regen schnee 3d wetter', fog: 'hochnebel nebel nebelmeer', turb: 'turbulenz rotor rotoren lee wind berg föhn',
-        'wx-radar': 'regen radar niederschlag', 'wx-wind': 'wind höhenwind', 'wx-obs': 'messwerte stationen temperatur wind', webcams: 'webcam kamera', gps: 'gps standort position', hike: 'wanderwege wandern bergweg', ferrata: 'klettersteig via ferrata klettern',
+        'wx-radar': 'regen radar niederschlag', 'wx-wind': 'wind höhenwind', 'wx-obs': 'messwerte stationen temperatur wind', webcams: 'webcam kamera', gps: 'gps standort position', hike: 'wanderwege wandern bergweg', ferrata: 'klettersteig via ferrata klettern', huts: 'hütte hütten sac biwak übernachten cabane capanna', ap3d: 'flugplatz flughafen piste 3d gebäude hangar',
         veil: 'ausland schleier grenze abdunkeln dunkel' };
       (MM && MM.items ? MM.items() : []).forEach(function (it) {
-        out.push({ name: it.label, sub: it.hint, n: norm(it.label + ' ' + it.hint + ' ' + (words[it.id] || '')), toggle: true, state: it.get, icon: 'layers', go: function () { it.set(!it.get()); if (MM.refresh) MM.refresh(); } });
+        out.push({ name: it.label, sub: it.hint, n: norm(it.label + ' ' + it.hint + ' ' + (words[it.id] || '')), toggle: true, state: it.get, icon: 'layers', only: it.only, go: function () { it.set(!it.get()); if (MM.refresh) MM.refresh(); } });
       });
       (app.artifact ? [] : app.layers.basemaps).forEach(function (b) {
-        out.push({ name: 'Karte: ' + b.label, sub: b.title || 'Grundkarte', n: norm('karte grundkarte ' + b.label + ' ' + (b.title || '')), state: function () { return s.basemap === b.id; }, icon: 'layers', go: function () { app.setBasemap(b.id); } });
+        out.push({ only: ['icao', 'segelflug', 'gefahr'].indexOf(b.id) >= 0 ? 'luft' : undefined, name: 'Karte: ' + b.label, sub: b.title || 'Grundkarte', n: norm('karte grundkarte ' + b.label + ' ' + (b.title || '')), state: function () { return s.basemap === b.id; }, icon: 'layers', go: function () { app.setBasemap(b.id); } });
       });
       (app.artifact ? [] : app.layers.overlays).forEach(function (o) {
-        out.push({ name: o.label, sub: 'Luftfahrt-Ebene' + (o.hint ? ' · ' + o.hint : ''), n: norm(o.label + ' ' + (o.hint || '') + ' ebene luftfahrt'), toggle: true, state: function () { return !!s.overlays[o.id]; }, icon: 'layers', go: function () { app.setOverlay(o.id, !s.overlays[o.id]); } });
+        out.push({ only: 'luft', name: o.label, sub: 'Luftfahrt-Ebene' + (o.hint ? ' · ' + o.hint : ''), n: norm(o.label + ' ' + (o.hint || '') + ' ebene luftfahrt'), toggle: true, state: function () { return !!s.overlays[o.id]; }, icon: 'layers', go: function () { app.setOverlay(o.id, !s.overlays[o.id]); } });
       });
       var tab = function (name, sub, kw, id, sec) {
-        out.push({ name: name, sub: sub, n: norm(name + ' ' + sub + ' ' + kw), icon: 'tab', go: function () { app.setTab(id); if (sec) { var d = app.openSection(sec); if (d && d.scrollIntoView) setTimeout(function () { try { d.scrollIntoView({ block: 'start' }); } catch (e) { /* ohne Rollen */ } }, 60); } } });
+        out.push({ name: name, sub: sub, n: norm(name + ' ' + sub + ' ' + kw), icon: 'tab', tab: id, go: function () { app.setTab(id); if (sec) { var d = app.openSection(sec); if (d && d.scrollIntoView) setTimeout(function () { try { d.scrollIntoView({ block: 'start' }); } catch (e) { /* ohne Rollen */ } }, 60); } } });
       };
       tab('GAFOR-Routen', 'Kategorien der Routen, Bulletin einfügen', 'gafor bulletin schätzen', 'gafor');
       tab('Flugwetter', 'METAR, TAF, Wetter auf der Karte', 'wetter metar taf', 'wetter');
@@ -124,6 +129,8 @@
       if (!appItems) appItems = buildAppItems();
       var out = [];
       appItems.forEach(function (it, i) {
+        if (it.tab && app.tabOk && !app.tabOk(it.tab)) return;          // Reiter des anderen Modus
+        if (it.only && app.modeOk && !app.modeOk(it.only)) return;
         var sc = scoreOf(it.n, n); if (sc === null) return;
         out.push({ cat: 'app', icon: it.icon, name: it.name, sub: it.sub, score: sc + (norm(it.name).indexOf(n) === 0 ? -5 : 0) + i / 1000, state: it.state || null, toggle: !!it.toggle, go: it.go, key: 'app|' + it.name });
       });
@@ -142,7 +149,7 @@
     }
     function fromFerratas(n) {
       var T = window.AlpiTrails, out = [];
-      if (!file || !T || !T.ferratas || n.length < 2) return out;
+      if (!file || !T || !T.ferratas || n.length < 2 || !hikeMode()) return out;
       var all = /^(klettersteig|kletter|ferrata|via ferrata)/.test(n);
       T.ferratas().forEach(function (f) {
         if (!f.name) return;
@@ -151,9 +158,20 @@
       });
       return out;
     }
+    function fromHuts(n) {
+      var H = window.AlpiHuts, out = [];
+      if (!file || !H || !H.list || n.length < 2 || !hikeMode()) return out;
+      var all = /^(hütte|huette|hutte|sac|cabane|capanna|biwak|bivacco)/.test(n);
+      H.list().forEach(function (h) {
+        var sc = all ? 25 : scoreOf(norm(h.name + ' ' + (h.alt || '')), n); if (sc === null) return;
+        out.push({ cat: 'weg', icon: 'hut', name: h.name, sub: h.kind + (h.ele ? ' · ' + app.elevLabel(h.ele) : '') + (h.sac ? ' · SAC' : ''), score: sc + 0.35, key: 'hut|' + h.id,
+          go: function () { H.show(h.id); } });
+      });
+      return out;
+    }
     function localItems(q) {
       var n = norm(q); if (!n) return [];
-      return fromCoord(q).concat(fromIndex(q, n), fromSaved(n), fromApp(n), fromCams(n), fromFerratas(n));
+      return fromCoord(q).concat(fromIndex(q, n), fromSaved(n), fromApp(n), fromCams(n), fromFerratas(n), fromHuts(n)).filter(function (it) { return catOk(it.cat); });
     }
 
     /* ---------- online: Ortsnamen, Wanderrouten, Klettersteige ---------- */
@@ -176,7 +194,7 @@
             go: function () { app.flyToPoint(it.pt.lon, it.pt.lat, 12.5); app.search.pin(it.pt.lon, it.pt.lat); app.openPosition({ lng: it.pt.lon, lat: it.pt.lat }, it.name, (it.fullKind || it.kind) + ' (swisstopo)'); } };
         }));
       }).catch(function () { /* ohne Ortsnamen von swisstopo */ }).then(done);
-      if (T && T.findRoutes) {
+      if (T && T.findRoutes && hikeMode()) {
         S.pending++;
         T.findRoutes(q, signal).then(function (found) {
           add((found || []).map(function (r, i) {
@@ -184,7 +202,7 @@
           }));
         }).catch(function () { /* ohne Wanderrouten */ }).then(done);
       }
-      if (T && T.loadFerratas && !T.ferratasReady()) {
+      if (T && T.loadFerratas && !T.ferratasReady() && hikeMode()) {
         S.pending++;
         T.loadFerratas().then(function () { add(fromFerratas(n)); }).catch(function () { /* ohne Klettersteige */ }).then(done);
       }
@@ -209,8 +227,8 @@
       if (!q) {          // noch nichts getippt: die letzten Treffer und ein paar Anregungen
         if (recent.length) { head('Zuletzt gesucht'); recent.forEach(function (r) { option({ icon: 'clock', name: r.name, sub: r.sub || '', fill: r.q || r.name }); }); }
         head('Zum Ausprobieren');
-        var tips = [['LSZB', 'Flugplatz nach Kennung oder Name', 'ap'], ['Gotthard', 'Pass, Route oder Ort', 'pass'], ['Säntis', 'Gipfel mit Höhe', 'peak']];
-        if (file) tips.push(['Via Alpina', 'Wanderroute von Wanderland Schweiz', 'hike'], ['Klettersteig', 'Alle Klettersteige der Schweiz', 'ferrata']);
+        var tips = hikeMode() ? [['Säntis', 'Gipfel mit Höhe', 'peak'], ['Gotthard', 'Pass oder Ort', 'pass']] : [['LSZB', 'Flugplatz nach Kennung oder Name', 'ap'], ['Gotthard', 'Pass, Route oder Ort', 'pass'], ['Säntis', 'Gipfel mit Höhe', 'peak']];
+        if (file && hikeMode()) tips.push(['Via Alpina', 'Wanderroute von Wanderland Schweiz', 'hike'], ['Hütte', 'SAC-Hütten und Biwaks mit Kontakt', 'hut'], ['Klettersteig', 'Alle Klettersteige der Schweiz', 'ferrata']);
         tips.push(['Luftbild', 'Karte und Ebenen umschalten', 'layers'], ['46.5 8.2', 'Koordinaten, auch LV95', 'coord']);
         tips.forEach(function (t) { option({ icon: t[2], name: t[0], sub: t[1], fill: t[0] }); });
         foot.textContent = '';
@@ -219,7 +237,7 @@
       var groups = {};
       S.items.forEach(function (it) { (groups[it.cat] = groups[it.cat] || []).push(it); });
       Object.keys(groups).forEach(function (k) { groups[k].sort(function (a, b) { return a.score - b.score || a.name.localeCompare(b.name, 'de'); }); });
-      var order = cats.filter(function (c) { return c.id !== 'all' && groups[c.id]; });
+      var order = cats.filter(function (c) { return c.id !== 'all' && groups[c.id] && catOk(c.id); });
       if (S.cat === 'all') order.sort(function (a, b) { return Math.floor(groups[a.id][0].score / 10) - Math.floor(groups[b.id][0].score / 10); });          // die Gruppe mit dem besten Treffer zuerst
       else order = order.filter(function (c) { return c.id === S.cat; });
       order.forEach(function (c) {
@@ -234,7 +252,7 @@
       } else if (S.pending) {
         list.appendChild(el('li', { class: 'r-wait', role: 'presentation', text: 'Suche online …' }));
       }
-      foot.textContent = file ? 'Online dabei: Ortsnamen von swisstopo, Wanderrouten von Wanderland Schweiz, Klettersteige aus OpenStreetMap.' : '';
+      foot.textContent = !file ? '' : hikeMode() ? 'Online dabei: Ortsnamen von swisstopo, Wanderrouten von Wanderland Schweiz, Klettersteige und Hütten aus OpenStreetMap.' : 'Online dabei: Ortsnamen von swisstopo.';
     }
     function markCats() {
       Array.prototype.forEach.call(catBox.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-cat') === S.cat)); });
@@ -261,9 +279,13 @@
       render();
     }
     var run = debounce(search, 170);
+    function markModeCats() {
+      Array.prototype.forEach.call(catBox.querySelectorAll('button'), function (b) { b.hidden = !catOk(b.getAttribute('data-cat')); });
+      if (!catOk(S.cat)) { S.cat = 'all'; markCats(); }
+    }
     function openWin() {
       if (S.open) return;
-      S.open = true; appItems = null;
+      S.open = true; appItems = null; markModeCats();
       win.hidden = false; list.hidden = false; input.setAttribute('aria-expanded', 'true');
       document.body.classList.add('search-open');
       if (!app.wide()) { box.classList.add('open'); back.hidden = false; }
@@ -320,6 +342,7 @@
     document.addEventListener('pointerdown', function (ev) { if (S.open && !box.contains(ev.target)) closeWin(true); }, true);
     L.on('escape', function (esc) { if (S.open) { closeWin(true); esc.handled = true; } });
     L.on('flying', function (on) { if (on) closeWin(true); });
+    L.on('mode', function () { appItems = null; markModeCats(); if (S.open) search(); });
     window.addEventListener('resize', debounce(function () { if (S.open) { var phone = !app.wide(); box.classList.toggle('open', phone); back.hidden = !phone; } }, 150));
     // «/» oder Ctrl + K: von überall ins Suchfeld
     document.addEventListener('keydown', function (ev) {

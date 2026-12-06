@@ -26,7 +26,8 @@ def scripts(m):
 def licenses(root, page):
     """Lizenztexte der eingebauten Software sichtbar in den Info-Reiter setzen."""
     lic = [('MapLibre GL JS (Kartendarstellung), BSD-3-Clause', read(root, 'vendor', 'maplibre-LICENSE.txt')),
-           ('Schrift Noto Sans (Glyphen von KlokanTech), SIL Open Font License 1.1', read(root, 'vendor', 'NotoSans-OFL.txt'))]
+           ('Schrift Noto Sans (Glyphen von KlokanTech), SIL Open Font License 1.1', read(root, 'vendor', 'NotoSans-OFL.txt')),
+           ('Schrift Plus Jakarta Sans, SIL Open Font License 1.1', read(root, 'vendor', 'PlusJakartaSans-OFL.txt'))]
     parts = ['<details class="licenses"><summary>Lizenzen der eingebauten Software und Schrift</summary>']
     for title, text in lic:
         parts.append('<h3>%s</h3>\n<pre>%s</pre>' % (html.escape(title), html.escape(text.strip())))

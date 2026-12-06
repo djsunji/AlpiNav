@@ -39,7 +39,7 @@ page = pb.licenses(ROOT, page)
 stamp = datetime.date.today().isoformat()
 head = ('<!--\n  AlpiNav – VFR-Karte Schweiz in 3D. Eigenständige Datei, gebaut am %s.\n'
         '  Nicht für die Navigation. Karten und Daten: swisstopo, BAZL, VBS, BAFU (geo.admin.ch); Gelände: Mapterhorn.\n'
-        '  Enthält MapLibre GL JS (BSD-3-Clause) und Noto Sans (SIL OFL 1.1), Lizenztexte im Info-Reiter.\n-->\n') % stamp
+        '  Enthält MapLibre GL JS (BSD-3-Clause), Noto Sans und Plus Jakarta Sans (SIL OFL 1.1), Lizenztexte im Info-Reiter.\n-->\n') % stamp
 page = page.replace('<html lang="de">\n', '<html lang="de">\n' + head, 1)
 page = page.replace('<title>', '<meta name="generator" content="AlpiNav %s">\n<title>' % stamp, 1)
 

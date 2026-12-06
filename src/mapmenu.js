@@ -7,7 +7,8 @@
 (function () {
   'use strict';
   var L = window.AlpiLib, el = L.el, svgEl = L.svgEl;
-  var app = null, btn = null, panel = null, shade = null, isOpen = false, built = false, tiles = [], types = [];
+  var app = null, btn = null, panel = null, shade = null, isOpen = false, built = false, tiles = [], types = [], heads = [];
+  var AIR_MAPS = ['icao', 'segelflug', 'gefahr'];          // Grundkarten für die Luft
 
   var ICON = {
     layers: ['M12 3.500 3 8.500l9 5 9-5z', 'M3 12.500l9 5 9-5', 'M3 16.500l9 5 9-5'],
@@ -27,6 +28,7 @@
     fog: ['M3 8c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 12.500c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 17c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0'],
     turb: ['M12 12.200a1.400 1.400 0 1 1 1.400-1.400 3.400 3.400 0 1 1-3.400 3.400 5.600 5.600 0 1 1 5.600 5.600', 'M3 20h7'],
     hike: ['M12 3.500l8.500 8.500-8.500 8.500-8.500-8.500z', 'M8.500 12h7'],
+    hut: ['M3 11.500 12 4l9 7.500', 'M5.500 9.700V20h13V9.700', 'M10 20v-5.500h4V20'],
     ferrata: ['M8 20.500l2.200-17', 'M14 20.500l2.200-17', 'M8.500 16.500h6', 'M9 12.500h6', 'M9.500 8.500h6'],
     gafor: ['M3 16c4 0 4.500-8 9-8s5 8 9 8'],
     passroutes: ['M3 16c4 0 4.500-8 9-8s5 8 9 8']
@@ -42,8 +44,9 @@
     var file = !app.artifact, A3 = window.AlpiAirspace3D, X3 = window.AlpiWx3D, WU = window.AlpiWxUi, WX = window.AlpiWx, WC = window.AlpiWebcams, GP = window.AlpiGps, s = app.settings;
     var WL = window.AlpiWxLive, TR = window.AlpiTrails;
     var live = file && WU && WX && WX.state.live, out = [], in3d = [], now = [], marks = [], walk = [];
-    if (file && A3) in3d.push({ id: 'as3d', icon: 'airspace', label: 'Lufträume', hint: 'CTR, TMA und FIZ als Körper zwischen Unter- und Obergrenze', get: function () { return A3.state().on; }, set: function (on) { A3.set(on); } });
-    in3d.push({ id: 'routes3d', icon: 'routes', label: 'Routen', hint: 'GAFOR-Routen und die eigene Route auf ihrer Höhe', get: function () { return s.routes3d !== false; }, set: function (on) { app.setRoutes3d(on); } });
+    var AP = window.AlpiAirports3D, HU = window.AlpiHuts;
+    if (file && A3) in3d.push({ id: 'as3d', only: 'luft', icon: 'airspace', label: 'Lufträume', hint: 'CTR, TMA und FIZ als Körper zwischen Unter- und Obergrenze', get: function () { return A3.state().on; }, set: function (on) { A3.set(on); } });
+    in3d.push({ id: 'routes3d', only: 'luft', icon: 'routes', label: 'Routen', hint: 'GAFOR-Routen und die eigene Route auf ihrer Höhe', get: function () { return s.routes3d !== false; }, set: function (on) { app.setRoutes3d(on); } });
     if (file && X3) in3d.push({ id: 'wx3d', icon: 'cloud', label: 'Wetter', hint: 'Wolken und Niederschlag aus dem Modell ICON-CH1, dazu der gemessene Hochnebel', get: function () { return X3.state().on; }, set: function (on) { X3.set(on); } });
     if (file && X3 && X3.setFog) in3d.push({ id: 'fog', icon: 'fog', label: 'Hochnebel', hint: 'Nebelmeer auf der Höhe, die aus den Messwerten der Stationen und den METAR folgt',
       get: function () { var st = X3.state(); return st.on && st.fog; }, set: function (on) { if (on && !X3.state().on) X3.set(true); X3.setFog(on); } });
@@ -52,17 +55,19 @@
         now.push({ id: 'wx-' + d[0], icon: d[1], label: d[2], hint: d[3], get: function () { return !!WU.ui.layers[d[0]]; }, set: function (on) { WU.setLayer(d[0], on); } });
       });
     }
-    if (live && WL && WL.state) now.push({ id: 'turb', icon: 'turb', label: 'Turbulenz', hint: 'Mögliche Leeturbulenz und Rotoren, geschätzt aus dem Wind der Bergstationen und dem Gelände', get: function () { return WL.state().turb; }, set: function (on) { WL.set('turb', on); } });
+    if (live && WL && WL.state) now.push({ id: 'turb', only: 'luft', icon: 'turb', label: 'Turbulenz', hint: 'Mögliche Leeturbulenz und Rotoren, geschätzt aus dem Wind der Bergstationen und dem Gelände', get: function () { return WL.state().turb; }, set: function (on) { WL.set('turb', on); } });
     if (file && WC && WC.state) now.push({ id: 'webcams', icon: 'webcam', label: 'Webcams', hint: 'Kamerasymbole auf der Karte: ein Klick öffnet die Webcam', get: function () { return WC.state().on; }, set: function (on) { WC.set(on); } });
     if (file && GP && GP.state) now.push({ id: 'gps', icon: 'gps', label: 'Position', hint: 'Eigene Position vom Gerät oder von einem GPS-Empfänger', get: function () { return GP.state().on; }, set: function (on) { if (on) GP.start(true); else GP.stop(); } });
     app.layers.poi.forEach(function (t) {
-      marks.push({ id: 'poi-' + t.id, icon: t.id, label: t.label.replace(' (inoffiziell)', ''), hint: t.label, get: function () { return s.show[t.id] !== false; }, set: function (on) { app.setShow(t.id, on); } });
+      marks.push({ id: 'poi-' + t.id, only: t.only, icon: t.id, label: t.label.replace(' (inoffiziell)', ''), hint: t.label, get: function () { return s.show[t.id] !== false; }, set: function (on) { app.setShow(t.id, on); } });
     });
     if (app.hasBorder) marks.push({ id: 'veil', icon: 'veil', label: 'Ausland dunkel', hint: 'Ab der Landesgrenze ist die Karte stark abgedunkelt', get: function () { return s.veil !== false; }, set: function (on) { app.setVeil(on); } });
     if (file && TR && TR.state) {
-      walk.push({ id: 'hike', icon: 'hike', label: 'Wanderwege', hint: 'Wanderwegnetz von swisstopo: gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg', get: function () { return TR.state().hike; }, set: function (on) { TR.set('hike', on); } });
-      walk.push({ id: 'ferrata', icon: 'ferrata', label: 'Klettersteige', hint: 'Klettersteige aus OpenStreetMap mit Name und Schwierigkeit', get: function () { return TR.state().ferrata; }, set: function (on) { TR.set('ferrata', on); } });
+      walk.push({ id: 'hike', only: 'fuss', icon: 'hike', label: 'Wanderwege', hint: 'Wanderwegnetz von swisstopo: gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg', get: function () { return TR.state().hike; }, set: function (on) { TR.set('hike', on); } });
+      walk.push({ id: 'ferrata', only: 'fuss', icon: 'ferrata', label: 'Klettersteige', hint: 'Klettersteige aus OpenStreetMap mit Name und Schwierigkeit', get: function () { return TR.state().ferrata; }, set: function (on) { TR.set('ferrata', on); } });
     }
+    if (file && HU && HU.state) walk.push({ id: 'huts', only: 'fuss', icon: 'hut', label: 'Hütten', hint: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt', get: function () { return HU.state().on; }, set: function (on) { HU.set(on); } });
+    if (file && AP && AP.state) in3d.push({ id: 'ap3d', only: 'luft', icon: 'airports', label: 'Flugplätze', hint: 'Pisten, Rollwege, Vorfelder und Gebäude der Flugplätze in 3D (swisstopo)', get: function () { return AP.state().on; }, set: function (on) { AP.set(on); } });
     if (in3d.length) out.push({ title: 'In 3D', items: in3d });
     if (now.length) out.push({ title: 'Wetter und live', items: now });
     if (walk.length) out.push({ title: 'Wandern und Klettern', items: walk });
@@ -88,8 +93,10 @@
       body.appendChild(grid);
     }
     sections().forEach(function (sec) {
-      body.appendChild(el('h3', { text: sec.title }));
+      var h = el('h3', { text: sec.title });
+      body.appendChild(h);
       var grid = el('div', { class: 'mm-grid' });
+      heads.push({ h: h, grid: grid });
       sec.items.forEach(function (it) {
         var t = el('button', { type: 'button', class: 'mm-tile', 'aria-pressed': 'false', 'data-id': it.id, title: it.hint }, [el('span', { class: 'mm-ic' }, [icon(it.icon)]), el('span', { class: 'mm-name', text: it.label })]);
         t.addEventListener('click', function () { it.set(!it.get()); refresh(); });
@@ -117,6 +124,11 @@
       if (t.node.disabled) t.node.title = 'Die swisstopo-Karten sind im Moment nicht erreichbar.'; else t.node.title = t.b.title || t.b.label;
     });
     tiles.forEach(function (t) { var on = false; try { on = !!t.it.get(); } catch (e) { on = false; } t.node.setAttribute('aria-pressed', String(on)); });
+    // je nach Modus: nur die passenden Schalter und Grundkarten
+    var ok = function (only) { return !app.modeOk || app.modeOk(only); };
+    tiles.forEach(function (t) { t.node.hidden = !ok(t.it.only); });
+    types.forEach(function (t) { t.node.hidden = AIR_MAPS.indexOf(t.b.id) >= 0 && !ok('luft'); });
+    heads.forEach(function (x) { var any = Array.prototype.some.call(x.grid.children, function (n) { return !n.hidden; }); x.h.hidden = !any; x.grid.hidden = !any; });
   }
   function setOpen(on, refocus) {
     on = !!on;
@@ -144,7 +156,7 @@
       setOpen(false);
     }, true);
     document.addEventListener('keydown', function (e) { if (isOpen && e.key === 'Escape') setOpen(false, true); });
-    ['basemap', 'overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil', 'trails', 'wxlive'].forEach(function (n) { L.on(n, function () { if (isOpen) refresh(); }); });
+    ['basemap', 'overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil', 'trails', 'wxlive', 'mode', 'huts', 'ap3d'].forEach(function (n) { L.on(n, function () { if (isOpen) refresh(); }); });
     L.on('flying', function () { setOpen(false); });
   }
   L.onApp(init);
