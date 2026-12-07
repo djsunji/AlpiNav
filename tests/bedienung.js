@@ -1,11 +1,11 @@
 /* Bedienung, Suchfenster, Wandern und Klettern, Hochnebel, Turbulenz und bewegte Wolken im Browser prüfen:
- *   node tests/bedienung.js [seite|suche|handy|wetter|modell|wolken]
+ *   node tests/bedienung.js [seite|suche|handy|wetter|metar|modell|wolken]
  * Alle Dienste sind durch feste Antworten ersetzt (siehe harness.js): die Ortssuche und die Wanderrouten von geo.admin.ch,
  * die Klettersteige und Webcams aus OpenStreetMap, die Messwerte der Stationen, die METAR und das Wettermodell.
  * Die Geländehöhen kommen von den offenen AWS-Kacheln. */
 'use strict';
 const path = require('path');
-const { open, settle } = require('./harness');
+const { open, settle, colorsAt } = require('./harness');
 const OUT = path.join(__dirname, 'out');
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 
@@ -529,6 +529,47 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
       check('Ohne Wetterdienste: keine Fehler ausser den abgewiesenen Abfragen', errs.length === 0, errs.slice(0, 5));
       await browser.close();
     }
+  }
+
+  /* ================= Gemeldete Wolken: Sion meldet OVC006, die Decke liegt im Tal ================= */
+  if (want('metar')) {
+    const { browser, page, log } = await open({ mapterhorn: 'aws', metar: { LSGS: 'LSGS {z} VRB03KT 9999 OVC006 00/M01 Q1037' }, store: { wx3d: null, wxlive: null } });
+    await still(page);
+    await page.waitForFunction(() => window.AlpiWx3D.state().state === 'ready' && window.AlpiWx3D.state().metar.some(a => a.id === 'LSGS'), null, { timeout: 90000 }).catch(() => {});
+    const S = () => page.evaluate(() => ({ wx: window.AlpiWx3D.state(), mesh: window.AlpiMesh3D.stats().groups.metar || null, note: document.querySelector('#wx3d-box > p').textContent,
+      small: document.querySelector('label:has(#wx3d-clouds) small').textContent,
+      sion: window.AlpiWx3D.metarAt(7.327, 46.219), sierre: window.AlpiWx3D.metarAt(7.53, 46.29), brig: window.AlpiWx3D.metarAt(7.99, 46.32), model: window.AlpiWx3D.sample(7.327, 46.219) }));
+    let s = await S();
+    const sion = s.wx.metar.find(a => a.id === 'LSGS');
+    console.log('        Gemeldet:', JSON.stringify(s.wx.metar));
+    check('Sion meldet OVC006: eine geschlossene Decke 600 ft über dem Platz, rund 665 m ü. M.', !!sion && sion.layers.length === 1 && sion.layers[0].amt === 'OVC' && Math.abs(sion.layers[0].base - 665) <= 10 && sion.layers[0].top >= sion.layers[0].base + 200, sion);
+    check('Die Decke ist als Körper gebaut, in einer eigenen Gruppe unter den Wolken des Modells', s.wx.meshes.metar >= 3 && !!s.mesh && s.mesh.tris > 100 && s.wx.meshes.clouds > 0, [s.wx.meshes, s.mesh]);
+    check('Über Sion voll, gegen Sierre auslaufend, in Brig nichts mehr', s.sion && s.sion.cover > 0.95 && s.sierre.cover < s.sion.cover && s.brig.cover === 0, [s.sion, s.sierre, s.brig]);
+    check('Andere Plätze melden ihre Schichten ebenso: Genf BKN012, Bern Nebel (VV002), Samedan SCT030 und BKN045', ['LSGG:BKN', 'LSZB:VV', 'LSZS:SCT,BKN'].every(x => s.wx.metar.some(a => a.id + ':' + a.layers.map(l => l.amt).join() === x)), s.wx.metar.map(a => a.id + ':' + a.layers.map(l => l.amt).join()));
+    check('Zürich meldet FEW040 BKN070: nur FEW040 liegt als Decke da, darüber zeigt das Modell die Wolken', s.wx.metar.some(a => a.id === 'LSZH' && a.layers.map(l => l.amt).join() === 'FEW'), s.wx.metar.find(a => a.id === 'LSZH'));
+    check('Der Hinweis nennt die gemeldeten Wolken, der Schalter auch', /Was die Flugplätze im METAR melden, liegt als Decke auf der gemeldeten Höhe um den Platz \([^)]*LSGS OVC 600 ft/.test(s.note) && s.small === 'gemeldet im METAR und aus dem Modell', [s.note, s.small]);
+    // im Bild: von schräg oben ins Rhonetal, die Decke liegt über dem Talboden
+    await jump(page, { center: [7.36, 46.23], zoom: 12.2, pitch: 55, bearing: 65 });
+    await page.waitForTimeout(800);
+    const P = [[7.30, 46.205, 760], [7.35, 46.225, 760], [7.39, 46.24, 760]];
+    const lum = c => (c ? 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] : NaN);
+    const on = await colorsAt(page, P);
+    await shot(page, 'metar-sion');
+    await click(page, '#wx3d-clouds');
+    await still(page);
+    s = await S();
+    const off = await colorsAt(page, P);
+    console.log('        Helligkeit mit, ohne:', on.map(lum).map(Math.round).join(), '|', off.map(lum).map(Math.round).join());
+    check('Im Bild ist das Tal bei Sion unter der Decke deutlich heller', on.filter((c, i) => lum(c) > lum(off[i]) + 25).length >= 2, [on, off]);
+    check('Mit dem Schalter «Wolken» geht die gemeldete Decke weg', s.wx.meshes.metar === 0 && s.wx.metar.length === 0 && !(s.mesh && s.mesh.meshes), [s.wx.meshes, s.mesh]);
+    await click(page, '#wx3d-clouds');
+    await still(page);
+    await page.evaluate(() => { const r = document.getElementById('wx3d-t'); r.value = '2'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(300);
+    s = await S();
+    check('Bei einer Stunde der Vorhersage sind die gemeldeten Wolken ausgeblendet, das Modell bleibt', s.wx.hour === 2 && s.wx.meshes.metar === 0 && s.wx.meshes.clouds > 0, s.wx.meshes);
+    noErrors(log, 'Gemeldete Wolken: keine Fehler in der Konsole, keine Warnung der Grafik');
+    await browser.close();
   }
 
   /* ================= Wolken: ziehen leise mit dem Wind und verändern langsam ihre Form ================= */

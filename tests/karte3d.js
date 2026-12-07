@@ -348,6 +348,7 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
 
     // ---------- Kartenbild: Schilder der Routen ----------
     await page.evaluate(() => window.AlpiNavApp.setTab('gafor'));
+    await still(page);                       // das Panel schiebt die Karte noch zur Seite; erst danach messen
     const shields = () => page.evaluate(() => { const map = window.AlpiNavApp.map, f = map.queryRenderedFeatures({ layers: ['route-shield-gafor'] }), imgs = map.listImages().filter(i => i.indexOf('rs|') === 0), one = f.find(x => x.properties.id === '52') || f[0], im = one ? map.getImage(one.properties.img) : null;
       return { n: f.length, zoom: +map.getZoom().toFixed(2), imgs: imgs.length, kinds: imgs.map(i => i.split('|')[4]).filter((v, i, a) => a.indexOf(v) === i).sort().join(''), props: one ? [one.properties.id, one.properties.status, one.properties.imgT, one.properties.img, one.properties.imgL] : null,
         size: im ? [im.data.width, im.data.height, im.pixelRatio] : null, period: window.AlpiNavApp.gafor.state().period }; });

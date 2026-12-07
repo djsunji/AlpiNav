@@ -21,10 +21,12 @@
   var RAIN = [96, 150, 225], SNOW = [244, 247, 255];
   var FOG = { shells: 3, opacity: 0.5, cell: 13, color: [250, 251, 253] };          // drei Schalen übereinander decken zu sieben Achteln: die Karte schimmert durch
   var FOGGRID = { x0: GRID.x0, x1: GRID.x1, nx: 61, y0: GRID.y0, y1: GRID.y1, ny: 41 };      // feiner als das Modell: die Decke folgt den Stationen
+  var METAR = { shells: 3, opacity: 0.5, cell: 9, color: [255, 255, 255], drift: 0.5 };          // gemeldete Wolken: wie der Hochnebel, aber locker wie die Wolken
+  var MGRID = { x0: GRID.x0, x1: GRID.x1, nx: 121, y0: GRID.y0, y1: GRID.y1, ny: 81 };      // rund 3 km: die Decke eines Flugplatzes reicht rund 20 km weit
   var saved = store.get('wx3d', {}) || {};
   var prefs = { on: saved.on !== false, clouds: saved.clouds !== false, rain: saved.rain !== false, fog: saved.fog !== false };
   var app = null, map = null, data = null, hour = 0, state = 'idle', error = '', ui = {}, timer = 0, built = { clouds: 0, rain: 0, fog: 0, ground: false };
-  var fogNow = null, fogTimer = 0;
+  var fogNow = null, fogTimer = 0, metarAps = [], metarDrawn = [];
 
   function savePrefs() { store.set('wx3d', prefs); }
   function usable() { return !!app && !app.artifact && !!M && !!W && W.state.live; }
@@ -91,7 +93,7 @@
   }
   /* Werte des Rasters zur gewählten Stunde. Am Rand des Rasters läuft die Bedeckung auf null aus, damit keine Kante entsteht.
    * has: es gibt Modelldaten (sonst bleibt alles leer). fog: der gemessene Hochnebel, er ersetzt die tiefen Wolken des Modells. */
-  function fields(has, fog) {
+  function fields(has, fog, mlist) {
     var n = GRID.nx * GRID.ny, f = { low: new Float32Array(n), mid: new Float32Array(n), high: new Float32Array(n), rain: new Float32Array(n), snowShare: new Float32Array(n),
       lowAlt: new Float32Array(n), midAlt: new Float32Array(n), zero: new Float32Array(n) }, hasLow = [], hasMid = [];
     for (var k = 0; k < n; k++) {
@@ -111,6 +113,11 @@
     if (fog) for (k = 0; k < n; k++) {
       var c = fog.coverAt(PTS[k][0], PTS[k][1]);
       if (c > 0 && f.lowAlt[k] < fog.topAt(PTS[k][0], PTS[k][1]) + 400) f.low[k] *= 1 - c;      // dieselbe Decke nicht zweimal zeichnen
+    }
+    // was ein Flugplatz meldet, geht der Rechnung vor: in seiner Nähe und auf gleicher Höhe fallen die tiefen Wolken des Modells weg
+    if (mlist && mlist.length) for (k = 0; k < n; k++) for (var b = 0; b < 2; b++) {
+      var r = F.metarAt(mlist, PTS[k][0], PTS[k][1], b);
+      if (r && r.near > 0 && Math.abs(f.lowAlt[k] - r.base) < 500) f.low[k] *= 1 - r.near;
     }
     return f;
   }
@@ -169,34 +176,43 @@
     out = out.concat(shell([0.5, HIGH.opacity, HIGH.cell, 1.6], HIGH.color, function () { return HIGH.alt; }, function (k) { return f.high[k] * 0.85; }, 733));
     return out;
   }
-  /* Der gemessene Hochnebel: eine geschlossene Decke in drei Schalen von der Unter- bis zur Obergrenze. Das Gelände ragt heraus. */
-  function fogMeshes(ff) {
-    var out = [], G = FOGGRID, nx = G.nx, ny = G.ny, n = nx * ny;
-    for (var s = 0; s < FOG.shells; s++) (function (t) {
-      var b = M.builder(1, [t, FOG.opacity, FOG.cell, 0]), any = false, k, i, j;
+  /* Eine Decke in Schalen von der Unter- bis zur Obergrenze, auf dem Raster G. d: { cover, base, top } je Rasterpunkt; seed verschiebt das Muster. */
+  function deckMeshes(G, d, style, seed) {
+    var out = [], nx = G.nx, ny = G.ny, n = nx * ny;
+    for (var s = 0; s < style.shells; s++) (function (t) {
+      var b = M.builder(1, [t, style.opacity, style.cell, style.drift || 0]), any = false, k, i, j;
       b.room(n);
       for (k = 0; k < n; k++) {
         i = k % nx; j = (k - i) / nx;
         var lon = G.x0 + (G.x1 - G.x0) * i / (nx - 1), lat = G.y0 + (G.y1 - G.y0) * j / (ny - 1);
-        b.v(lon, lat, ff.base[k] + (ff.top[k] - ff.base[k]) * t, (lon - G.x0) * KX + 97, (lat - G.y0) * KY + 53, [FOG.color[0], FOG.color[1], FOG.color[2], ff.cover[k]]);
+        b.v(lon, lat, d.base[k] + (d.top[k] - d.base[k]) * t, (lon - G.x0) * KX + seed[0], (lat - G.y0) * KY + seed[1], [style.color[0], style.color[1], style.color[2], d.cover[k]]);
       }
       for (j = 0; j < ny - 1; j++) for (i = 0; i < nx - 1; i++) {
         k = j * nx + i;
-        if (Math.max(ff.cover[k], ff.cover[k + 1], ff.cover[k + nx], ff.cover[k + nx + 1]) < 0.03) continue;
+        if (Math.max(d.cover[k], d.cover[k + 1], d.cover[k + nx], d.cover[k + nx + 1]) < 0.03) continue;
         b.quad(k, k + 1, k + nx, k + nx + 1); any = true;
       }
       if (any) out = out.concat(b.done());
-    })(s / (FOG.shells - 1));
+    })(s / (style.shells - 1));
     return out;
   }
-  /* Die Flugplätze mit frischem METAR: Höhe und tiefste Wolkendecke über Meer */
+  /* Der gemessene Hochnebel: eine geschlossene Decke in drei Schalen von der Unter- bis zur Obergrenze. Das Gelände ragt heraus. */
+  function fogMeshes(ff) { return deckMeshes(FOGGRID, ff, FOG, [97, 53]); }
+  /* Die gemeldeten Wolken der Flugplätze: je Schicht eine Decke um den Platz auf der gemeldeten Höhe (fog.js, metarField) */
+  function metarMeshes(mf) {
+    var out = [];
+    mf.bands.forEach(function (band, i) { if (band.any) out = out.concat(deckMeshes(MGRID, band, METAR, [41 + 173 * i, 29 + 61 * i])); });
+    return out;
+  }
+  /* Die Flugplätze mit frischem METAR: Höhe, tiefste Wolkendecke über Meer und die gemeldeten Schichten (ft über dem Platz) */
   function fogAirports() {
     var out = [], now = Date.now();
     app.data.airports.forEach(function (a) {
       var x = W.metarOf(a.icao, now);
       if (!x || x.old) return;
       var elev = a.elev_ft / L.M2FT, c = x.m.ceiling;
-      out.push({ id: a.icao, lon: a.lon, lat: a.lat, elev: elev, ceil: c === null || c === undefined || !isFinite(c) ? null : elev + c / L.M2FT });
+      out.push({ id: a.icao, lon: a.lon, lat: a.lat, elev: elev, ceil: c === null || c === undefined || !isFinite(c) ? null : elev + c / L.M2FT,
+        clouds: x.m.clouds || [], vv: x.m.vv === undefined ? null : x.m.vv });
     });
     return out;
   }
@@ -206,9 +222,11 @@
     return x < 0 || y < 0 || x > GRID.nx - 1 || y > GRID.ny - 1 ? null : at(data.low0, x, y);
   }
   function refreshFog() {
-    fogNow = null;
-    if (!F || !usable() || !window.ALPINAV_STATIONS || !W.state.obsAt) return;
-    try { fogNow = F.analyse({ stations: window.ALPINAV_STATIONS, obs: W.state.obs, now: Date.now(), airports: fogAirports(), model: data && data.low0 ? modelLow : null }); }
+    fogNow = null; metarAps = [];
+    if (!F || !usable()) return;
+    try { metarAps = fogAirports(); } catch (e) { metarAps = []; }
+    if (!window.ALPINAV_STATIONS || !W.state.obsAt) return;
+    try { fogNow = F.analyse({ stations: window.ALPINAV_STATIONS, obs: W.state.obs, now: Date.now(), airports: metarAps, model: data && data.low0 ? modelLow : null }); }
     catch (e) { fogNow = null; }
   }
   function fogLater() { clearTimeout(fogTimer); fogTimer = setTimeout(function () { refreshFog(); sync(); }, 200); }      // Messwerte und METAR kommen kurz nacheinander
@@ -303,22 +321,30 @@
   }
   /* Der Hochnebel ist gemessen und gilt für jetzt: bei den Stunden der Vorhersage zeigt die Karte wieder die Wolken des Modells */
   function fogShown() { return shown() && prefs.fog && hour === 0 && !!fogNow && fogNow.any ? fogNow : null; }
+  /* Die gemeldeten Wolken gelten wie der Hochnebel für jetzt; sie gehören zum Schalter «Wolken». Leer, wenn nichts zu zeigen ist. */
+  function metarShown(fog) { return shown() && prefs.clouds && hour === 0 && F && F.metarClouds ? F.metarClouds(metarAps, fog) : []; }
   function sync() {
     if (!app) return;
+    if (!M) { renderUi(); return; }
+    var model = shown() && state === 'ready' && !!data, fog = fogShown(), mlist = metarShown(fog);
+    metarDrawn = mlist;
     renderUi();
-    if (!M) return;
-    var model = shown() && state === 'ready' && !!data, fog = fogShown();
-    if (!model && !fog) { M.clear('fog'); M.clear('clouds'); M.clear('rain'); setGround(null); built = { clouds: 0, rain: 0, fog: 0, ground: false }; L.emit('wx3d', stateOf()); return; }
-    var f = fields(model, fog), ff = fog ? F.field(fog, FOGGRID) : null;
-    var deck = ff && ff.any ? fogMeshes(ff) : [], clouds = model && prefs.clouds ? cloudMeshes(f) : [], rain = model && prefs.rain ? rainMeshes(f) : [], ground = groundImage(f, deck.length ? fog : null);
-    // Von unten nach oben: zuerst das Nebelmeer, dann die Wolken. Der Niederschlag wird danach gezeichnet: so bleiben die Schleier
-    // auch beim Blick von oben durch die Wolkendecke sichtbar.
+    if (!model && !fog && !mlist.length) {
+      M.clear('fog'); M.clear('metar'); M.clear('clouds'); M.clear('rain'); setGround(null);
+      built = { clouds: 0, rain: 0, fog: 0, metar: 0, ground: false }; L.emit('wx3d', stateOf()); return;
+    }
+    var f = fields(model, fog, mlist), ff = fog ? F.field(fog, FOGGRID) : null, mf = mlist.length ? F.metarField(mlist, MGRID) : null;
+    var deck = ff && ff.any ? fogMeshes(ff) : [], low = mf && mf.any ? metarMeshes(mf) : [];
+    var clouds = model && prefs.clouds ? cloudMeshes(f) : [], rain = model && prefs.rain ? rainMeshes(f) : [], ground = groundImage(f, deck.length ? fog : null);
+    // Von unten nach oben: zuerst das Nebelmeer, dann die gemeldeten Wolken, dann die Wolken des Modells. Der Niederschlag wird danach
+    // gezeichnet: so bleiben die Schleier auch beim Blick von oben durch die Wolkendecke sichtbar.
     if (M.wind) M.wind.apply(null, drift());
     M.set('fog', deck, { z: 18, opacity: 1, moving: 240 });          // Wolken und Nebel bewegen sich langsam: wenige Bilder je Sekunde genügen
+    M.set('metar', low, { z: 19, opacity: 1, moving: 200 });
     M.set('clouds', clouds, { z: 20, opacity: 1, moving: 160 });
     M.set('rain', rain, { z: 25, opacity: 1, moving: true });
     setGround(ground);
-    built = { clouds: clouds.length, rain: rain.length, fog: deck.length, ground: !!ground };
+    built = { clouds: clouds.length, rain: rain.length, fog: deck.length, metar: low.length, ground: !!ground };
     L.emit('wx3d', stateOf());
   }
 
@@ -330,7 +356,8 @@
   function stateOf() {
     return { on: prefs.on, clouds: prefs.clouds, rain: prefs.rain, fog: prefs.fog, state: state, error: error, hour: hour, hours: data ? data.n : 0, at: data ? data.at : 0, time: data ? data.times[hour] : 0,
       meshes: built, usable: usable(), decks: fogNow ? fogNow.decks.map(function (d) { return { id: d.id, name: d.name, top: Math.round(d.top), base: Math.round(d.base), confirm: d.confirm, under: d.under, above: d.above }; }) : [],
-      fogTime: fogNow ? fogNow.time : 0, fogStations: fogNow ? fogNow.n : 0 };
+      fogTime: fogNow ? fogNow.time : 0, fogStations: fogNow ? fogNow.n : 0,
+      metar: metarDrawn.map(function (a) { return { id: a.id, layers: a.layers.map(function (l) { return { amt: l.amt, base: Math.round(l.base), top: Math.round(l.top) }; }) }; }) };
   }
   /* Zeile «Hochnebel» in der Übersicht oben im Reiter «Wetter»: was die Messwerte gerade zeigen */
   function fogCard() {
@@ -357,9 +384,10 @@
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     var fogText = !prefs.fog ? '' : fogShown() ? ' Der Hochnebel ist aus den Messwerten der Stationen und den METAR geschätzt und liegt als Nebelmeer auf seiner Höhe.' :
       fogNow && fogNow.any && hour !== 0 ? ' Der gemessene Hochnebel gilt für jetzt und ist bei den Stunden der Vorhersage ausgeblendet.' : fogNow && !fogNow.any ? ' In den Messwerten ist im Moment kein Hochnebel zu erkennen.' : '';
+    var metarText = metarDrawn.length ? ' Was die Flugplätze im METAR melden, liegt als Decke auf der gemeldeten Höhe um den Platz (' + metarDrawn.map(function (a) { return a.id + ' ' + a.layers.map(function (l) { return l.amt + (l.amt === 'VV' ? '' : ' ' + Math.round((l.base - a.elev) * L.M2FT / 100) * 100 + ' ft'); }).join(', '); }).join('; ') + ').' : '';
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es kein Wetter in 3D.' : !app.dem() ? 'Ohne 3D-Gelände wird das Wetter nicht als Körper gezeigt.' : !prefs.on ? 'Wolken und Niederschlag aus dem Wettermodell und der gemessene Hochnebel, als Körper auf ihrer Höhe über der Karte.' :
-      state === 'loading' ? 'Die Modelldaten werden geladen …' + fogText : state === 'error' ? error + fogText :
-      data ? 'Modell ICON-CH1 von MeteoSchweiz über Open-Meteo, geholt um ' + L.localClock(data.at) + ' Uhr. Eine Vorhersage auf einem Raster von rund 20 km, kein Messwert: die Form der Wolken ist ein Muster für den Bedeckungsgrad.' + fogText + ' Massgebend ist das amtliche Flugwetter.' + (error ? ' ' + error : '') : fogText.trim();
+      state === 'loading' ? 'Die Modelldaten werden geladen …' + fogText + metarText : state === 'error' ? error + fogText + metarText :
+      data ? 'Modell ICON-CH1 von MeteoSchweiz über Open-Meteo, geholt um ' + L.localClock(data.at) + ' Uhr. Eine Vorhersage auf einem Raster von rund 20 km, kein Messwert: die Form der Wolken ist ein Muster für den Bedeckungsgrad.' + metarText + fogText + ' Massgebend ist das amtliche Flugwetter.' + (error ? ' ' + error : '') : (fogText + metarText).trim();
   }
   function buildUi() {
     var host = L.$('wx3d-box'); if (!host) return;
@@ -369,7 +397,7 @@
     host.appendChild(el('div', { class: 'checks' }, [
       el('label', { class: 'check' }, [ui.on, el('span', { text: 'Wetter in 3D zeigen' }), el('small', { text: 'Wolken, Regen, Hochnebel' })]),
       el('label', { class: 'check sub' }, [ui.fog, el('span', { text: 'Hochnebel' }), el('small', { text: 'aus Messwerten, jetzt' })]),
-      el('label', { class: 'check sub' }, [ui.clouds, el('span', { text: 'Wolken' }), el('small', { text: 'Modell: tief, mittel, hoch' })]),
+      el('label', { class: 'check sub' }, [ui.clouds, el('span', { text: 'Wolken' }), el('small', { text: 'gemeldet im METAR und aus dem Modell' })]),
       el('label', { class: 'check sub' }, [ui.rain, el('span', { text: 'Niederschlag' }), el('small', { text: 'Modell: Regen und Schnee' })])]));
     ui.range = el('input', { type: 'range', id: 'wx3d-t', min: '0', max: String(HOURS - 1), step: '1', value: '0', 'aria-label': 'Zeitpunkt des Wetters in 3D' });
     ui.out = el('output', { class: 'num', id: 'wx3d-out', text: '–' });
@@ -407,10 +435,12 @@
   window.AlpiWx3D = { state: stateOf, set: setOn, setFog: setFog, setHour: setHour, reload: function () { return load(true); }, grid: GRID,
     /* Der gemessene Hochnebel an einem Ort: Bedeckung 0..1 und Obergrenze in m ü. M., null ohne Auswertung */
     fogAt: function (lon, lat) { return fogNow ? { cover: fogNow.coverAt(lon, lat), top: fogNow.topAt(lon, lat) } : null; },
+    /* Die gemeldeten Wolken an einem Ort: Schicht 0 die tiefste, 1 die dichteste darüber; Bedeckung 0..1, Unter- und Obergrenze in m ü. M. */
+    metarAt: function (lon, lat, b) { return F && F.metarAt ? F.metarAt(metarDrawn, lon, lat, b || 0) : null; },
     /* Für Tests und Auskunft: die Werte des Modells an einem Ort zur gewählten Stunde */
     sample: function (lon, lat) {
       if (!data) return null;
-      var f = fields(true, fogShown()), x = (lon - GRID.x0) / (GRID.x1 - GRID.x0) * (GRID.nx - 1), y = (lat - GRID.y0) / (GRID.y1 - GRID.y0) * (GRID.ny - 1);
+      var f = fields(true, fogShown(), metarDrawn), x = (lon - GRID.x0) / (GRID.x1 - GRID.x0) * (GRID.nx - 1), y = (lat - GRID.y0) / (GRID.y1 - GRID.y0) * (GRID.ny - 1);
       return { low: at(f.low, x, y), mid: at(f.mid, x, y), high: at(f.high, x, y), rain: at(f.rain, x, y), lowAlt: at(f.lowAlt, x, y), midAlt: at(f.midAlt, x, y), zero: at(f.zero, x, y) };
     } };
 })();

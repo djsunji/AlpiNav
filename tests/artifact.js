@@ -163,7 +163,9 @@ const OUT = path.join(__dirname, 'out');
 
     // Löschen entfernt die Route auch aus dem Speicher
     await page.evaluate(() => window.AlpiNavApp.setTab('plan'));
+    await settle(page, 20000);              // nach dem Flug fährt die Kamera zurück; erst wenn sie steht, klicken (das Löschen wartet nur 3.5 s auf den zweiten Klick)
     await page.click('#plan-saved .saved-row .icon-btn');
+    await page.waitForFunction(() => /Löschen\?/.test((document.querySelector('#plan-saved .saved-row .icon-btn') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
     await page.click('#plan-saved .saved-row .icon-btn');
     await page.waitForFunction(() => Object.keys(window.__claude.docs).length === 0, null, { timeout: 8000 }).catch(() => {});
     check('Löschen entfernt die Route aus dem Speicher', await page.evaluate(() => Object.keys(window.__claude.docs).length === 0 && !document.querySelector('#plan-saved .saved-row')),

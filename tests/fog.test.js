@@ -173,4 +173,62 @@ t('Felder für die Zeichnung: Bedeckung im Mittelland, Höhen überall gefüllt,
   assert.strictEqual(none.any, false); assert.strictEqual(none.cover.length, G.nx * G.ny);
 });
 
+/* ---------- Wolken aus den METAR ---------- */
+const met = (a, clouds, vv) => Object.assign({}, a, { clouds: clouds.map(([amt, base, type]) => ({ amt, base, type: type || '' })), vv: vv === undefined ? null : vv });
+t('METAR: OVC006 in Sion wird eine geschlossene Decke 600 ft über dem Platz, 250 m dick', () => {
+  const l = F.metarLayers(met(SIR, [['OVC', 600]]));
+  assert.strictEqual(l.length, 1); assert.strictEqual(l[0].amt, 'OVC'); assert.strictEqual(l[0].cover, 1);
+  assert.ok(Math.abs(l[0].base - (482 + 600 / 3.28084)) < 0.01, String(l[0].base)); assert.ok(Math.abs(l[0].top - l[0].base - 250) < 0.01);
+});
+t('METAR: die tiefste Schicht und die dichteste darüber, nur bis 5000 ft über dem Platz', () => {
+  const l = F.metarLayers(met(ZRH, [['FEW', 600], ['SCT', 2000], ['BKN', 3500], ['OVC', 7000]]));
+  assert.deepStrictEqual(l.map(x => x.amt), ['FEW', 'BKN']);
+  assert.deepStrictEqual(F.metarLayers(met(ZRH, [['SCT', 5000]])).map(x => x.cover), [0.5], '5000 ft zählt noch');
+  assert.deepStrictEqual(F.metarLayers(met(ZRH, [['BKN', 5100]])), [], 'darüber zeigt das Modell die Wolken');
+  assert.deepStrictEqual(F.metarLayers(met(ZRH, [])), [], 'CAVOK, NSC, NCD: keine Schicht');
+  const close = F.metarLayers(met(ZRH, [['BKN', 600], ['OVC', 800]]));
+  assert.ok(close[0].top >= close[0].base + 60 && close[0].top <= close[1].base, 'die untere Schicht endet unter der oberen: ' + JSON.stringify(close));
+  assert.deepStrictEqual(F.metarLayers(met(ZRH, [['FEW', 1500], ['SCT', 2500], ['SCT', 4000]])).map(x => x.amt + x.base.toFixed(0)), ['FEW889', 'SCT1194'], 'bei gleicher Dichte die tiefere');
+});
+t('METAR: Vertikalsicht VV002 ist Nebel vom Boden an', () => {
+  const l = F.metarLayers(met(BRN, [], 200));
+  assert.strictEqual(l.length, 1); assert.strictEqual(l[0].amt, 'VV'); assert.ok(l[0].base < BRN.elev && l[0].top > BRN.elev + 60 + 100, JSON.stringify(l));
+});
+t('METAR: die Decke liegt um den Flugplatz, voll bis 8 km, nichts mehr ab 22 km', () => {
+  const list = F.metarClouds([met(SIR, [['OVC', 600]])]), kx = 111.32 * Math.cos(46.219 * Math.PI / 180);
+  const at = km => F.metarAt(list, SIR.lon + km / kx, SIR.lat, 0);
+  assert.ok(at(0).cover === 1 && at(7.9).cover === 1 && at(15).cover > 0.2 && at(15).cover < 0.8 && at(22.1).cover === 0, [0, 7.9, 15, 22.1].map(k => at(k).cover).join());
+  assert.ok(Math.abs(at(15).base - 664.9) < 0.2, 'die Höhe bleibt die gemeldete');
+  assert.strictEqual(F.metarAt(list, SIR.lon, SIR.lat, 1), null, 'keine zweite Schicht');
+  assert.strictEqual(F.metarAt([], SIR.lon, SIR.lat, 0), null);
+});
+t('METAR: zwischen zwei Flugplätzen steigt die Decke sanft an, die Bedeckung ist die des stärkeren', () => {
+  const a = met(Object.assign({}, ZRH, { lon: 8.0, lat: 47.0, elev: 400 }), [['BKN', 1000]]), b = met(Object.assign({}, ZRH, { lon: 8.2, lat: 47.0, elev: 400 }), [['OVC', 2000]]);
+  const list = F.metarClouds([a, b]), mid = F.metarAt(list, 8.1, 47.0, 0), lo = 400 + 1000 / 3.28084, hi = 400 + 2000 / 3.28084;
+  assert.ok(mid.base > lo + 50 && mid.base < hi - 50, String(mid.base)); assert.ok(mid.cover <= 1 && mid.cover > 0.8);
+  assert.ok(F.metarAt(list, 8.0, 47.0, 0).base < lo + 30 && F.metarAt(list, 8.2, 47.0, 0).base > hi - 30);
+});
+t('METAR: liegt die Schicht im gezeichneten Hochnebel, fällt sie weg', () => {
+  const obs = seaOfFog(NOON, 1100), aps = [ap(ZRH, 432 + 274), ap(BRN, 510 + 244), ap(GVA, 430 + 366)];
+  const r = F.analyse({ stations: STATIONS, obs, now: NOON, airports: aps });
+  assert.ok(r.any && r.regions.nord, 'Hochnebel im Norden');
+  const inDeck = met(ZRH, [['BKN', 900]]), above = met(ZRH, [['BKN', 4500]]), sion = met(SIR, [['OVC', 600]]);
+  const list = F.metarClouds([inDeck, sion], r);
+  assert.deepStrictEqual(list.map(x => x.id), ['LSGS'], 'Zürich steckt im Nebelmeer, Sion nicht');
+  assert.deepStrictEqual(F.metarClouds([above], r).map(x => x.layers.map(l => l.amt).join()), ['BKN'], 'eine Schicht über dem Nebel bleibt');
+  assert.deepStrictEqual(F.metarClouds([inDeck], null).length, 1, 'ohne gezeichneten Hochnebel bleibt alles');
+});
+t('METAR: Feld für die Zeichnung, am Rand des Rasters ausgelaufen', () => {
+  const G = { x0: 5.7, x1: 10.7, nx: 121, y0: 45.7, y1: 47.9, ny: 81 }, list = F.metarClouds([met(SIR, [['OVC', 600]]), met(ZRH, [['FEW', 1500], ['BKN', 3000]])]);
+  const f = F.metarField(list, G), at = (lon, lat) => Math.round((lat - G.y0) / (G.y1 - G.y0) * (G.ny - 1)) * G.nx + Math.round((lon - G.x0) / (G.x1 - G.x0) * (G.nx - 1));
+  assert.ok(f.any && f.bands[0].any && f.bands[1].any);
+  const k = at(SIR.lon, SIR.lat);
+  assert.ok(f.bands[0].cover[k] > 0.95 && Math.abs(f.bands[0].base[k] - 665) < 5 && f.bands[0].top[k] > f.bands[0].base[k] + 200, [f.bands[0].cover[k], f.bands[0].base[k]]);
+  assert.ok(f.bands[1].cover[at(ZRH.lon, ZRH.lat)] > 0.75 && f.bands[1].cover[k] === 0, 'BKN030 nur bei Zürich');
+  assert.ok(f.bands[0].cover[at(8.95, 46.0)] === 0, 'Lugano frei');
+  for (let i = 0; i < G.nx; i++) assert.strictEqual(f.bands[0].cover[i], 0);
+  const none = F.metarField([], G);
+  assert.strictEqual(none.any, false); assert.strictEqual(none.bands.length, 2);
+});
+
 console.log('\n' + n + ' Prüfungen bestanden' + (process.exitCode ? ', es gibt Fehler' : ''));

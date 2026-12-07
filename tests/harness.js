@@ -182,7 +182,8 @@ function ferrataElements() {
  * opts.weather === false: alle Dienste fallen aus. opts.metno === false: nur MET Norway fällt aus (Ersatzquelle VATSIM springt ein).
  * opts.fog: { top } legt ein Nebelmeer über die Alpennordseite: alle Stationen dort unter der Obergrenze (sonst 1100 m) melden feuchte Luft
  * ohne Sonne, alle anderen trockene Luft mit Sonne; die Flugplätze im Norden melden eine tiefe Wolkendecke, das Modell tiefe Wolken.
- * opts.wind: { dir, kt, gust } setzt den Wind aller exponierten Bergstationen. */
+ * opts.wind: { dir, kt, gust } setzt den Wind aller exponierten Bergstationen.
+ * opts.metar: { LSGS: 'LSGS {z} VRB03KT 9999 OVC006 00/M01 Q1037' } ersetzt einzelne METAR. */
 const p2 = n => (n < 10 ? '0' : '') + n;
 function metarSet(now = Date.now(), opts = {}) {
   const t = new Date(now - 25 * 60000); t.setUTCMinutes(t.getUTCMinutes() < 30 ? 20 : 50, 0, 0);
@@ -210,6 +211,7 @@ function metarSet(now = Date.now(), opts = {}) {
     LSZG: `LSZG ${z} AUTO 04005KT 5000 BR OVC010 01/00 Q1028`, LSZR: `LSZR ${z} 06004KT 6000 BKN011 01/M01 Q1028`, LSMP: `LSMP ${z} 04006KT 7000 BKN010 01/M01 Q1028`,
     LFSB: `LFSB ${z} 06005KT 7000 BKN012 02/00 Q1028 NOSIG`, EDNY: `EDNY ${z} 05004KT 5000 BR BKN010 01/00 Q1028`,
     LSGS: `LSGS ${z} 07004KT CAVOK 04/M06 Q1026`, LSZS: `LSZS ${z} 03006KT CAVOK M08/M17 Q1027` });
+  if (opts.metar) Object.keys(opts.metar).forEach(k => { metar[k] = opts.metar[k].replace('{z}', z); });          // einzelne METAR vorgeben, {z} ist die Zeit
   const taf = {
     LSZH: `TAF LSZH ${issued} ${g(0)}/${g(24)} 24008KT 9999 FEW040 BKN070 TEMPO ${g(2)}/${g(6)} 4000 RA BKN014 BECMG ${g(8)}/${g(10)} 02012KT CAVOK`,
     LSGG: `TAF LSGG ${issued} ${g(0)}/${g(24)} 05004KT 3500 BR BKN012 PROB30 TEMPO ${g(1)}/${g(5)} 0800 FG VV002 BECMG ${g(6)}/${g(8)} 9999 NSW SCT030`,
@@ -257,8 +259,9 @@ function openMeteo(url, now = Date.now(), opts = {}) {
     const north = la > 47.2, mid = la > 46.75 && !north;
     for (const v of vars) {
       let val;
-      const foggy = opts.fog && Fog.regionOf(lon[i], la) === 'nord';
-      if (opts.fog && v === 'cloud_base') val = foggy ? 750 : 20900;                    // Nebelmeer: tiefe Wolken im ganzen Norden, sonst klar
+      const foggy = opts.fog && Fog.regionOf(lon[i], la) === 'nord', own = opts.modelFn ? opts.modelFn(v, lon[i], la) : undefined;
+      if (own !== undefined) val = own;                                                // eigene Lage, z. B. für Bilder: (Grösse, Länge, Breite) -> Wert
+      else if (opts.fog && v === 'cloud_base') val = foggy ? 750 : 20900;                    // Nebelmeer: tiefe Wolken im ganzen Norden, sonst klar
       else if (opts.fog && v === 'cloud_cover_low') val = foggy ? 95 : 3;
       else if (opts.fog && /^(cloud_cover_mid|cloud_cover_high|precipitation|snowfall)$/.test(v)) val = 0;
       else if (v === 'cloud_base') val = north ? 900 : mid ? 2100 : 20900;

@@ -1,4 +1,4 @@
-/* AlpiNav – Hochnebel aus Messwerten (window.AlpiFog). Reine Rechnung ohne Karte, läuft auch unter Node.
+/* AlpiNav – Hochnebel aus Messwerten und Wolken aus den METAR (window.AlpiFog). Reine Rechnung ohne Karte, läuft auch unter Node.
  *
  * Unter einer Hochnebeldecke ist die Luft feucht und die Sonne scheint nicht, darüber ist es trocken und sonnig. Aus den Messwerten
  * der Stationen von MeteoSchweiz (Sonnenscheindauer der letzten zehn Minuten, Feuchte, Temperatur) bekommt darum jede Station ein
@@ -222,9 +222,77 @@
     }
   }
 
+  /* ---------- Wolken aus den METAR ----------
+   * Was ein Flugplatz meldet, gilt dort und jetzt. Jede Schicht bis 5000 ft über dem Platz liegt darum als Decke um den Flugplatz,
+   * auf der gemeldeten Höhe und so dicht wie gemeldet (FEW 1–2, SCT 3–4, BKN 5–7, OVC 8 Achtel): voll bis 8 km, ausgelaufen bei 22 km.
+   * Das Gelände schneidet die Decke zu, im Tal bleibt sie im Tal. «VV» heisst Nebel vom Boden an. Je Flugplatz höchstens zwei
+   * Schichten: die tiefste und die dichteste darüber. Die Dicke meldet der METAR nicht: angenommen sind 250 m, bei höheren Schichten 300 m.
+   * Höhen in m ü. M.; die Wolkenhöhen des METAR in ft über dem Platz. */
+  var AMOUNT = { FEW: 0.25, SCT: 0.5, BKN: 0.8, OVC: 1 };
+  var M_FULL = 8, M_GONE = 22, M_MAX = 1524, FT = 3.28084;
+  /* a: { lon, lat, elev, clouds: [{ amt, base }], vv } wie aus dem METAR; Rückgabe [{ amt, cover, base, top }], von unten nach oben */
+  function metarLayers(a) {
+    if (!a || !fin(a.lon) || !fin(a.lat) || !fin(a.elev)) return [];
+    if (fin(a.vv)) return [{ amt: 'VV', cover: 1, base: a.elev - 30, top: a.elev + Math.max(a.vv / FT, 60) + 120 }];
+    var all = (a.clouds || []).filter(function (l) { return l && AMOUNT[l.amt] && fin(l.base) && l.base / FT <= M_MAX; }).map(function (l) {
+      var agl = l.base / FT;
+      return { amt: l.amt, cover: AMOUNT[l.amt], base: a.elev + agl, top: a.elev + agl + (agl < 900 ? 250 : 300) };
+    }).sort(function (x, y) { return x.base - y.base; });
+    if (all.length < 2) return all;
+    var first = all[0], second = null;
+    all.slice(1).forEach(function (l) { if (!second || l.cover > second.cover) second = l; });
+    first.top = Math.max(first.base + 60, Math.min(first.top, second.base - 40));
+    return [first, second];
+  }
+  /* Die Flugplätze mit ihren Schichten. fog: der Hochnebel, wenn er gezeichnet wird. Eine Schicht in seiner Decke fällt weg, damit
+   * dieselbe Wolke nicht zweimal da ist. */
+  function metarClouds(airports, fog) {
+    var out = [];
+    (airports || []).forEach(function (a) {
+      var layers = metarLayers(a);
+      if (fog && fog.any && layers.length) {
+        var c = fog.coverAt(a.lon, a.lat), top = fog.topAt(a.lon, a.lat);
+        if (c >= 0.4 && fin(top)) layers = layers.filter(function (l) { return l.base > top + 150; });
+      }
+      if (layers.length) out.push({ id: a.id, lon: a.lon, lat: a.lat, elev: a.elev, layers: layers });
+    });
+    return out;
+  }
+  /* Schicht b (0 die tiefste, 1 die dichteste darüber) an einem Ort: Bedeckung, Nähe zum Flugplatz (1 bis 8 km, 0 ab 22 km), Unter- und
+   * Obergrenze; null ohne Flugplatz mit dieser Schicht.
+   * Die Bedeckung ist die des stärksten Flugplatzes, die Höhen sind nach Abstand gemittelt: zwischen zwei Plätzen steigt die Decke sanft an. */
+  function metarAt(list, lon, lat, b) {
+    var kx = KY * Math.cos(lat * RAD), c = 0, near = 0, sb = 0, st = 0, sw = 0;
+    for (var i = 0; i < (list || []).length; i++) {
+      var l = list[i].layers[b || 0]; if (!l) continue;
+      var dx = (list[i].lon - lon) * kx, dy = (list[i].lat - lat) * KY, d = Math.sqrt(dx * dx + dy * dy), f = 1 - smooth(M_FULL, M_GONE, d), w = (0.02 + f) / (d * d + 4);
+      if (l.cover * f > c) c = l.cover * f;
+      if (f > near) near = f;
+      sb += w * l.base; st += w * l.top; sw += w;
+    }
+    return sw ? { cover: c, near: near, base: sb / sw, top: st / sw } : null;
+  }
+  /* Felder für die Zeichnung, je Schicht: Bedeckung, Unter- und Obergrenze je Rasterpunkt; am Rand des Rasters läuft die Decke aus */
+  function metarField(list, g) {
+    var nx = g.nx, ny = g.ny, n = nx * ny, bands = [], any = false;
+    for (var b = 0; b < 2; b++) {
+      var cover = new Float32Array(n), base = new Float32Array(n), top = new Float32Array(n), has = false;
+      if ((list || []).some(function (a) { return a.layers[b]; })) for (var k = 0; k < n; k++) {
+        var i = k % nx, j = (k - i) / nx, r = metarAt(list, g.x0 + (g.x1 - g.x0) * i / (nx - 1), g.y0 + (g.y1 - g.y0) * j / (ny - 1), b);
+        if (!r) continue;
+        cover[k] = r.cover * clamp(Math.min(i, j, nx - 1 - i, ny - 1 - j) / 3, 0, 1); base[k] = r.base; top[k] = r.top;
+        if (cover[k] > 0.03) has = true;
+      }
+      bands.push({ cover: cover, base: base, top: top, any: has });
+      if (has) any = true;
+    }
+    return { nx: nx, ny: ny, bands: bands, any: any };
+  }
+
   /* Höhe für die Anzeige: auf 50 m gerundet, dazu in Fuss auf 100 ft */
   function altText(m) { var r = Math.round(m / 50) * 50; return r + ' m (' + Math.round(r * 3.28084 / 100) * 100 + ' ft)'; }
   function describe(d) { return d.name + ': Obergrenze um ' + altText(d.top) + ', Untergrenze um ' + altText(d.base); }
 
-  return { REGIONS: REGIONS, regionOf: regionOf, sunElev: sunElev, rhEff: rhEff, classify: classify, findTop: findTop, analyse: analyse, field: field, describe: describe, altText: altText };
+  return { REGIONS: REGIONS, regionOf: regionOf, sunElev: sunElev, rhEff: rhEff, classify: classify, findTop: findTop, analyse: analyse, field: field, describe: describe, altText: altText,
+    metarLayers: metarLayers, metarClouds: metarClouds, metarAt: metarAt, metarField: metarField };
 });
