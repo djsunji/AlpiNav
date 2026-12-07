@@ -26,12 +26,12 @@
     'precision highp float;',
     'attribute vec3 a_pos; attribute vec2 a_uv; attribute vec4 a_color;',
     'uniform mat4 u_matrix;',
-    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt;',
-    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; }'].join('\n');
+    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
+    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; v_w = gl_Position.w; }'].join('\n');
   var FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
-    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow;',
-    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt;',
+    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow; uniform vec2 u_fade;',
+    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
     'float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }',
     'float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
     '  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }',
@@ -63,7 +63,7 @@
     '    float s = abs(fract(v_uv.x / w) - 0.5);',
     '    alpha = v_color.a * (0.72 + 0.28 * smoothstep(0.30, 0.36, s));',
     '  }',
-    '  alpha *= u_opacity;',
+    '  alpha *= u_opacity * smoothstep(u_fade.x, u_fade.y, v_w);',      // nahe der Kamera verblassen (nur Gruppen mit fade)
     '  if (alpha < 0.004) discard;',
     '  gl_FragColor = vec4(rgb * alpha, alpha);',
     '}'].join('\n');
@@ -81,7 +81,7 @@
     gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
     var u = {};
-    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow', 'u_fade'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
     var vao = null;
     if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
     else {
@@ -141,8 +141,10 @@
     gl.disable(gl.CULL_FACE);
     if (res.vao) res.vao.bind(null);
     list.forEach(function (g) { if (!g.gpu) upload(g); });
+    var fade = R.fade ? R.fade() : [-2, -1];
     list.forEach(function (g) {
       gl.uniform1f(res.u.u_opacity, g.opacity);
+      gl.uniform2f(res.u.u_fade, g.fade ? fade[0] : -2, g.fade ? fade[1] : -1);
       g.gpu.forEach(function (b) {
         if (!b.n) return;
         gl.uniform1f(res.u.u_mode, b.mode);
@@ -231,7 +233,7 @@
 
   /* ---------- Schnittstelle ---------- */
   function group(name) {
-    if (!groups[name]) { groups[name] = { name: name, meshes: [], gpu: null, opacity: 1, visible: true, z: order.length, moving: 0 }; order.push(name); }
+    if (!groups[name]) { groups[name] = { name: name, meshes: [], gpu: null, opacity: 1, visible: true, z: order.length, moving: 0, fade: false }; order.push(name); }
     return groups[name];
   }
   function repaint() { if (map && attached) map.triggerRepaint(); }
@@ -270,6 +272,7 @@
     if (o && typeof o.opacity === 'number' && isFinite(o.opacity)) g.opacity = Math.max(0, Math.min(1, o.opacity));
     if (o && o.visible !== undefined) g.visible = !!o.visible;
     if (o && typeof o.z === 'number') g.z = o.z;
+    if (o && o.fade !== undefined) g.fade = !!o.fade;            // true: verblasst nahe der Kamera wie die Bänder der Routen (Lufträume)
     if (o && o.moving !== undefined) g.moving = o.moving === true ? 90 : Math.max(0, +o.moving || 0);          // Abstand der Bilder in ms, 0: steht still
     repaint(); tick();
   }

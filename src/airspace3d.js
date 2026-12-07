@@ -215,7 +215,7 @@
     drawn = on;
     if (!on) { M.clear('airspace'); R.set('airspace', []); setFoot([]); hideLabels(); return; }
     var b = build();
-    M.set('airspace', b.meshes, { z: 10, opacity: opacityFor(map.getZoom()) });
+    M.set('airspace', b.meshes, { z: 10, opacity: opacityFor(map.getZoom()), fade: true });          // Deckel und Wände nahe der Kamera verblassen
     R.set('airspace', b.lines);
     R.style('airspace', { width: 1, ghost: false });
     setFoot(b.foot);
@@ -258,11 +258,11 @@
     lastLabels = now;
     if (!visible() || map.getZoom() < 7.6 || document.body.classList.contains('flying')) { hideLabels(); return; }
     var box = map.getContainer(), W = box.clientWidth, H = box.clientHeight, pad = app.panelPadding(), cand = [];
-    var cx = (W + pad.left) / 2, cy = H / 2;
+    var cx = (W + pad.left) / 2, cy = H / 2, fd = R.fade ? R.fade() : [-2, -1], wMin = (fd[0] + fd[1]) / 2;
     feats.forEach(function (f) {
       if (!shown(f)) return;
       var p = R.project(f.at[0], f.at[1], labelAlt(f));
-      if (!p || !p.front || p.x < pad.left + 50 || p.x > W - 70 || p.y < 70 || p.y > H - 70) return;
+      if (!p || !p.front || p.w < wMin || p.x < pad.left + 50 || p.x > W - 70 || p.y < 70 || p.y > H - 70) return;
       cand.push({ f: f, x: p.x, y: p.y, pri: (f.cls === 'TMA' ? 1e7 : 0) + (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy) });
     });
     cand.sort(function (a, b) { return a.pri - b.pri; });

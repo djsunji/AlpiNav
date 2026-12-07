@@ -457,6 +457,7 @@
 
   function init(a) {
     app = a; map = a.map; R3 = root.AlpiRoute3D || null;
+    if (R3) R3.style('gps', { fade: false });          // die eigene Position verblasst nie, auch nicht nahe der Kamera
     ui.ro = $('ro-gps'); ui.roText = $('ro-gps-text');
     buildSettings();
     if (app.artifact) { if (ui.ro) ui.ro.hidden = true; var host = $('gps-box'); if (host) host.hidden = true; return; }

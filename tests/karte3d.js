@@ -114,6 +114,45 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     a = await A();
     check('Wieder an: die Körper kommen ohne neue Abfrage aus dem Speicher', a.st.on && a.st.shown === 7 && a.mesh.groups.airspace.tris === g.tris && log.requests.airspace3d === 3, [a.st, log.requests.airspace3d]);
 
+    // ---------- nahe am Boden: nichts hängt dicht vor der Kamera ----------
+    // Die Kontrollzone Zürich reicht vom Boden bis 4500 ft. Wer an den Flugplatz heranzoomt, sitzt mit der Kamera knapp über ihrem Deckel:
+    // er stünde riesig vergrössert, verschoben und abgeschnitten quer im Bild. Darum verblasst er dort, samt Kanten und Beschriftung.
+    await click(page, '#airspace3d-box input[data-cls="tma"]');          // nur die Kontrollzone: die Platte des Nahkontrollbezirks liegt tiefer und bleibt zu Recht sichtbar
+    const diff = (x, y) => x.map((c, i) => Math.abs(c[0] - y[i][0]) + Math.abs(c[1] - y[i][1]) + Math.abs(c[2] - y[i][2]));
+    // vier Punkte rund um den Flugplatz, an denen weder eine Markierung noch eine Schrift noch eine Linie oder ein Band liegt
+    const freeSpots = kms => page.evaluate(kms => {
+      const m = window.AlpiNavApp.map, R = window.AlpiRoute3D, k = Math.cos(47.458 * Math.PI / 180), box = m.getContainer().getBoundingClientRect(), out = [];
+      const layers = m.getStyle().layers.filter(l => l.type !== 'raster' && l.type !== 'background' && l.type !== 'hillshade' && l.type !== 'color-relief' && l.type !== 'custom' && l.id !== 'veil').map(l => l.id);
+      kms.forEach(km => { for (let deg = 10; deg < 370 && out.length < 4; deg += 40) {
+        const c = [8.548 + Math.cos(deg * Math.PI / 180) * km / 111.32 / k, 47.458 + Math.sin(deg * Math.PI / 180) * km / 111.32], q = m.project(c);
+        if (q.x < 520 || q.y < 100 || q.x > box.width - 110 || q.y > box.height - 110) continue;
+        if (m.queryRenderedFeatures([[q.x - 12, q.y - 12], [q.x + 12, q.y + 12]], { layers }).length || R.hit({ x: q.x, y: q.y }, { tol: 16 })) continue;
+        out.push(c);
+      } });
+      return out;
+    }, kms);
+    const onOff = async pts => { const on = await colorsAt(page, pts); await click(page, '#as3d-on'); await still(page); const off = await colorsAt(page, pts); await click(page, '#as3d-on'); await still(page); return diff(on, off); };
+    const nearInfo = () => page.evaluate(() => { const R = window.AlpiRoute3D, r = R.stats(), lid = R.project(8.548, 47.458, 4500 / 3.28084);
+      return { fade: r.fade.map(Math.round), lidW: Math.round(lid.w), front: lid.front, gafor: r.groups.gafor.opacity, labels: Array.from(document.querySelectorAll('.as-label:not([hidden]) b')).map(n => n.textContent) }; });
+    await jump(page, { center: [8.548, 47.458], zoom: 13, pitch: 0, bearing: 0 });
+    const farSpots = await freeSpots([1.6, 2.2, 1.1]), far = await nearInfo(), farTint = await onOff(farSpots);
+    check('Von weiter oben: der Deckel der Kontrollzone Zürich färbt das Bild, die Bänder des Netzes sind da', farSpots.length === 4 && far.lidW > far.fade[1] && farTint.every(t => t >= 15) && far.gafor === 1 && far.labels.includes('CTR Zurich'), { far, farTint, farSpots });
+    await jump(page, { center: [8.548, 47.458], zoom: 15.5, pitch: 0, bearing: 0 });
+    const closeSpots = await freeSpots([0.2, 0.28, 0.14]), close = await nearInfo(), closeTint = await onOff(closeSpots);
+    await shot(page, 'a1b-luftraum-nah');
+    check('Nahe am Boden liegt der Deckel dicht vor der Kamera', closeSpots.length === 4 && close.front && close.lidW > 0 && close.lidW < close.fade[0], { close, closeSpots });
+    check('Dort verblasst er ganz: das Bild ist dasselbe wie ohne Lufträume', closeTint.every(t => t <= 6), closeTint);
+    check('Die Bänder des ganzen Netzes sind dort ausgeblendet, die Linien am Boden bleiben', close.gafor === 0 && await page.evaluate(() => { const m = window.AlpiNavApp.map; return m.getPaintProperty('route-line-gafor', 'line-opacity') === 1 && m.getLayoutProperty('route-line-gafor', 'visibility') !== 'none'; }), close);
+    await jump(page, { center: [8.548, 47.458], zoom: 15.5, pitch: 55, bearing: 30 });
+    const tilted = await onOff(await freeSpots([0.2, 0.28, 0.14]));
+    check('Auch schräg von nahe färbt nichts mehr das Bild über dem Flugplatz', tilted.length === 4 && tilted.every(t => t <= 6), tilted);
+    await jump(page, { center: [8.548, 47.458], zoom: 16.3, pitch: 0, bearing: 0 });
+    const closer = await nearInfo();
+    check('Noch näher hängt auch keine Beschriftung mehr vor der Kamera', !closer.labels.includes('CTR Zurich'), closer);
+    await jump(page, { center: [8.548, 47.458], zoom: 13, pitch: 0, bearing: 0 });
+    check('Wieder weiter oben sind die Bänder des Netzes zurück', (await nearInfo()).gafor === 1);
+    await click(page, '#airspace3d-box input[data-cls="tma"]');
+
     // ---------- Wetter in 3D ----------
     const W3 = () => page.evaluate(() => ({ st: window.AlpiWx3D.state(), mesh: window.AlpiMesh3D.stats().groups, on: document.getElementById('wx3d-on').checked, ctl: !document.getElementById('wx3d-ctl').hidden,
       out: document.getElementById('wx3d-out').textContent, note: document.querySelector('#wx3d-box > p').textContent,

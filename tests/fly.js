@@ -242,7 +242,7 @@ const M2FT = 3.28084;
     check('Drei Möglichkeiten am Ziel', (await page.evaluate(() => Array.from(document.querySelectorAll('.hud-shade .btn')).map(b => b.textContent).join('|'))) === 'Nochmals abfliegen|Frei weiterfliegen|Flug beenden');
     await settle(page, 15000);
     await shot(page, '83-flug-ziel');
-    await page.click('.hud-shade .btn:nth-child(2)');
+    await page.click('.hud-shade .btn:nth-child(2)', { timeout: 120000 });          // am Ziel im Gebirge zeichnet der Browser ohne Grafikkarte sehr langsam: der Klick braucht hier bis zu einer halben Minute
     st = await state(page);
     check('«Frei weiterfliegen»: ohne Route und Autopilot weiter', st && !st.shade && st.route === null && !st.ap && await page.evaluate(() => document.getElementById('hud-ap').hidden), st && [st.shade, st.route, st.ap]);
     const flown0 = st.flown;

@@ -18,7 +18,7 @@
   var map = null, gl = null, before = null, attached = false, enabled = true, flying = false;
   var groups = {}, order = [];
   var res = null;                                       // Programme und gemeinsame Puffer im aktuellen Grafikkontext
-  var view = { m: null, w: 0, h: 0, near: 0, exag: 1, zoom: 0, frame: 0 };
+  var view = { m: null, w: 0, h: 0, near: 0, exag: 1, zoom: 0, frame: 0, fade: [-2, -1] };
   var info = { draws: 0, error: '', frames: 0 };
 
   /* ---------- Zeichenprogramme ---------- */
@@ -27,9 +27,9 @@
     'attribute vec3 a_pos; attribute vec3 a_other; attribute vec3 a_adj;',
     'attribute vec4 a_cfg; attribute vec4 a_style; attribute vec4 a_color; attribute vec4 a_extra;',
     'uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_near; uniform float u_wscale; uniform float u_lane; uniform float u_ghost; uniform float u_mpp;',
-    'varying vec4 v_color; varying vec3 v_edge; varying vec3 v_dash; varying vec2 v_misc;',
+    'varying vec4 v_color; varying vec3 v_edge; varying vec3 v_dash; varying vec2 v_misc; varying float v_w;',
     'void main() {',
-    '  v_color = a_color; v_edge = vec3(0.0); v_dash = vec3(0.0); v_misc = vec2(0.0);',
+    '  v_color = a_color; v_edge = vec3(0.0); v_dash = vec3(0.0); v_misc = vec2(0.0); v_w = 0.0;',
     '  vec4 p = u_matrix * vec4(a_pos, 1.0);',
     '  vec4 q = u_matrix * vec4(a_other, 1.0);',
     '  if ((u_ghost > 0.5 && a_extra.y < 0.004) || (p.w < u_near && q.w < u_near)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }',
@@ -62,17 +62,18 @@
     '  v_edge = vec3(a_cfg.x * ext, core, total);',
     '  v_dash = vec3(a_cfg.z, a_style.w * u_mpp, a_extra.z);',
     '  v_misc = vec2(a_extra.x, u_ghost > 0.5 ? a_extra.y : 1.0);',
+    '  v_w = p.w;',
     '}'].join('\n');
   var RIB_FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
-    'uniform float u_dpr; uniform float u_opacity;',
-    'varying vec4 v_color; varying vec3 v_edge; varying vec3 v_dash; varying vec2 v_misc;',
+    'uniform float u_dpr; uniform float u_opacity; uniform vec2 u_fade;',
+    'varying vec4 v_color; varying vec3 v_edge; varying vec3 v_dash; varying vec2 v_misc; varying float v_w;',
     'void main() {',
     '  float a = abs(v_edge.x);',
     '  float outer = clamp((v_edge.z - a) * u_dpr + 0.5, 0.0, 1.0);',
     '  float inner = clamp((v_edge.y - a) * u_dpr + 0.5, 0.0, 1.0);',
     '  if (v_dash.y > 0.0 && fract(v_dash.x / v_dash.y) > v_dash.z) inner = 0.0;',      // Lücke der gestrichelten Linie: nur der Rand bleibt
-    '  float alpha = outer * v_color.a * v_misc.y * u_opacity;',
+    '  float alpha = outer * v_color.a * v_misc.y * u_opacity * smoothstep(u_fade.x, u_fade.y, v_w);',      // nahe der Kamera verblassen
     '  if (alpha < 0.02) discard;',
     '  vec3 edge = v_misc.x > 0.75 ? vec3(1.0) : (v_misc.x > 0.25 ? v_color.rgb * 0.5 : vec3(0.051, 0.09, 0.153));',      // Rand: weiss, ein dunklerer Ton der Linie oder Dunkelblau
     '  vec3 rgb = mix(edge, v_color.rgb, inner);',
@@ -82,14 +83,14 @@
     'precision highp float;',
     'attribute vec3 a_pos; attribute float a_h; attribute vec4 a_color; attribute vec4 a_extra;',
     'uniform mat4 u_matrix;',
-    'varying vec4 v_color; varying float v_h; varying vec2 v_ab;',
-    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_h = a_h; v_ab = a_extra.xy; }'].join('\n');
+    'varying vec4 v_color; varying float v_h; varying vec2 v_ab; varying float v_w;',
+    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_h = a_h; v_ab = a_extra.xy; v_w = gl_Position.w; }'].join('\n');
   var CUR_FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
-    'uniform float u_opacity;',
-    'varying vec4 v_color; varying float v_h; varying vec2 v_ab;',
+    'uniform float u_opacity; uniform vec2 u_fade;',
+    'varying vec4 v_color; varying float v_h; varying vec2 v_ab; varying float v_w;',
     'void main() {',
-    '  float alpha = mix(v_ab.y, v_ab.x, clamp(v_h, 0.0, 1.0)) * v_color.a * u_opacity;',
+    '  float alpha = mix(v_ab.y, v_ab.x, clamp(v_h, 0.0, 1.0)) * v_color.a * u_opacity * smoothstep(u_fade.x, u_fade.y, v_w);',
     '  if (alpha < 0.004) discard;',
     '  gl_FragColor = vec4(v_color.rgb * alpha, alpha);',
     '}'].join('\n');
@@ -125,8 +126,8 @@
     res = {
       vao: vao, ib: ib,
       rib: program(RIB_VS, RIB_FS, ['a_pos', 'a_other', 'a_adj', 'a_cfg', 'a_style', 'a_color', 'a_extra'],
-        ['u_matrix', 'u_half', 'u_near', 'u_wscale', 'u_lane', 'u_ghost', 'u_mpp', 'u_dpr', 'u_opacity']),
-      cur: program(CUR_VS, CUR_FS, ['a_pos', 'a_h', 'a_color', 'a_extra'], ['u_matrix', 'u_opacity'])
+        ['u_matrix', 'u_half', 'u_near', 'u_wscale', 'u_lane', 'u_ghost', 'u_mpp', 'u_dpr', 'u_opacity', 'u_fade']),
+      cur: program(CUR_VS, CUR_FS, ['a_pos', 'a_h', 'a_color', 'a_extra'], ['u_matrix', 'u_opacity', 'u_fade'])
     };
     order.forEach(function (name) { groups[name].gpu = null; });
   }
@@ -259,9 +260,21 @@
     }
     return m;
   }
+  /* Nahe der Kamera verblassen Bänder, Vorhänge und Körper. Was fast auf Augenhöhe liegt, würde riesig vergrössert, weit von seinem
+   * Ort weggeschoben und an der vorderen Grenze des Bildes abgeschnitten: so etwa der Deckel einer Kontrollzone, wenn man an einen
+   * Flugplatz heranzoomt. Massstab ist die Höhe der Kamera über dem Blickpunkt, als Tiefe w der Abbildung in Bildpunkten: was weniger
+   * als FADE[0] davon vor der Kamera liegt, ist unsichtbar, ab FADE[1] ganz da. Auf dem Boden liegt nie etwas so nahe.
+   * Im Flugmodus gilt das nicht: dort sitzt die Kamera mit Absicht auf der Höhe der Bänder und fliegt an ihnen entlang. */
+  var FADE = [0.3, 0.6];
+  function nearFade() {
+    if (flying) return [-2, -1];
+    var h = NaN;
+    try { h = map.transform.cameraToCenterDistance * Math.cos(map.getPitch() * Math.PI / 180); } catch (e) { /* ohne Kameradaten */ }
+    return isFinite(h) && h > 0 ? [h * FADE[0], h * FADE[1]] : [-2, -1];
+  }
   function remember(main, near) {
     var c = map.getCanvas();
-    view.m = matrixFrom(main); view.near = near;
+    view.m = matrixFrom(main); view.near = near; view.fade = nearFade();
     view.w = c.clientWidth || c.width; view.h = c.clientHeight || c.height;
     view.exag = exaggeration(); view.zoom = map.getZoom(); view.frame++;
   }
@@ -285,6 +298,7 @@
     var each = function (prog, curtain, fn) {
       list.forEach(function (g) {
         if (!fn(g)) return;
+        gl.uniform2f(prog.u.u_fade, g.fade ? view.fade[0] : -2, g.fade ? view.fade[1] : -1);
         g.gpu.forEach(function (b) {
           var quads = curtain ? b.cq : b.rq; if (!quads) return;
           if (res.vao) res.vao.bind(curtain ? b.cvao : b.vao);
@@ -346,7 +360,7 @@
 
   /* ---------- Schnittstelle ---------- */
   function group(name) {
-    if (!groups[name]) { groups[name] = { name: name, paths: [], packs: [], gpu: null, dirty: false, segs: 0, opacity: 1, width: 1, curtain: 1, ghost: true, visible: true }; order.push(name); }
+    if (!groups[name]) { groups[name] = { name: name, paths: [], packs: [], gpu: null, dirty: false, segs: 0, opacity: 1, width: 1, curtain: 1, ghost: true, visible: true, fade: true }; order.push(name); }
     return groups[name];
   }
   function repaint() { if (map && attached) map.triggerRepaint(); }
@@ -360,6 +374,7 @@
     ['opacity', 'width', 'curtain'].forEach(function (k) { if (o && typeof o[k] === 'number' && isFinite(o[k])) g[k] = Math.max(0, o[k]); });
     if (o && o.ghost !== undefined) g.ghost = !!o.ghost;
     if (o && o.visible !== undefined) g.visible = !!o.visible;
+    if (o && o.fade !== undefined) g.fade = !!o.fade;           // false: verblasst auch nahe der Kamera nicht (eigene Position)
     repaint();
   }
   function ensureView() {        // Kameradaten auch ohne frisch gezeichnetes Bild (zum Beispiel direkt nach einem Sprung der Kamera)
@@ -395,15 +410,16 @@
           for (var i = 0; i < p.n; i++) { var s = projectRaw(p.xy[i * 4], p.xy[i * 4 + 1], p.xy[i * 4 + 2]); p.proj[i * 3] = s[0]; p.proj[i * 3 + 1] = s[1]; p.proj[i * 3 + 2] = s[2]; }
           p.projFrame = view.frame;
         }
-        var reach = tol + Math.abs(p.lane) * laneW, q = p.proj;
+        var reach = tol + Math.abs(p.lane) * laneW, q = p.proj, wMin = g.fade ? (view.fade[0] + view.fade[1]) / 2 : -Infinity;          // verblasst nahe der Kamera: nicht anklickbar
         for (var k = 0; k < p.n - 1; k++) {
           var a = k * 3, b = a + 3;
           if (q[a + 2] <= view.near || q[b + 2] <= view.near) continue;
           var ax = q[a], ay = q[a + 1], dx = q[b] - ax, dy = q[b + 1] - ay, l2 = dx * dx + dy * dy;
           var t = l2 > 0 ? Math.max(0, Math.min(1, ((point.x - ax) * dx + (point.y - ay) * dy) / l2)) : 0;
           var ex = ax + dx * t - point.x, ey = ay + dy * t - point.y, d = Math.sqrt(ex * ex + ey * ey);
-          if (d <= reach && (!best || d < best.d)) {
-            best = { group: name, id: p.id, lane: p.lane, d: d, km: (p.dist[k] + (p.dist[k + 1] - p.dist[k]) * t) / 1000, w: q[a + 2] + (q[b + 2] - q[a + 2]) * t,
+          var wt = q[a + 2] + (q[b + 2] - q[a + 2]) * t;
+          if (d <= reach && wt >= wMin && (!best || d < best.d)) {
+            best = { group: name, id: p.id, lane: p.lane, d: d, km: (p.dist[k] + (p.dist[k + 1] - p.dist[k]) * t) / 1000, w: wt,
               lon: p.ll[k][0] + (p.ll[k + 1][0] - p.ll[k][0]) * t, lat: p.ll[k][1] + (p.ll[k + 1][1] - p.ll[k][1]) * t,
               alt: p.xy[k * 4 + 2] + (p.xy[k * 4 + 6] - p.xy[k * 4 + 2]) * t };
           }
@@ -458,6 +474,8 @@
     id: ID, attach: attach, set: set, style: style, hit: hit, project: project,
     /* Für weitere eigene Schichten (Körper in 3D): dieselbe Abbildung und derselbe Bezugspunkt */
     matrixFrom: matrixFrom, origin: [OX, OY],
+    /* Tiefe [ab, bis], in der Dinge nahe der Kamera verblassen (siehe nearFade) */
+    fade: function () { return map ? nearFade() : [-2, -1]; },
     clear: function (name) { set(name, []); },
     enable: function (on) { enabled = !!on && !info.error; repaint(); },
     enabled: function () { return enabled && attached; },
@@ -466,7 +484,7 @@
     camera: function () { if (!ensureView()) return null; var c = cameraPos(); return c ? { lon: L.unmercX(c[0] + OX), lat: L.unmercY(c[1] + OY), alt_m: c[2] } : null; },
     hidden: function (lon, lat, alt) { return ensureView() ? hiddenByTerrain({ lon: lon, lat: lat, alt: alt }) : false; },
     stats: function () {
-      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, exag: view.exag, groups: {} };
+      var o = { attached: attached, enabled: enabled, error: info.error, frames: info.frames, draws: info.draws, exag: view.exag, fade: map ? nearFade() : [-2, -1], groups: {} };
       order.forEach(function (n) { var g = groups[n]; if (g.dirty) pack(g); o.groups[n] = { paths: g.paths.length, segs: g.segs, opacity: g.opacity, visible: g.visible }; });
       return o;
     },

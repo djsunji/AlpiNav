@@ -825,19 +825,35 @@
     sync3dSelection();
   }
   var passHidden = false;
-  function passZoom() { if (map && (map.getZoom() < PASS_FROM) !== passHidden) sync3d(); }
+  function passZoom() { if (map && (map.getZoom() < PASS_FROM) !== passHidden) sync3d(); netZoom(); }
+  /* Nahe am Boden (ab Zoomstufe 14.6, nicht im Flug) blenden die Bänder des ganzen Netzes aus: sie schweben dort nur ein paar hundert
+   * Meter über dem Gelände, stehen weit neben ihrer Linie am Boden und verdecken Flugplatz und Gelände. Die Linie am Boden kommt dafür
+   * wieder ganz, und die gewählte Route behält ihr Band. 1: Bänder ganz da, 0: weg. */
+  var NET_FADE = [14.6, 15.4], netShown = -1;
+  function netFade() {          // in Vierteln, damit beim Zoomen nicht jedes Bild die Linien neu einfärbt
+    if (!map || document.body.classList.contains('flying')) return 1;
+    return Math.round(clamp((NET_FADE[1] - map.getZoom()) / (NET_FADE[1] - NET_FADE[0]), 0, 1) * 4) / 4;
+  }
+  function netStyle() { var sel = selectedRoute && routeById[selectedRoute] && settings.show[routeById[selectedRoute].kind === 'gafor' ? 'gafor' : 'passroutes']; R3.style('gafor', { opacity: (sel ? 0.42 : 1) * netFade(), curtain: sel ? 0.45 : 1 }); }
+  function netZoom() {
+    var f = netFade();
+    if (f === netShown) return;
+    netShown = f;
+    if (in3d()) { applyRouteOpacity(); netStyle(); }
+  }
   function sync3dSelection() {
     if (!in3d()) return;
     var r = selectedRoute ? routeById[selectedRoute] : null;
     if (r && !settings.show[r.kind === 'gafor' ? 'gafor' : 'passroutes']) r = null;
     R3.set('sel', r ? route3dPaths(r, true) : []);
-    R3.style('gafor', { opacity: r ? 0.42 : 1, curtain: r ? 0.45 : 1 });
+    netStyle();
   }
   /* Linien am Boden: mit den Bändern in 3D bleiben sie als blasse Spur stehen. Die gewählte Route tritt hervor. */
   function applyRouteOpacity() {
     if (!map || !map.getLayer('route-glow')) return;
-    var air = in3d(), isSel = ['==', ['get', 'id'], selectedRoute || ''];
-    var line = air ? [0.8, 0.26, 0.5] : [1, 0.4, 1], casing = air ? [0.6, 0.14, 0.34] : [0.95, 0.28, 0.92];      // gewählt, übrige, ohne Auswahl
+    var a = in3d() ? netFade() : 0, air = a > 0.5, isSel = ['==', ['get', 'id'], selectedRoute || ''];
+    var mix = function (flat, high) { return flat.map(function (v, i) { return Math.round((v + (high[i] - v) * a) * 100) / 100; }); };
+    var line = mix([1, 0.4, 1], [0.8, 0.26, 0.5]), casing = mix([0.95, 0.28, 0.92], [0.6, 0.14, 0.34]);      // gewählt, übrige, ohne Auswahl: am Boden allein, mit den Bändern in 3D
     ['route-line-gafor', 'route-line-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, line[0], line[1]] : line[2]); });
     ['route-casing-gafor', 'route-casing-pass'].forEach(function (l) { map.setPaintProperty(l, 'line-opacity', selectedRoute ? ['case', isSel, casing[0], casing[1]] : casing[2]); });
     if (map.getLayer('route-shadow')) map.setPaintProperty('route-shadow', 'line-opacity', selectedRoute ? ['case', isSel, 0, 0.07] : air ? 0.16 : 0.2);          // die gewählte Route trägt statt des Schattens ihren hellen Saum
@@ -2121,7 +2137,7 @@
       if (R3 && window.AlpiMesh3D) window.AlpiMesh3D.attach(map, 'route-wps');      // Körper (Lufträume, Wolken) unter den Bändern der Routen
       if (R3) { R3.attach(map, 'route-wps'); sync3d(); L.emit('routes3d', in3d()); }      // über allen Linien am Boden, unter den Beschriftungen
       applyModeLayers(); applyMode3d();
-      L.on('flying', function (on) { veilDim = !!on; if (map.getLayer('veil')) map.setPaintProperty('veil', 'fill-opacity', veilOpacity()); });
+      L.on('flying', function (on) { veilDim = !!on; if (map.getLayer('veil')) map.setPaintProperty('veil', 'fill-opacity', veilOpacity()); setTimeout(netZoom, 0); });
       $('splash').classList.add('done');
       setTimeout(function () { $('splash').hidden = true; }, 500);
       if (ARTIFACT) {
