@@ -10,11 +10,13 @@ const CHROME = process.env.CHROME_PATH || (fs.existsSync('/usr/bin/google-chrome
 
 const ROOT = path.join(__dirname, '..');
 const Fog = require('../src/fog.js'), Turb = require('../src/turb.js');
+const MVT = require('./mvt.js'), VTW = require('./vtworld.js');
 const STATIONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'stations.js'), 'utf8').replace(/^[\s\S]*?=\s*/, '').replace(/;\s*$/, ''));
 /* Was beim Start schon im Browser liegt, damit jede Prüfung dieselbe Ausgangslage hat: alle Abschnitte der Reiter offen, Wetter in 3D,
  * Hochnebel und Turbulenz aus (in der App sind sie von Anfang an eingeschaltet). opts.store überschreibt einzelne Einträge,
  * null lässt einen Eintrag ganz weg: dann gilt die Voreinstellung der App. */
-const STORE = { sections: { '*': true }, wx3d: { on: false, fog: false }, wxlive: { turb: false } };
+// mode: die Prüfungen beginnen in der Luft, ohne Startseite; wer zu Fuss prüft, setzt { mode: { mode: 'fuss', ask: false } }
+const STORE = { sections: { '*': true }, wx3d: { on: false, fog: false }, wxlive: { turb: false }, mode: { mode: 'luft', ask: false } };
 const TILE_BASE = fs.readFileSync(path.join(__dirname, 'tile_base.png'));
 const TILE_OVERLAY = fs.readFileSync(path.join(__dirname, 'tile_overlay.png'));
 const TILE_WHITE = fs.readFileSync(path.join(__dirname, 'tile_white.png'));
@@ -110,6 +112,15 @@ async function open(opts = {}) {
     return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify({ results: [{ attrs: { label: '<i>Alp</i> <b>Testalp</b> (BE) - Grindelwald', lat: 46.62, lon: 8.03, origin: 'gazetteer' } }] }) });
   });
+  // Vektordaten von swisstopo: Kacheln aus der Testwelt (Wanderwege oberhalb von Grindelwald, Flugplatz Bern-Belp), leere Kacheln
+  // anderswo. opts.vt === false: der Dienst fällt aus.
+  await context.route(/https:\/\/vectortiles\d?\.geo\.admin\.ch\/.*/, route => {
+    count('vt');
+    if (opts.vt === false || opts.swisstopo === false) return route.abort('failed');
+    const m = route.request().url().match(/\/(\d+)\/(\d+)\/(\d+)\.pbf/);
+    const buf = (m && MVT.tileFromWorld(VTW.world(), +m[1], +m[2], +m[3])) || Buffer.alloc(0);
+    return route.fulfill({ status: 200, contentType: 'application/x-protobuf', headers: { 'access-control-allow-origin': '*' }, body: buf });
+  });
   // Mapterhorn: von hier nicht erreichbar -> wahlweise auf die offenen AWS-Kacheln umlenken oder abbrechen
   await context.route(/https:\/\/tiles\.mapterhorn\.com\/.*/, route => {
     count('mapterhorn');
@@ -141,6 +152,20 @@ function wanderland() {
   ];
 }
 /* Klettersteige, wie Overpass sie liefert: Wege mit ihrem Verlauf */
+/* Hütten aus OpenStreetMap, wie Overpass sie liefert (out tags center): zwei Hütten und ein Biwak beim Wanderwegnetz der Testwelt,
+ * eine Hütte ohne Namen weit weg, eine mit unbrauchbarem Kontakt, ein Hotel, das nicht dazugehört */
+function hutElements() {
+  return [
+    { type: 'node', id: 501, lat: 46.6594, lon: 8.0549, tags: { tourism: 'alpine_hut', name: 'Testhütte First', operator: 'SAC Sektion Grindelwald', ele: '2167', beds: '40',
+      phone: '+41 33 853 12 84', email: 'huette@example.ch', website: 'https://example.ch/huette', winter_room: 'yes', opening_hours: 'Jun-Oct', reservation: 'required' } },
+    { type: 'way', id: 502, center: { lat: 46.6386, lon: 8.0590 }, tags: { tourism: 'alpine_hut', name: 'Berghaus Bort', operator: 'Familie Muster', ele: '1570', 'contact:phone': '033 853 00 00', 'contact:website': 'www.example.org' } },
+    { type: 'node', id: 503, lat: 46.6703, lon: 8.0592, tags: { tourism: 'wilderness_hut', name: 'Biwak am Grat', ele: '2380', capacity: '6' } },
+    { type: 'node', id: 504, lat: 46.0200, lon: 7.7500, tags: { tourism: 'alpine_hut', ele: '3260' } },
+    { type: 'node', id: 505, lat: 46.6500, lon: 8.0400, tags: { tourism: 'alpine_hut', name: 'Hütte mit falschem Kontakt', website: 'javascript:alert(1)', email: 'kein mail', phone: '12' } },
+    { type: 'node', id: 506, lat: 46.6250, lon: 8.0350, tags: { tourism: 'hotel', name: 'Hotel im Dorf' } }
+  ];
+}
+
 function ferrataElements() {
   const g = pts => pts.map(p => ({ lon: p[0], lat: p[1] }));
   return [
@@ -360,6 +385,11 @@ async function mockWeather(context, opts, count) {
   await context.route(/https:\/\/(overpass-api\.de|overpass\.private\.coffee|overpass\.kumi\.systems)\/.*/, route => {
     const first = /overpass-api\.de/.test(route.request().url());
     const body = route.request().postData() || '';
+    if (route.request().method() === 'POST' && /^data=/.test(body) && /alpine_hut/.test(body)) {          // Hütten: opts.huts === false lässt die Abfrage scheitern
+      count('huts');
+      if (opts.huts === false) return route.abort('failed');
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: hutElements() }) });
+    }
     if (route.request().method() === 'POST' && /^data=/.test(body) && /via_ferrata/.test(body)) {          // Klettersteige: opts.ferrata === false lässt die Abfrage scheitern
       count('ferrata');
       if (opts.ferrata === false) return route.abort('failed');
@@ -551,4 +581,4 @@ async function colorsAt(page, pts) {
   }, { png, pts });
 }
 
-module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d, ferrataElements, wanderland, STATIONS };
+module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d, ferrataElements, hutElements, wanderland, STATIONS };

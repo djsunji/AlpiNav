@@ -197,7 +197,7 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Der Kreis der Genauigkeit liegt bei den Ebenen am Boden, der Punkt darüber: ein Stapel', (await stacks(page)).join() === '1,1' &&
       await page.evaluate(() => { const o = window.AlpiNavApp.map.getLayersOrder(); return o.indexOf('gps-acc') < o.indexOf('plan-casing') && o.indexOf('plan-line') < o.indexOf('gps-dot') && o.indexOf('gps-dot') < o.indexOf('route-wps'); }), await stacks(page));
     check('Im Stand ein Punkt mit Kreis für die Genauigkeit', !s.plane.hidden && /still/.test(s.plane.cls) && s.feats.join() === 'acc,dot', [s.plane, s.feats]);
-    check('Der Knopf am Kartenrand ist ein gewöhnlicher Knopf', s.btn.w > 28 && s.btn.w < 40 && /g-fix/.test(s.btn.cls) && s.btn.pressed === 'false', s.btn);
+    check('Der Knopf am Kartenrand ist ein gewöhnlicher Knopf', s.btn.w > 28 && s.btn.w <= 44 && /g-fix/.test(s.btn.cls) && s.btn.pressed === 'false', s.btn);
     await page.waitForTimeout(1300);
     await context.setGeolocation({ latitude: 46.95, longitude: 7.454, accuracy: 20 });
     await page.waitForFunction(() => window.AlpiGps.state().fix.lon === 7.454, null, { timeout: 8000 }).catch(() => {});
@@ -300,14 +300,14 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     const gps0 = await page.evaluate(() => ({ g: window.AlpiGps.state(), chip: document.getElementById('ro-gps-text').textContent, cls: document.getElementById('ro-gps').className }));
     check('Ohne Freigabe des Standorts: die Anzeige sagt «GPS gesperrt», nichts bricht', gps0.g.status === 'denied' && gps0.chip === 'GPS gesperrt' && /g-bad/.test(gps0.cls), gps0);
     const col = await page.evaluate(() => ['.ctrl-layers', '.ctrl-nav', '.ctrl-view', '.ctrl-gps', '.ctrl-full'].map(s => { const n = document.querySelector('.maplibregl-ctrl-top-right ' + s); if (!n) return null; const r = n.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.width), Math.round(r.right)]; }));
-    check('Rechts auf der Karte: zuoberst die Kartenauswahl, darunter Zoom, Ansicht und Position, alle gleich breit', col.every(Boolean) && col[0][0] < col[1][0] && col[1][0] < col[2][0] && col[2][0] < col[3][0] && col.every(c => c[1] === 36 && c[2] === col[0][2]), col);
+    check('Rechts auf der Karte: zuoberst die Kartenauswahl, darunter Zoom, Ansicht und Position, alle gleich breit', col.every(Boolean) && col[0][0] < col[1][0] && col[1][0] < col[2][0] && col[2][0] < col[3][0] && col.every(c => c[1] === col[0][1] && c[1] >= 36 && c[1] <= 48 && c[2] === col[0][2]), col);
     await page.click('.mm-btn');
     let m = await M();
     check('Ein Klick öffnet die Auswahl neben dem Knopf', m.open && !m.hidden && m.exp === 'true' && m.rect && m.rect[2] < col[0][2] - 30 && m.rect[0] > 600 && m.rect[1] >= 56 && m.rect[3] <= 900, m);
     check('Zuoberst der Kartentyp mit sieben Karten, die Landeskarte ist gewählt', m.types.length === 7 && m.types[0] === 'karte:true' && m.types.filter(t => /:true$/.test(t)).length === 1, m.types);
     check('Die Namen der Karten haben Platz auf einer Zeile', m.names.every(n => n[1] && n[2] < 22), m.names);
-    check('Darunter die Ebenen: in 3D, Wetter und live, Wandern und Klettern, auf der Karte', Object.keys(m.tiles).join() === 'as3d,routes3d,wx3d,fog,wx-radar,wx-wind,wx-obs,turb,webcams,gps,hike,ferrata,poi-airports,poi-peaks,poi-passes,poi-places,poi-gafor,poi-passroutes,veil' &&
-      m.tiles.as3d && m.tiles.routes3d && !m.tiles.wx3d && !m.tiles.fog && !m.tiles['wx-radar'] && !m.tiles.turb && m.tiles.webcams && m.tiles.gps && !m.tiles.hike && !m.tiles.ferrata && m.tiles.veil, m.tiles);
+    check('Darunter die Ebenen: in 3D (mit den Flugplätzen), Wetter und live, Wandern und Klettern (mit den Hütten), auf der Karte', Object.keys(m.tiles).join() === 'as3d,routes3d,wx3d,fog,ap3d,wx-radar,wx-wind,wx-obs,turb,webcams,gps,hike,ferrata,huts,poi-airports,poi-peaks,poi-passes,poi-places,poi-gafor,poi-passroutes,veil' &&
+      m.tiles.as3d && m.tiles.routes3d && !m.tiles.wx3d && !m.tiles.fog && m.tiles.ap3d && !m.tiles['wx-radar'] && !m.tiles.turb && m.tiles.webcams && m.tiles.gps && m.tiles.hike && m.tiles.ferrata && m.tiles.huts && m.tiles.veil, m.tiles);
     const heads = await page.evaluate(() => Array.from(document.querySelectorAll('#mapmenu .mm-head, #mapmenu h3, #mapmenu h4')).map(n => n.textContent.trim()));
     check('Die Ebenen stehen unter vier Überschriften', heads.filter(h => /In 3D|Wetter und live|Wandern und Klettern|Auf der Karte/.test(h)).length === 4, heads);
     await page.waitForTimeout(450);          // das Einblenden abwarten

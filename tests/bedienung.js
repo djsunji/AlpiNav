@@ -76,7 +76,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     const { browser, page, log } = await open({ mapterhorn: 'aws', store: { sections: null } });
     await still(page);
     const open0 = () => page.evaluate(() => Array.from(document.querySelectorAll('details.sec[data-sec]')).filter(d => d.open).map(d => d.getAttribute('data-sec')).sort().join());
-    check('Abschnitte: beim ersten Start sind nur die wichtigsten offen', (await open0()) === 'i-links,k-base,k-trails,plan-log,plan-saved,wx-ap,wx-map', await open0());
+    check('Abschnitte: beim ersten Start sind nur die wichtigsten offen', (await open0()) === 'i-links,k-base,plan-log,plan-saved,w-huts,w-trails,wx-ap,wx-map', await open0());
     const count = await page.evaluate(() => ({ all: document.querySelectorAll('details.sec[data-sec]').length, named: Array.from(document.querySelectorAll('details.sec[data-sec] > summary .sec-t')).every(n => n.textContent.trim().length > 2) }));
     check('Jeder Abschnitt hat einen Titel zum Aufklappen', count.all >= 25 && count.named, count);
     await page.evaluate(() => window.AlpiNavApp.setTab('karte'));
@@ -84,7 +84,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     await page.waitForTimeout(250);
     let notes = await page.evaluate(() => ({ view: document.querySelector('details[data-sec="k-view"]').open, air: document.getElementById('k-air-x').textContent, marks: document.getElementById('k-marks-x').textContent, as3d: document.getElementById('k-as3d-x').textContent, trails: document.getElementById('k-trails-x').textContent }));
     check('Ein Klick auf den Titel klappt den Abschnitt auf, und das bleibt gemerkt', notes.view && (await stored(page, 'sections'))['k-view'] === true, [notes, await stored(page, 'sections')]);
-    check('Im Titel steht, wie viele Schalter des Abschnitts an sind', notes.air === 'aus' && /^[1-9] an$/.test(notes.marks) && /an$|^ein$/.test(notes.as3d) && notes.trails === 'aus', notes);
+    check('Im Titel steht, wie viele Schalter des Abschnitts an sind', notes.air === 'aus' && /^[1-9] an$/.test(notes.marks) && /an$|^ein$/.test(notes.as3d) && notes.trails === 'alle Wege', notes);
     await click(page, '#overlays label:nth-child(1) input');
     await page.waitForFunction(() => document.getElementById('k-air-x').textContent !== 'aus', null, { timeout: 8000 }).catch(() => {});          // die Karte zeichnet nach dem Einschalten neu, das hält den Rechner hier kurz auf
     notes = await page.evaluate(() => document.getElementById('k-air-x').textContent);
@@ -176,18 +176,20 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     await still(page);
     const T = () => page.evaluate(() => { const m = window.AlpiNavApp.map, src = id => (m.getSource(id) ? m.getSource(id).serialize().data.features.length : -1);
       return { st: window.AlpiTrails.state(), note: document.querySelector('#trails-box p').textContent, boxes: [document.getElementById('trails-hike').checked, document.getElementById('trails-ferrata').checked],
-        hike: m.getLayer('trails-hike') ? m.getLayoutProperty('trails-hike', 'visibility') || 'visible' : 'fehlt', lines: src('ferrata'), pts: src('ferrata-pt'), route: src('trails-route'),
+        hike: m.getLayer('trails-hike') ? m.getLayoutProperty('trails-hike', 'visibility') || 'visible' : 'fehlt', vt: m.getLayer('trails-vt-hiking') ? m.getLayoutProperty('trails-vt-hiking', 'visibility') || 'visible' : 'fehlt',
+        lines: src('ferrata'), pts: src('ferrata-pt'), route: src('trails-route'),
         row: (() => { const r = document.querySelector('#trails-box .trail-route'); return r.hidden ? null : r.innerText.replace(/\s+/g, ' ').trim(); })() }; });
     let t = await T();
-    check('Wanderwege und Klettersteige sind beim Start aus und holen nichts', !t.st.hike && !t.st.ferrata && t.hike === 'fehlt' && t.lines === -1 && !t.boxes[0] && !t.boxes[1] && !log.requests.hike && !log.requests.ferrata && /Beide Ebenen sind ausgeschaltet/.test(t.note), [t, log.requests]);
+    check('Wanderwege und Klettersteige sind eingeschaltet, holen in der Luft aber nichts', t.st.hike && t.st.ferrata && t.boxes[0] && t.boxes[1] && t.hike === 'fehlt' && t.vt === 'fehlt' && t.lines === -1 &&
+      !log.requests.hike && !log.requests.ferrata && !log.requests.vt && !log.requests.huts, [t, log.requests]);
 
     // ---------- Suchfenster ----------
     await page.click('#search');
     await page.waitForTimeout(250);
     let s = await find(page, '');
-    const cats = await page.evaluate(() => Array.from(document.querySelectorAll('#search-cats button')).map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join('|'));
-    check('Ein Klick ins Suchfeld öffnet das Fenster mit den Arten von Treffern', s.open && await page.isVisible('#search-win') && cats === 'Alles*|Orte|Flugplätze|Gipfel, Pässe, Seen|Flugrouten|Wandern|Webcams|Karte und App', cats);
-    check('Ohne Eingabe stehen Anregungen da', s.heads.join() === 'Zum Ausprobieren' && s.options.map(o => o.name).join('|') === 'LSZB|Gotthard|Säntis|Via Alpina|Klettersteig|Luftbild|46.5 8.2', s.options.map(o => o.name));
+    const cats = () => page.evaluate(() => Array.from(document.querySelectorAll('#search-cats button')).filter(b => !b.hidden).map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join('|'));
+    check('Ein Klick ins Suchfeld öffnet das Fenster mit den Arten von Treffern, in der Luft ohne Wandern', s.open && await page.isVisible('#search-win') && (await cats()) === 'Alles*|Orte|Flugplätze|Gipfel, Pässe, Seen|Flugrouten|Webcams|Karte und App', await cats());
+    check('Ohne Eingabe stehen Anregungen fürs Fliegen da', s.heads.join() === 'Zum Ausprobieren' && s.options.map(o => o.name).join('|') === 'LSZB|Gotthard|Säntis|Luftbild|46.5 8.2', s.options.map(o => o.name));
     await pick(page, 'Gotthard');
     s = await find(page, await page.inputValue('#search'));
     const by = cat => s.options.filter(o => o.cat === cat).map(o => o.name);
@@ -210,18 +212,36 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     check('Koordinaten in Grad: Enter führt hin und öffnet die Auskunft zum Ort', /^Koordinaten/.test(s.options[0].sub) && Math.abs(at.lng - 8.2) < 0.05 && Math.abs(at.lat - 46.5) < 0.05 && /Gesuchter Punkt/i.test(p || '') && /LV95/.test(p) && !(await page.evaluate(() => window.AlpiSearch.state().open)), [s.options[0], at, p]);
     await page.evaluate(() => window.AlpiNavApp.closePopup());
 
+    // in der Luft gibt es keine Schalter fürs Wandern
+    s = await find(page, 'wander');
+    check('In der Luft findet «wander» keinen Schalter der Wanderwege', !s.options.some(o => o.cat === 'app' && o.name === 'Wanderwege'), s.options.map(o => o.cat + ':' + o.name));
+    await page.keyboard.press('Escape');
+
+    // ---------- zu Fuss ----------
+    await page.evaluate(() => window.AlpiNavApp.setMode('fuss'));
+    await page.waitForFunction(() => window.AlpiTrails.state().state === 'ready', null, { timeout: 20000 }).catch(() => {});
+    await page.click('#search');
+    await page.waitForTimeout(250);
+    s = await find(page, '');
+    check('Zu Fuss: Wandern statt Flugplätzen und Flugrouten, Anregungen fürs Wandern', (await cats()) === 'Alles*|Orte|Gipfel, Pässe, Seen|Wandern|Webcams|Karte und App' &&
+      s.options.slice(-7).map(o => o.name).join('|') === 'Säntis|Gotthard|Via Alpina|Hütte|Klettersteig|Luftbild|46.5 8.2', [await cats(), s.options.map(o => o.name)]);
     // Schalter der Karte im Suchfenster (aus der Übersicht, damit die Wanderwege zu weit weg sind)
     await jump(page, { center: [8.2, 46.8], zoom: 7.6, pitch: 0, bearing: 0 });
     s = await find(page, 'wander');
-    check('«wander» findet den Schalter der Wanderwege, er steht auf «aus»', s.options.some(o => o.cat === 'app' && o.name === 'Wanderwege'), s.options.map(o => o.cat + ':' + o.name));
+    check('«wander» findet den Schalter der Wanderwege, er steht auf «ein»', s.options.some(o => o.cat === 'app' && o.name === 'Wanderwege'), s.options.map(o => o.cat + ':' + o.name));
     const state = name => page.evaluate(n => { const li = Array.from(document.querySelectorAll('#search-results li[role="option"]')).find(x => x.querySelector('.r-name').textContent === n), st = li && li.querySelector('.r-state'); return st ? st.textContent + (st.classList.contains('on') ? '*' : '') : null; }, name);
     const before = await state('Wanderwege');
     await pick(page, 'Wanderwege');
     await page.waitForTimeout(300);
     t = await T();
-    check('Ein Klick schaltet die Ebene ein, das Fenster bleibt offen und zeigt den neuen Stand', before === 'aus' && (await state('Wanderwege')) === 'ein*' && t.st.hike && t.boxes[0] && t.hike === 'visible' && (await page.evaluate(() => window.AlpiSearch.state().open)), [before, await state('Wanderwege'), t.st]);
+    const off = await state('Wanderwege');
+    check('Ein Klick schaltet die Ebene aus, das Fenster bleibt offen und zeigt den neuen Stand', before === 'ein*' && off === 'aus' && !t.st.hike && !t.boxes[0] && t.vt === 'none' && (await page.evaluate(() => window.AlpiSearch.state().open)), [before, off, t.st, t.vt]);
+    await pick(page, 'Wanderwege');
+    await page.waitForTimeout(300);
+    t = await T();
+    check('Noch ein Klick schaltet sie wieder ein', (await state('Wanderwege')) === 'ein*' && t.st.hike && t.boxes[0] && t.vt === 'visible', [await state('Wanderwege'), t.st, t.vt]);
     const hint = await page.evaluate(() => ({ text: document.getElementById('notice').hidden ? '' : document.getElementById('notice-text').textContent, kind: window.AlpiNavApp.noticeKind() }));
-    check('Zu weit weg für die Wanderwege: ein Hinweis sagt es', /Wanderwege erscheinen, sobald man näher heranzoomt/.test(hint.text) && hint.kind === 'trails' && /sobald man näher heranzoomt/.test(t.note), [hint, t.note]);
+    check('Zu weit weg für die Wanderwege: nach dem Einschalten sagt es ein Hinweis', /Wanderwege erscheinen, sobald man näher heranzoomt/.test(hint.text) && hint.kind === 'trails' && /sobald man näher heranzoomt/.test(t.note), [hint, t.note]);
 
     // Wanderroute von Wanderland Schweiz
     s = await find(page, 'via');
@@ -235,7 +255,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     t = await T();
     const fit = await page.evaluate(() => { const b = window.AlpiNavApp.map.getBounds(); return b.contains([9.5, 47.05]) && b.contains([7.2, 46.4]); });
     check('Die Wanderroute erscheint als Linie, die Karte zeigt sie ganz', t.st.route && t.st.route.id === '1.01' && t.st.route.title === 'Via Alpina' && t.st.route.nr === '1' && t.st.route.km > 170 && t.st.route.km < 230 && t.route === 1 && fit && log.requests['wanderland-route'] === 1, [t.st.route, t.route, fit]);
-    check('Im Reiter «Karte» steht sie mit Länge und lässt sich ausblenden', /^Via Alpina\s*Wanderroute 1 · \d+,\d km\s*Zeigen\s*Ausblenden$/.test(t.row || ''), t.row);
+    check('Im Reiter «Wandern» steht sie mit Länge und lässt sich ausblenden', /^Via Alpina\s*Wanderroute 1, \d+ km(, ca\. [\d’]+ m Aufstieg, \d+ h( \d+ min)?)?\s*Zeigen\s*Ausblenden$/.test(t.row || ''), t.row);
     check('Mit Wanderwegen und Wanderroute: alle Ebenen am Boden in einem Stapel', (await stacks(page)) === '1,1', await stacks(page));
     await shot(page, 'c3-wanderroute');
     await click(page, '#trails-box .trail-route .btn.ghost');
@@ -243,14 +263,14 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     check('«Ausblenden» nimmt die Route wieder weg', !t.st.route && t.route === 0 && t.row === null, [t.st.route, t.route]);
 
     // Wanderwege aus der Nähe
-    const hike0 = log.requests.hike || 0;
     await jump(page, { center: [8.05, 46.62], zoom: 10.4, pitch: 0, bearing: 0 });
     t = await T();
     const hint2 = await page.evaluate(() => ({ shown: !document.getElementById('notice').hidden, kind: window.AlpiNavApp.noticeKind() }));
-    check('Aus der Nähe lädt die Karte das Wanderwegnetz von swisstopo, der Hinweis ist weg', (log.requests.hike || 0) - hike0 >= 4 && /gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg/.test(t.note) && !(hint2.shown && hint2.kind === 'trails') && !t.st.wms, [log.requests.hike, t.note, hint2]);
+    check('Aus der Nähe lädt die Karte das Wanderwegnetz von swisstopo als Vektordaten, der Hinweis ist weg', log.requests.vt >= 2 && !log.requests.hike && /einen Weg antippen zeigt Länge, Höhenmeter und Wanderzeit/.test(t.note) && !(hint2.shown && hint2.kind === 'trails') && !t.st.raster && !t.st.wms,
+      [log.requests, t.note, hint2]);
     await click(page, '#trails-hike');
     t = await T();
-    check('Schalter aus: die Wanderwege sind weg, und so gemerkt', !t.st.hike && t.hike === 'none' && (await stored(page, 'trails')).hike === false, t.st);
+    check('Schalter aus: die Wanderwege sind weg, und so gemerkt', !t.st.hike && t.vt === 'none' && (await stored(page, 'trails')).hike === false, [t.st, t.vt]);
 
     // Klettersteige
     s = await find(page, 'klettersteig');
@@ -317,9 +337,8 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
 
     // Dienste fallen aus
     {
-      const { browser, page, log } = await open({ mapterhorn: 'aws', ferrata: false, wanderlandRoute: false, hikeWmts: false });
+      const { browser, page, log } = await open({ mapterhorn: 'aws', ferrata: false, wanderlandRoute: false, hikeWmts: false, vt: false, store: { mode: { mode: 'fuss', ask: false } } });
       await still(page);
-      await click(page, '#trails-ferrata');
       await page.waitForFunction(() => window.AlpiTrails.state().state === 'error', null, { timeout: 30000 }).catch(() => {});
       let t = await page.evaluate(() => ({ st: window.AlpiTrails.state(), note: document.querySelector('#trails-box p').textContent, cls: document.querySelector('#trails-box p').className }));
       check('Klettersteige nicht abrufbar: die Karte läuft, der Hinweis sagt es', t.st.ferrata && t.st.state === 'error' && t.st.count === 0 && /Die Klettersteige sind im Moment nicht abrufbar/.test(t.note) && /bad/.test(t.cls), t);
@@ -328,11 +347,10 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
       check('Wanderroute nicht abrufbar: ein Hinweis statt einer Linie', ok === false && /Die Wanderroute ist im Moment nicht abrufbar/.test(note), [ok, note]);
       await page.evaluate(() => window.AlpiNavApp.notice(''));
       await jump(page, { center: [8.05, 46.62], zoom: 10.4, pitch: 0, bearing: 0 });
-      await click(page, '#trails-hike');
       await page.waitForFunction(() => window.AlpiTrails.state().wms, null, { timeout: 30000 }).catch(() => {});
       await still(page);
       t = await page.evaluate(() => window.AlpiTrails.state());
-      check('Fällt der Kacheldienst der Wanderwege aus, liefert der Kartendienst (WMS) dieselbe Ebene', t.wms && log.requests.hike >= 6 && log.requests.wms >= 4, [t, log.requests.hike, log.requests.wms]);
+      check('Ohne Vektordaten das Kartenbild; fällt auch dessen Kacheldienst aus, liefert der Kartendienst (WMS) dieselbe Ebene', t.raster && t.wms && log.requests.vt >= 6 && log.requests.hike >= 6 && log.requests.wms >= 4, [t, log.requests]);
       noErrors(log, 'Ausfall der Dienste: keine Fehler ausser den abgewiesenen Abfragen');
       await browser.close();
     }
@@ -360,7 +378,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     await page.tap('#tab-more');
     await page.waitForTimeout(250);
     const more = await page.evaluate(() => { const m = document.getElementById('more-menu'), r = m.getBoundingClientRect(); return { hidden: m.hidden, items: Array.from(m.querySelectorAll('[role="menuitem"]')).map(b => b.textContent.trim()).join('|'), in: r.left >= 0 && r.right <= window.innerWidth && r.bottom <= document.querySelector('.rail').getBoundingClientRect().top + 1 }; });
-    check('Handy: «Mehr» zeigt Karte, Konto, Info und die Darstellung, über der Leiste', !more.hidden && more.items === 'Karte und Ebenen|Konto und gespeicherte Routen|Info und Quellen|Hell oder dunkel' && more.in, more);
+    check('Handy: «Mehr» zeigt Flugschulen, Karte, Konto, Info und die Darstellung, über der Leiste', !more.hidden && more.items === 'Flugschulen|Karte und Ebenen|Konto und gespeicherte Routen|Info und Quellen|Hell oder dunkel' && more.in, more);
     await page.tap('#more-menu [data-go="karte"]');
     await page.waitForTimeout(400);
     const tab = await page.evaluate(() => ({ tab: window.AlpiNavApp.settings.tab, panel: !document.getElementById('panel').classList.contains('closed'), menu: document.getElementById('more-menu').hidden, on: document.getElementById('tab-more').classList.contains('on'),

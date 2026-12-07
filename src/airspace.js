@@ -70,7 +70,7 @@
   /* Im Fenster eines angeklickten Punkts die Lufträume darüber zeigen */
   var seq = 0;
   L.on('popup-position', function (info, node) {
-    if (!usable() || !L.inSwitzerlandBox(info.lon, info.lat)) return;
+    if (!usable() || !L.inSwitzerlandBox(info.lon, info.lat) || (app.mode && app.mode() !== 'luft')) return;          // zu Fuss keine Lufträume
     var box = node.querySelector('.pop-extra'); if (!box) return;
     var asp = el('div', { class: 'asp' }, [el('span', { class: 'muted', text: 'Lufträume werden abgefragt …' })]);
     box.appendChild(asp);

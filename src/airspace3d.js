@@ -203,7 +203,7 @@
     });
     return { meshes: lids.done().concat(walls.done()), lines: lines, foot: foot };
   }
-  function visible() { return usable() && prefs.on && state === 'ready' && !!app.dem(); }
+  function visible() { return usable() && prefs.on && state === 'ready' && !!app.dem() && (!app.mode || app.mode() === 'luft'); }          // zu Fuss keine Lufträume
   /* In der Übersicht bleiben die Körper weg: dort wären sie nur ein Gewirr von Kanten. Sie erscheinen, sobald man hineinzoomt. */
   var FROM_ZOOM = 6.3, drawn = false;
   function near() { return map.getZoom() >= FROM_ZOOM; }
@@ -310,7 +310,7 @@
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Lufträume in 3D.' : !app.dem() ? 'Ohne 3D-Gelände werden die Lufträume nicht als Körper gezeigt.' : !prefs.on ? '' :
       state === 'loading' ? 'Die Lufträume werden geladen …' : state === 'error' ? error :
-      state === 'ready' ? n + ' von ' + feats.length + ' Lufträumen des BAZL, Stand ' + L.localDay(loadedAt) + '. Flugflächen mit Normdruck umgerechnet. Massgebend sind ICAO-Karte, VFR Manual und DABS.' + (error ? ' ' + error : '') : '';
+      state === 'ready' ? n + ' von ' + feats.length + ' Lufträumen des BAZL, Stand ' + L.localDay(loadedAt) + ' Flugflächen mit Normdruck umgerechnet. Massgebend sind ICAO-Karte, VFR Manual und DABS.' + (error ? ' ' + error : '') : '';
   }
   function buildUi() {
     var host = L.$('airspace3d-box'); if (!host) return;
@@ -350,6 +350,7 @@
       if (near() !== drawn) sync(); else if (drawn) M.style('airspace', { opacity: opacityFor(map.getZoom()) });
     });
     L.on('flying', function () { setTimeout(function () { if (visible() && drawn) M.style('airspace', { opacity: opacityFor(map.getZoom()) }); placeLabels(true); }, 0); });
+    L.on('mode', function () { sync(); placeLabels(true); });
     L.on('map-click', function (ev) {
       if (ev.handled || ev.feature) return;
       var f = hitAt(ev.point);

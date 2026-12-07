@@ -1,10 +1,13 @@
 /* AlpiNav – Wandern und Klettern (window.AlpiTrails).
  *
- * Zwei Ebenen, die erst erscheinen, wenn man sie einschaltet:
- *  - Wanderwege: das Wanderwegnetz von swisstopo (swissTLM3D) als Kartenbild: gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg.
- *  - Klettersteige: Wege mit highway=via_ferrata aus OpenStreetMap über die Overpass-Schnittstelle, mit Name und Schwierigkeit.
- * Dazu die Wanderrouten von Wanderland Schweiz (ASTRA und SchweizMobil, über geo.admin.ch) für das Suchfenster: suchen und als Linie zeigen.
- * Die Liste der Klettersteige bleibt eine Woche im Browser. Das Aufbereiten der Antwort ist reine Rechnung und läuft auch unter Node. */
+ * Zu Fuss zeigt die Karte das Wanderwegnetz von swisstopo mit den drei Kategorien der Signalisation: gelb Wanderweg, weiss-rot-weiss
+ * Bergwanderweg, weiss-blau-weiss Alpinwanderweg. Die Linien kommen als Vektordaten aus der Basiskarte von swisstopo (Ebene
+ * «transportation», Merkmal sac_scale). So lässt sich jeder Abschnitt antippen: AlpiNav rechnet Länge, Höhenmeter, höchsten Punkt und
+ * Wanderzeit aus der Linie und dem Gelände. Zwei Punkte im Netz ergeben eine geplante Wanderung, den kürzesten Weg auf den gewählten
+ * Kategorien. Antwortet der Vektordienst nicht, zeigt das Kartenbild der Wanderwege von swisstopo das Netz, dann ohne diese Angaben.
+ * Dazu Klettersteige aus OpenStreetMap (Overpass) und die Wanderrouten von Wanderland Schweiz (ASTRA und SchweizMobil, über
+ * geo.admin.ch) für das Suchfenster. Netz, Abschnitte, kürzester Weg, Höhenmeter und Wanderzeit sind reine Rechnung und laufen auch
+ * unter Node. */
 (function (root, factory) {
   'use strict';
   var node = typeof module === 'object' && module.exports;
@@ -13,6 +16,16 @@
 })(typeof self !== 'undefined' ? self : this, function (root, L) {
   'use strict';
   var QUERY = '[out:json][timeout:60];area(3600051701)->.ch;way["highway"="via_ferrata"](area.ch);out tags geom qt;';          // 3600051701: die Schweiz
+  var RAD = Math.PI / 180;
+
+  /* Die drei Kategorien der Wanderwege, wie die Wegweiser sie zeigen, mit der ungefähren Stufe der SAC-Wanderskala */
+  var KINDS = [
+    { id: 'hiking', name: 'Wanderweg', marks: 'gelb', sac: 'T1', color: '#f2b100', layer: 'trails-vt-hiking' },
+    { id: 'mountain_hiking', name: 'Bergwanderweg', marks: 'weiss-rot-weiss', sac: 'T2 bis T3', color: '#d71f2e', layer: 'trails-vt-mountain' },
+    { id: 'alpine_hiking', name: 'Alpinwanderweg', marks: 'weiss-blau-weiss', sac: 'T4 bis T6', color: '#1f56c9', layer: 'trails-vt-alpine' }
+  ];
+  var KIND = {};
+  KINDS.forEach(function (k, i) { k.rank = i; KIND[k.id] = k; });
 
   function r5(v) { return Math.round(v * 1e5) / 1e5; }
   function lengthKm(pts) { var d = 0; for (var i = 1; i < pts.length; i++) d += L.hav(pts[i - 1], pts[i]); return d; }
@@ -59,17 +72,441 @@
       return { id: g.id, osm: g.osm, name: g.name, scale: g.scale, km: Math.round(g.km * 100) / 100, lon: r5(g.mid[0]), lat: r5(g.mid[1]), parts: g.parts };
     });
   }
+  function linesOf(geometry) {
+    return !geometry ? [] : geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : [];
+  }
   function lineLength(geometry) {          // Länge einer Linie oder mehrerer Linien in km
-    var lines = !geometry ? [] : geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : [], km = 0;
-    lines.forEach(function (l) { if (Array.isArray(l) && l.length > 1) km += lengthKm(l); });
+    var km = 0;
+    linesOf(geometry).forEach(function (l) { if (Array.isArray(l) && l.length > 1) km += lengthKm(l); });
     return km;
   }
   function bboxOf(geometry) {
-    var lines = !geometry ? [] : geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : [], b = [180, 90, -180, -90];
-    lines.forEach(function (l) { (l || []).forEach(function (c) { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[0]); b[3] = Math.max(b[3], c[1]); }); });
+    var b = [180, 90, -180, -90];
+    linesOf(geometry).forEach(function (l) { (l || []).forEach(function (c) { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[0]); b[3] = Math.max(b[3], c[1]); }); });
     return b[0] <= b[2] ? b : null;
   }
-  var api = { QUERY: QUERY, normalize: normalize, scaleOf: scaleOf, lengthKm: lengthKm, lineLength: lineLength, bboxOf: bboxOf };
+
+  /* ---------- Vektorkacheln lesen (Mapbox Vector Tile, Protobuf) ----------
+   * Für die geplante Wanderung holt AlpiNav die Kacheln selber, unabhängig vom Kartenausschnitt. Gelesen wird nur, was gebraucht wird. */
+  function Pbf(buf) { this.b = buf; this.p = 0; }
+  Pbf.prototype.varint = function () {
+    var b = this.b, v = 0, s = 1, c;
+    do { c = b[this.p++]; v += (c & 0x7f) * s; s *= 128; } while (c >= 0x80 && this.p < b.length);
+    return v;
+  };
+  Pbf.prototype.skip = function (w) {
+    if (w === 0) this.varint();
+    else if (w === 1) this.p += 8;
+    else if (w === 2) this.p += this.varint();
+    else if (w === 5) this.p += 4;
+    else throw new Error('Kachel nicht lesbar');
+  };
+  var utf8 = typeof TextDecoder === 'function' ? new TextDecoder('utf-8') : null;
+  Pbf.prototype.string = function () {
+    var n = this.varint(), s = this.p; this.p += n;
+    if (utf8) return utf8.decode(this.b.subarray(s, this.p));
+    var out = ''; for (var i = s; i < this.p; i++) out += String.fromCharCode(this.b[i]);
+    return out;
+  };
+  function zz(n) { return n % 2 ? -(n + 1) / 2 : n / 2; }
+  function readValue(pb, end) {
+    var v = null, dv;
+    while (pb.p < end) {
+      var tag = pb.varint(), f = Math.floor(tag / 8), w = tag & 7;
+      if (f === 1 && w === 2) v = pb.string();
+      else if (f === 2 && w === 5) { dv = new DataView(pb.b.buffer, pb.b.byteOffset + pb.p, 4); v = dv.getFloat32(0, true); pb.p += 4; }
+      else if (f === 3 && w === 1) { dv = new DataView(pb.b.buffer, pb.b.byteOffset + pb.p, 8); v = dv.getFloat64(0, true); pb.p += 8; }
+      else if ((f === 4 || f === 5) && w === 0) v = pb.varint();
+      else if (f === 6 && w === 0) v = zz(pb.varint());
+      else if (f === 7 && w === 0) v = !!pb.varint();
+      else pb.skip(w);
+    }
+    return v;
+  }
+  function readLayer(pb, end, want) {
+    var name = '', keys = [], values = [], spans = [], extent = 4096, n, e;
+    while (pb.p < end) {
+      var tag = pb.varint(), f = Math.floor(tag / 8), w = tag & 7;
+      if (f === 1 && w === 2) { name = pb.string(); if (want && want.indexOf(name) < 0) return null; }
+      else if (f === 2 && w === 2) { n = pb.varint(); spans.push([pb.p, pb.p + n]); pb.p += n; }
+      else if (f === 3 && w === 2) keys.push(pb.string());
+      else if (f === 4 && w === 2) { n = pb.varint(); e = pb.p + n; values.push(readValue(pb, e)); pb.p = e; }
+      else if (f === 5 && w === 0) extent = pb.varint();
+      else pb.skip(w);
+    }
+    if (want && want.indexOf(name) < 0) return null;
+    var features = spans.map(function (r) {
+      pb.p = r[0];
+      var tags = [], type = 0, geom = null;
+      while (pb.p < r[1]) {
+        var tag = pb.varint(), f = Math.floor(tag / 8), w = tag & 7;
+        if (f === 2 && w === 2) { var k = pb.varint(), stop = pb.p + k; while (pb.p < stop) tags.push(pb.varint()); }
+        else if (f === 3 && w === 0) type = pb.varint();
+        else if (f === 4 && w === 2) { var m = pb.varint(); geom = [pb.p, pb.p + m]; pb.p += m; }
+        else pb.skip(w);
+      }
+      var props = {};
+      for (var i = 0; i + 1 < tags.length; i += 2) if (keys[tags[i]] !== undefined) props[keys[tags[i]]] = values[tags[i + 1]];
+      return { type: type, props: props, geom: geom };
+    });
+    return { name: name, extent: extent, features: features, pb: pb };
+  }
+  /* Kachel lesen: { Ebene: { extent, features: [{ type, props, geom }] } }; want: nur diese Ebenen */
+  function decodeMvt(buf, want) {
+    var pb = new Pbf(buf instanceof Uint8Array ? buf : new Uint8Array(buf)), out = {};
+    while (pb.p < pb.b.length) {
+      var tag = pb.varint();
+      if (Math.floor(tag / 8) === 3 && (tag & 7) === 2) {
+        var len = pb.varint(), end = pb.p + len, layer = readLayer(pb, end, want);
+        if (layer) out[layer.name] = layer;
+        pb.p = end;
+      } else pb.skip(tag & 7);
+    }
+    return out;
+  }
+  /* Linien eines Objekts in Kachelkoordinaten (0 bis extent) */
+  function geomLines(layer, f) {
+    var pb = layer.pb, lines = [], cur = null, x = 0, y = 0, cmd = 0, count = 0;
+    if (!f.geom) return lines;
+    pb.p = f.geom[0];
+    while (pb.p < f.geom[1]) {
+      if (count === 0) { var c = pb.varint(); cmd = c & 7; count = Math.floor(c / 8); if (!count) continue; }
+      count--;
+      if (cmd === 1 || cmd === 2) {
+        x += zz(pb.varint()); y += zz(pb.varint());
+        if (cmd === 1) { if (cur && cur.length > 1) lines.push(cur); cur = [[x, y]]; } else if (cur) cur.push([x, y]);
+      } else if (cmd === 7) { if (cur && cur.length) cur.push(cur[0].slice()); }
+    }
+    if (cur && cur.length > 1) lines.push(cur);
+    return lines;
+  }
+
+  /* Eine Linie (Mercator 0..1) auf ein Rechteck beschneiden. Kacheln liefern ihre Linien mit einem Rand über die Kachel hinaus: ohne
+   * Beschneiden läge jedes Stück an der Kachelgrenze doppelt im Netz, und die Abschnitte endeten dort. */
+  function clipMerc(pts, x0, y0, x1, y1) {
+    var out = [], cur = null;
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t0 = 0, t1 = 1, ok = true;
+      var P = [-dx, dx, -dy, dy], Q = [a[0] - x0, x1 - a[0], a[1] - y0, y1 - a[1]];
+      for (var k = 0; k < 4 && ok; k++) {
+        if (P[k] === 0) { if (Q[k] < 0) ok = false; }
+        else {
+          var r = Q[k] / P[k];
+          if (P[k] < 0) { if (r > t1) ok = false; else if (r > t0) t0 = r; } else { if (r < t0) ok = false; else if (r < t1) t1 = r; }
+        }
+      }
+      if (!ok) { if (cur) { out.push(cur); cur = null; } continue; }
+      var pa = t0 > 0 ? [a[0] + dx * t0, a[1] + dy * t0] : a, pb = t1 < 1 ? [a[0] + dx * t1, a[1] + dy * t1] : b;
+      if (cur && t0 > 0) { out.push(cur); cur = null; }
+      if (!cur) cur = [pa];
+      cur.push(pb);
+      if (t1 < 1) { out.push(cur); cur = null; }
+    }
+    if (cur) out.push(cur);
+    return out.filter(function (l) { return l.length > 1 && (l.length > 2 || l[0][0] !== l[1][0] || l[0][1] !== l[1][1]); });
+  }
+  function toLonLat(m) { return [L.unmercX(m[0]), L.unmercY(m[1])]; }
+  /* Linie in Länge/Breite auf die Kachel z/x/y beschneiden */
+  function clipToTile(coords, z, x, y) {
+    var n = Math.pow(2, z);
+    return clipMerc(coords.map(function (c) { return [L.mercX(c[0]), L.mercY(c[1])]; }), x / n, y / n, (x + 1) / n, (y + 1) / n)
+      .map(function (l) { return l.map(toLonLat); });
+  }
+  /* Wanderwege einer gelesenen Kachel als Stücke { coords, kind }, auf die Kachel beschnitten */
+  function tileLines(layer, z, x, y) {
+    var out = [];
+    if (!layer) return out;
+    var n = Math.pow(2, z), ext = layer.extent || 4096;
+    layer.features.forEach(function (f) {
+      var kind = f.props.sac_scale;
+      if (f.type !== 2 || !KIND[kind]) return;
+      geomLines(layer, f).forEach(function (l) {
+        var m = l.map(function (p) { return [(x + p[0] / ext) / n, (y + p[1] / ext) / n]; });
+        clipMerc(m, x / n, y / n, (x + 1) / n, (y + 1) / n).forEach(function (c) { out.push({ coords: c.map(toLonLat), kind: kind }); });
+      });
+    });
+    return out;
+  }
+  /* Kacheln der Stufe z, die ein Rechteck [W, S, O, N] decken */
+  function tilesFor(b, z) {
+    var n = Math.pow(2, z), out = [];
+    var x0 = Math.floor(L.mercX(b[0]) * n), x1 = Math.floor(L.mercX(b[2]) * n), y0 = Math.floor(L.mercY(b[3]) * n), y1 = Math.floor(L.mercY(b[1]) * n);
+    for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) out.push([z, x, y]);
+    return out;
+  }
+
+  /* ---------- Netz der Wanderwege ----------
+   * Aus den Stücken wird ein Netz: Knoten sind die Enden der Stücke und Punkte, die mehrere Stücke teilen (Verzweigungen). Kanten sind
+   * die Linien dazwischen. Enden, die bis auf wenige Meter an einen anderen Weg reichen (Kachelgrenzen, vereinfachte Linien), werden
+   * angeschlossen. Gerechnet wird in Metern in einer ebenen Näherung um die mittlere Breite. */
+  var SNAP_M = 6, CELL_M = 60, KEY_M = 0.25;
+  function graph(pieces, opts) {
+    opts = opts || {};
+    var snap = opts.snap || SNAP_M, lat0 = 0, cnt = 0;
+    pieces.forEach(function (p) { if (p.coords.length) { lat0 += p.coords[0][1]; cnt++; } });
+    lat0 = cnt ? lat0 / cnt : 46.8;
+    var kx = 111320 * Math.cos(lat0 * RAD), ky = 110574;
+    var P = function (c) { return [c[0] * kx, c[1] * ky]; };
+    var key = function (c) { return Math.round(c[0] * kx / KEY_M) + ':' + Math.round(c[1] * ky / KEY_M); };
+    // wie oft jeder Punkt vorkommt: Enden zählen doppelt, damit sie immer Knoten sind
+    var count = {};
+    pieces.forEach(function (p) {
+      var seen = {}, cs = p.coords, last = cs.length - 1;
+      cs.forEach(function (c, i) {
+        var k = key(c), w = i === 0 || i === last || seen[k] ? 2 : 1;
+        seen[k] = true; count[k] = (count[k] || 0) + w;
+      });
+    });
+    var nodes = [], nodeOf = {}, edges = [], dupe = {}, grid = {};
+    function node(c, k) { var i = nodeOf[k]; if (i === undefined) { i = nodeOf[k] = nodes.length; nodes.push({ c: c, deg: 0, kind: '' }); } return i; }
+    function cell(x, y) { return Math.floor(x / CELL_M) + ':' + Math.floor(y / CELL_M); }
+    function indexEdge(ei) {
+      var pts = edges[ei].pts;
+      for (var i = 1; i < pts.length; i++) {
+        var a = P(pts[i - 1]), b = P(pts[i]);
+        var cx0 = Math.floor(Math.min(a[0], b[0]) / CELL_M), cx1 = Math.floor(Math.max(a[0], b[0]) / CELL_M);
+        var cy0 = Math.floor(Math.min(a[1], b[1]) / CELL_M), cy1 = Math.floor(Math.max(a[1], b[1]) / CELL_M);
+        for (var cx = cx0; cx <= cx1; cx++) for (var cy = cy0; cy <= cy1; cy++) (grid[cx + ':' + cy] = grid[cx + ':' + cy] || []).push([ei, i - 1]);
+      }
+    }
+    function addEdge(a, b, pts, kind) {
+      var km = lengthKm(pts);
+      if (a === b && km < 0.002) return -1;
+      var dk = (a < b ? a + '-' + b : b + '-' + a) + ':' + Math.round(km * 200);          // dieselbe Kante zweimal (5 m genau)
+      if (dupe[dk]) return -1;
+      dupe[dk] = true;
+      edges.push({ a: a, b: b, pts: pts, km: km, kind: kind, live: true });
+      nodes[a].deg++; nodes[b].deg++; nodes[a].kind = nodes[a].kind || kind; nodes[b].kind = nodes[b].kind || kind;
+      indexEdge(edges.length - 1);
+      return edges.length - 1;
+    }
+    pieces.forEach(function (p) {
+      var cs = p.coords; if (cs.length < 2) return;
+      var k0 = key(cs[0]), start = node(cs[0], k0), pts = [cs[0]], prev = k0;
+      for (var i = 1; i < cs.length; i++) {
+        var k = key(cs[i]);
+        if (k === prev && i < cs.length - 1) continue;          // doppelter Punkt
+        if (k !== prev) pts.push(cs[i]);
+        prev = k;
+        if (count[k] >= 2 || i === cs.length - 1) {
+          var b = node(cs[i], k);
+          if (pts.length > 1) addEdge(start, b, pts, p.kind);
+          start = b; pts = [cs[i]];
+        }
+      }
+    });
+    function closest(pxy, maxM, skip) {          // nächster Punkt auf einer lebenden Kante
+      var best = null, r = Math.ceil(maxM / CELL_M), cx = Math.floor(pxy[0] / CELL_M), cy = Math.floor(pxy[1] / CELL_M), seen = {};
+      for (var dx = -r; dx <= r; dx++) for (var dy = -r; dy <= r; dy++) {
+        var list = grid[(cx + dx) + ':' + (cy + dy)]; if (!list) continue;
+        for (var j = 0; j < list.length; j++) {
+          var ei = list[j][0], si = list[j][1], e = edges[ei], sk = ei + '/' + si;
+          if (!e.live || seen[sk] || (skip && skip(e))) continue;
+          seen[sk] = true;
+          var a = P(e.pts[si]), b = P(e.pts[si + 1]), vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy;
+          var t = l2 ? Math.max(0, Math.min(1, ((pxy[0] - a[0]) * vx + (pxy[1] - a[1]) * vy) / l2)) : 0;
+          var qx = a[0] + vx * t - pxy[0], qy = a[1] + vy * t - pxy[1], d = Math.sqrt(qx * qx + qy * qy);
+          if (d <= maxM && (!best || d < best.d)) best = { e: ei, si: si, t: t, d: d };
+        }
+      }
+      return best;
+    }
+    function split(ei, si, t) {          // Kante an einem Punkt teilen, gibt den neuen Knoten
+      var e = edges[ei], c = L.mix(e.pts[si], e.pts[si + 1], t);
+      if (si === 0 && t <= 1e-9) return e.a;
+      if (si === e.pts.length - 2 && t >= 1 - 1e-9) return e.b;
+      var m = nodes.length; nodes.push({ c: c, deg: 0, kind: e.kind });
+      e.live = false; nodes[e.a].deg--; nodes[e.b].deg--;
+      delete dupe[(e.a < e.b ? e.a + '-' + e.b : e.b + '-' + e.a) + ':' + Math.round(e.km * 200)];
+      addEdge(e.a, m, e.pts.slice(0, si + 1).concat([c]), e.kind);
+      addEdge(m, e.b, [c].concat(e.pts.slice(si + 1)), e.kind);
+      return m;
+    }
+    // lose Enden anschliessen: an einen nahen Knoten oder mitten in eine nahe Kante
+    var loose = []; nodes.forEach(function (n, i) { if (n.deg === 1) loose.push(i); });
+    loose.forEach(function (ni) {
+      var n = nodes[ni]; if (n.deg !== 1) return;
+      var pxy = P(n.c), hit = closest(pxy, snap, function (e) { return e.a === ni || e.b === ni; });
+      if (!hit) return;
+      var e = edges[hit.e], target, da = (function () { var q = P(nodes[e.a].c); return Math.hypot(q[0] - pxy[0], q[1] - pxy[1]); })(),
+        db = (function () { var q = P(nodes[e.b].c); return Math.hypot(q[0] - pxy[0], q[1] - pxy[1]); })();
+      if (da <= hit.d + 1) target = e.a; else if (db <= hit.d + 1) target = e.b; else target = split(hit.e, hit.si, hit.t);
+      if (target === ni) return;
+      addEdge(ni, target, [n.c, nodes[target].c], n.kind);
+    });
+    var adj = nodes.map(function () { return []; });
+    edges.forEach(function (e, i) { if (!e.live) return; adj[e.a].push({ e: i, to: e.b }); if (e.b !== e.a) adj[e.b].push({ e: i, to: e.a }); });
+    return { nodes: nodes, edges: edges, adj: adj, P: P, closest: closest, lat0: lat0 };
+  }
+  function kindOk(opts) {
+    var ks = opts && opts.kinds;
+    if (!ks) return function () { return true; };
+    return function (k) { return ks.indexOf(k) >= 0; };
+  }
+  /* Nächster Punkt des Netzes bei lon/lat, höchstens maxM Meter entfernt: { e, si, t, c, d, along (km ab Anfang der Kante) } */
+  function nearest(g, lon, lat, maxM, opts) {
+    var ok = kindOk(opts), hit = g.closest(g.P([lon, lat]), maxM, function (e) { return !ok(e.kind); });
+    if (!hit) return null;
+    var e = g.edges[hit.e], c = L.mix(e.pts[hit.si], e.pts[hit.si + 1], hit.t), along = 0;
+    for (var i = 1; i <= hit.si; i++) along += L.hav(e.pts[i - 1], e.pts[i]);
+    along += L.hav(e.pts[hit.si], c);
+    return { e: hit.e, si: hit.si, t: hit.t, c: c, d: hit.d, along: along };
+  }
+  function oriented(e, from) { return e.a === from ? e.pts : e.pts.slice().reverse(); }
+  /* Abschnitt um einen Treffer: weiter über Knoten, an denen nur dieser Weg weitergeht, bis zur nächsten Verzweigung, zu einem Ende oder
+   * dorthin, wo die Kategorie wechselt. { pts, km, kind, at (km bis zum Treffer) } */
+  function section(g, hit, opts) {
+    var ok = kindOk(opts), E = g.edges, e0 = E[hit.e], kind = e0.kind, used = {};
+    used[hit.e] = true;
+    function walk(n, from) {
+      var out = [];
+      for (var guard = 0; guard < 20000; guard++) {
+        var ways = g.adj[n].filter(function (r) { return ok(E[r.e].kind); });
+        if (ways.length !== 2) break;
+        var next = ways[0].e === from ? ways[1] : ways[1].e === from ? ways[0] : null;
+        if (!next || used[next.e] || E[next.e].kind !== kind) break;
+        used[next.e] = true; out.push({ e: next.e, from: n }); from = next.e; n = next.to;
+      }
+      return out;
+    }
+    var back = walk(e0.a, hit.e), fwd = walk(e0.b, hit.e), pts = [], at = 0;
+    function add(list) { if (pts.length) list = list.slice(1); Array.prototype.push.apply(pts, list); }
+    for (var i = back.length - 1; i >= 0; i--) { var eb = E[back[i].e]; add(oriented(eb, eb.a === back[i].from ? eb.b : eb.a)); at += eb.km; }
+    add(e0.pts); at += hit.along;
+    fwd.forEach(function (s) { add(oriented(E[s.e], s.from)); });
+    return { pts: pts, km: lengthKm(pts), kind: kind, at: at };
+  }
+  /* Kürzester Weg von Treffer A nach Treffer B (Dijkstra), nur über Wege der erlaubten Kategorien.
+   * { pts, km, parts: [{ kind, km }] } oder null */
+  function route(g, A, B, opts) {
+    var ok = kindOk(opts), E = g.edges, N = g.nodes.length, S = N, T = N + 1;
+    var ea = E[A.e], eb = E[B.e];
+    if (!ok(ea.kind) || !ok(eb.kind)) return null;
+    var dist = [], prev = [], via = [], done = [], heap = [];
+    for (var i = 0; i < N + 2; i++) { dist.push(Infinity); prev.push(-1); via.push(-1); done.push(false); }
+    function push(n, d) {
+      heap.push([d, n]); var k = heap.length - 1;
+      while (k > 0) { var p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; var t = heap[p]; heap[p] = heap[k]; heap[k] = t; k = p; }
+    }
+    function pop() {
+      var top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last; var k = 0;
+        for (;;) {
+          var l = 2 * k + 1, r = l + 1, m = k;
+          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (m === k) break;
+          var t = heap[m]; heap[m] = heap[k]; heap[k] = t; k = m;
+        }
+      }
+      return top;
+    }
+    function relax(n, d, from, edge) { if (d < dist[n]) { dist[n] = d; prev[n] = from; via[n] = edge; push(n, d); } }
+    dist[S] = 0; push(S, 0);
+    while (heap.length) {
+      var it = pop(), u = it[1];
+      if (done[u] || it[0] > dist[u]) continue;
+      done[u] = true;
+      if (u === T) break;
+      if (u === S) { relax(ea.a, A.along, S, -2); relax(ea.b, ea.km - A.along, S, -3); continue; }
+      if (u === eb.a) relax(T, dist[u] + B.along, u, -4);
+      if (u === eb.b) relax(T, dist[u] + eb.km - B.along, u, -5);
+      g.adj[u].forEach(function (r) { if (ok(E[r.e].kind)) relax(r.to, dist[u] + E[r.e].km, u, r.e); });
+    }
+    var direct = A.e === B.e ? Math.abs(B.along - A.along) : Infinity;
+    if (direct === Infinity && dist[T] === Infinity) return null;
+    var pts, parts;
+    if (direct <= dist[T]) {
+      var mid = A.along <= B.along ? ea.pts.slice(A.si + 1, B.si + 1) : ea.pts.slice(B.si + 1, A.si + 1).reverse();
+      pts = [A.c].concat(mid, [B.c]); parts = [{ kind: ea.kind, km: direct }];
+    } else {
+      var chain = [], n = T;
+      while (n !== S && n >= 0) { chain.push({ n: n, via: via[n], from: prev[n] }); n = prev[n]; }
+      chain.reverse();
+      pts = []; parts = [];
+      var add = function (list, kind) {
+        var km = lengthKm(list);
+        if (pts.length) list = list.slice(1);
+        Array.prototype.push.apply(pts, list);
+        var last = parts[parts.length - 1];
+        if (last && last.kind === kind) last.km += km; else parts.push({ kind: kind, km: km });
+      };
+      chain.forEach(function (s) {
+        if (s.via === -2) add([A.c].concat(ea.pts.slice(0, A.si + 1).reverse()), ea.kind);          // von A zum Anfang der Kante
+        else if (s.via === -3) add([A.c].concat(ea.pts.slice(A.si + 1)), ea.kind);                  // von A zum Ende der Kante
+        else if (s.via === -4) add(eb.pts.slice(0, B.si + 1).concat([B.c]), eb.kind);               // vom Anfang der Kante zu B
+        else if (s.via === -5) add(eb.pts.slice(B.si + 1).reverse().concat([B.c]), eb.kind);        // vom Ende der Kante zu B
+        else add(oriented(E[s.via], s.from), E[s.via].kind);
+      });
+    }
+    return { pts: pts, km: lengthKm(pts), parts: parts.filter(function (q) { return q.km >= 0.005; }) };
+  }
+
+  /* ---------- Höhenmeter und Wanderzeit ---------- */
+  function resample(pts, step) {          // Punkte alle step km entlang der Linie
+    var out = [pts[0]], dist = [0], acc = 0, next = step;
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i], s = L.hav(a, b);
+      while (s > 0 && acc + s >= next) { out.push(L.mix(a, b, (next - acc) / s)); dist.push(next); next += step; }
+      acc += s;
+    }
+    if (acc - dist[dist.length - 1] > 1e-6) { out.push(pts[pts.length - 1]); dist.push(acc); }
+    return { pts: out, dist: dist, km: acc };
+  }
+  /* Auf- und Abstieg mit einer Schwelle: kleine Wellen des Geländemodells zählen nicht */
+  function climb(h, H) {
+    var up = 0, down = 0, ref = h[0];
+    for (var i = 1; i < h.length; i++) {
+      var d = h[i] - ref;
+      if (d >= H) { up += d; ref = h[i]; } else if (d <= -H) { down -= d; ref = h[i]; }
+    }
+    return { up: up, down: down };
+  }
+  /* Wanderzeit nach DIN 33466: 4 km/h in der Ebene, 300 Höhenmeter pro Stunde bergauf, 500 bergab; die kleinere der beiden Zeiten
+   * zählt halb dazu */
+  function walkHours(km, up, down) {
+    var h = km / 4, v = up / 300 + down / 500;
+    return Math.max(h, v) + Math.min(h, v) / 2;
+  }
+  function measure(dist, elev) {
+    var n = dist.length, h = [], known = [];
+    for (var i = 0; i < n; i++) { var v = elev && elev[i]; h.push(v === null || v === undefined || !isFinite(v) ? null : +v); if (h[i] !== null) known.push(i); }
+    var km = n ? dist[n - 1] : 0;
+    if (!known.length) return { km: km, up: null, down: null, max: null, min: null, start: null, end: null, hours: km / 4, back: km / 4, profile: null, complete: 0 };
+    for (var j = 0; j < n; j++) {          // Lücken auffüllen
+      if (h[j] !== null) continue;
+      var lo = -1, hi = -1;
+      for (var a = j - 1; a >= 0; a--) if (h[a] !== null) { lo = a; break; }
+      for (var b = j + 1; b < n; b++) if (elev[b] !== null && elev[b] !== undefined && isFinite(elev[b])) { hi = b; break; }
+      h[j] = lo < 0 ? +elev[hi] : hi < 0 ? h[lo] : h[lo] + (elev[hi] - h[lo]) * (dist[j] - dist[lo]) / ((dist[hi] - dist[lo]) || 1);
+    }
+    var s = h.map(function (v, k) { return k === 0 || k === n - 1 ? v : (h[k - 1] + v + h[k + 1]) / 3; });
+    var c = climb(s, 3), max = -Infinity, min = Infinity;
+    s.forEach(function (v) { if (v > max) max = v; if (v < min) min = v; });
+    var up = Math.round(c.up), down = Math.round(c.down);
+    return { km: km, up: up, down: down, max: Math.round(max), min: Math.round(min), start: Math.round(s[0]), end: Math.round(s[n - 1]),
+      hours: walkHours(km, up, down), back: walkHours(km, down, up), profile: { dist: dist, elev: s }, complete: known.length / n };
+  }
+  /* Dieselbe Messung in der Gegenrichtung */
+  function reverseMeasure(m) {
+    if (!m) return m;
+    var r = Object.assign({}, m, { up: m.down, down: m.up, start: m.end, end: m.start, hours: m.back, back: m.hours });
+    if (m.profile) r.profile = { dist: m.profile.dist.map(function (d) { return m.km - d; }).reverse(), elev: m.profile.elev.slice().reverse() };
+    return r;
+  }
+  function hoursText(h) {          // auf 5 Minuten, wie auf den Wegweisern
+    if (h === null || h === undefined || !isFinite(h)) return '';
+    var m = Math.max(5, Math.round(h * 12) * 5);
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  }
+  function kmText(km) { return km < 1 ? L.int(Math.round(km * 100) * 10) + ' m' : L.dec(km, km < 10 ? 1 : 0) + ' km'; }
+  function kindText(id) { var k = KIND[id]; return k ? k.name + ' (' + k.marks + ')' : 'Wanderweg'; }
+
+  var api = { QUERY: QUERY, KINDS: KINDS, normalize: normalize, scaleOf: scaleOf, lengthKm: lengthKm, lineLength: lineLength, bboxOf: bboxOf,
+    decodeMvt: decodeMvt, geomLines: geomLines, tileLines: tileLines, clipToTile: clipToTile, tilesFor: tilesFor,
+    graph: graph, nearest: nearest, section: section, route: route,
+    resample: resample, climb: climb, walkHours: walkHours, measure: measure, reverseMeasure: reverseMeasure, hoursText: hoursText, kmText: kmText };
   if (!root.document) return api;
 
   /* ================= Anzeige im Browser ================= */
@@ -77,26 +514,70 @@
   var ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
   var HIKE_WMTS = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-wanderwege/default/current/3857/{z}/{x}/{y}.png';
   var HIKE_WMS = 'https://wms.geo.admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image%2Fpng&TRANSPARENT=true&LAYERS=ch.swisstopo.swisstlm3d-wanderwege&STYLES=&CRS=EPSG%3A3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}';
+  var VT_URL = [0, 1, 2, 3, 4].map(function (i) { return 'https://vectortiles' + i + '.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/'; });
   var FIND = 'https://api3.geo.admin.ch/rest/services/ech/MapServer/find?layer=ch.astra.wanderland&searchField=chmobil_title&returnGeometry=false&contains=true&searchText=';
   var FEATURE = 'https://api3.geo.admin.ch/rest/services/ech/MapServer/ch.astra.wanderland/';
-  var REG = 'KlokanTech Noto Sans Regular';
-  var KEEP_MS = 7 * 24 * 3600000, VERSION = 1, HIKE_FROM = 9, FERRATA_FROM = 7.5;
+  var REG = 'KlokanTech Noto Sans Regular', BOLD = 'KlokanTech Noto Sans Bold', WALK = '#0E7C86';
+  var KEEP_MS = 7 * 24 * 3600000, VERSION = 1, VT_FROM = 10, RASTER_FROM = 9, FERRATA_FROM = 7.5, PLAN_MAX_TILES = 30;
+  var EMPTY = { type: 'FeatureCollection', features: [] };
   var saved = store.get('trails', {}) || {};
-  var prefs = { hike: saved.hike === true, ferrata: saved.ferrata === true };          // beide Ebenen sind aus, bis man sie einschaltet
+  // zu Fuss sind Wanderwege und Klettersteige an, bis man sie ausschaltet; in der Luft zeigt die Karte sie ohnehin nicht
+  var prefs = { hike: saved.hike !== false, ferrata: saved.ferrata !== false, kinds: {} };
+  KINDS.forEach(function (k) { prefs.kinds[k.id] = !(saved.kinds && saved.kinds[k.id] === false); });
   var app = null, map = null, ui = {}, list = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, loading = null;
-  var hike = { errors: 0, ok: false, wms: false, bound: false }, route = null, routeBusy = false, hinted = false;
+  var hike = { errors: 0, ok: false, wms: false, bound: false }, route0 = null, routeBusy = false, hinted = false, hintSeen = false;
+  var sel = null, selSeq = 0;
+  var planSaved = store.get('hike-plan', {}) || {};
+  var plan = { a: planSaved.a || null, b: planSaved.b || null, res: null, busy: false, err: '', seq: 0 };
 
   function savePrefs() { store.set('trails', prefs); }
   function usable() { return !!app && !app.artifact; }
+  function foot() { return !app || !app.mode || app.mode() === 'fuss'; }
+  function toFoot() { if (app && app.mode && app.mode() !== 'fuss' && app.setMode) app.setMode('fuss'); }
   function before() { return map.getLayer('route-glow') ? 'route-glow' : undefined; }          // unter den Routenlinien, im Stapel der Ebenen auf dem Gelände
+  function symbolsUnder() { return ['lake-labels', 'places'].filter(function (l) { return map.getLayer(l); })[0]; }
+  function kindsOn() { return KINDS.filter(function (k) { return prefs.kinds[k.id]; }).map(function (k) { return k.id; }); }
+  function vtFailed() { var s = app.vtState ? app.vtState() : null; return !s || s.failed; }
+  function raster() { return prefs.hike && vtFailed(); }          // nur das Kartenbild, wenn die Vektordaten fehlen
 
-  /* ---------- Wanderwege ---------- */
+  /* ---------- Wanderwege aus den Vektordaten ---------- */
+  function vtFilter(ids) {
+    return ['all', ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false], ['in', ['get', 'sac_scale'], ['literal', ids]]];
+  }
+  function widths(a, b, c) { return ['interpolate', ['linear'], ['zoom'], 10, a, 13, b, 16, c]; }
+  function addVt() {
+    if (map.getLayer('trails-vt-casing')) return true;
+    var src = app.swisstopoVt ? app.swisstopoVt() : null;
+    if (!src) return false;
+    var base = { type: 'line', source: src, 'source-layer': 'transportation', minzoom: VT_FROM };
+    var under = map.getLayer('trails-plan-casing') ? 'trails-plan-casing' : before();          // unter der geplanten Wanderung
+    map.addLayer({ id: 'trails-sel-halo', type: 'line', source: 'trails-sel', layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': WALK, 'line-opacity': 0.42, 'line-width': widths(10, 15, 22), 'line-blur': 2 } }, under);
+    map.addLayer(Object.assign({}, base, { id: 'trails-vt-casing', filter: vtFilter(kindsOn()), layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': ['match', ['get', 'sac_scale'], 'hiking', 'rgba(96,66,0,0.6)', 'rgba(255,255,255,0.96)'], 'line-width': widths(3, 5.2, 8.6) } }), under);
+    KINDS.forEach(function (k) {
+      map.addLayer(Object.assign({}, base, { id: k.layer, filter: vtFilter([k.id]),
+        layout: { 'line-join': 'round', 'line-cap': k.id === 'alpine_hiking' ? 'butt' : 'round' },
+        paint: Object.assign({ 'line-color': k.color, 'line-width': widths(1.5, 2.9, 5) }, k.id === 'alpine_hiking' ? { 'line-dasharray': [2.2, 1.3] } : {}) }), under);
+      if (app.extraHit) app.extraHit.push(k.layer);
+    });
+    return true;
+  }
+  function vtVisibility() {
+    if (!map.getLayer('trails-vt-casing')) return;
+    var on = prefs.hike && !raster(), ids = kindsOn();
+    map.setFilter('trails-vt-casing', vtFilter(ids));
+    map.setLayoutProperty('trails-vt-casing', 'visibility', on && ids.length ? 'visible' : 'none');
+    KINDS.forEach(function (k) { map.setLayoutProperty(k.layer, 'visibility', on && prefs.kinds[k.id] ? 'visible' : 'none'); });
+  }
+
+  /* ---------- Kartenbild der Wanderwege, falls die Vektordaten nicht kommen ---------- */
   function hikeSpec(url) {
     return { type: 'raster', tiles: [url], tileSize: 256, minzoom: 8, maxzoom: 17, bounds: [5.9, 45.8, 10.52, 47.83],
       attribution: 'Wanderwege: © <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>' };
   }
   function hikeLayer() {
-    map.addLayer({ id: 'trails-hike', type: 'raster', source: 'trails-hike', minzoom: HIKE_FROM, layout: { visibility: prefs.hike ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 150 } }, before());
+    map.addLayer({ id: 'trails-hike', type: 'raster', source: 'trails-hike', minzoom: RASTER_FROM, layout: { visibility: raster() ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 150 } }, before());
   }
   function addHike() {
     if (map.getSource('trails-hike')) return;
@@ -121,10 +602,302 @@
       hikeLayer();
     } catch (err) { /* die Ebene bleibt leer, die Karte läuft weiter */ }
   }
-  function hikeHint() {          // eingeschaltet, aber zu weit weg: sagen, warum nichts zu sehen ist
-    var far = prefs.hike && map.getZoom() < HIKE_FROM;
-    if (far && !hinted) { hinted = true; app.notice('Die Wanderwege erscheinen, sobald man näher heranzoomt.', 'trails'); }
+  function hikeFrom() { return raster() ? RASTER_FROM : VT_FROM; }
+  function hikeHint() {          // eingeschaltet, aber zu weit weg: einmal sagen, warum nichts zu sehen ist (wieder nach dem Einschalten)
+    var far = prefs.hike && foot() && map.getZoom() < hikeFrom();
+    if (far && !hinted && !hintSeen) { hinted = true; hintSeen = true; app.notice('Die Wanderwege erscheinen, sobald man näher heranzoomt.', 'trails'); }
     else if (!far && hinted) { hinted = false; if (app.noticeKind && app.noticeKind() === 'trails') app.notice(''); }
+  }
+
+  /* ---------- Eigene Linien: gewählter Abschnitt, geplante Wanderung ---------- */
+  function addOwn() {
+    if (map.getSource('trails-sel')) return;
+    map.addSource('trails-sel', { type: 'geojson', data: EMPTY });
+    map.addSource('trails-plan', { type: 'geojson', data: EMPTY });
+    map.addSource('trails-plan-pt', { type: 'geojson', data: EMPTY });
+    map.addLayer({ id: 'trails-plan-casing', type: 'line', source: 'trails-plan', layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-opacity': 0.95, 'line-width': widths(5.5, 8, 11.5) } }, before());
+    map.addLayer({ id: 'trails-plan-line', type: 'line', source: 'trails-plan', layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': WALK, 'line-width': widths(3, 4.6, 7) } }, before());
+    var under = symbolsUnder();
+    map.addLayer({ id: 'trails-plan-pts', type: 'circle', source: 'trails-plan-pt',
+      paint: { 'circle-radius': 10, 'circle-color': ['match', ['get', 'l'], 'A', WALK, '#0F172A'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.4 } }, under);
+    map.addLayer({ id: 'trails-plan-lbl', type: 'symbol', source: 'trails-plan-pt',
+      layout: { 'text-field': ['get', 'l'], 'text-font': [BOLD], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true },
+      paint: { 'text-color': '#ffffff' } }, under);
+    if (app.extraHit) app.extraHit.push('trails-plan-line');
+  }
+  function showSel(pts) {
+    if (!map.getSource('trails-sel')) return;
+    map.getSource('trails-sel').setData(pts && pts.length > 1 ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: pts }, properties: {} }] } : EMPTY);
+  }
+
+  /* ---------- Netz aus der Karte (angetippter Abschnitt) oder aus eigenen Kacheln (geplante Wanderung) ---------- */
+  function mapPieces() {
+    var src = app.swisstopoVt ? app.swisstopoVt() : null;
+    if (!src || !map.getSource(src)) return [];
+    var feats = [];
+    try { feats = map.querySourceFeatures(src, { sourceLayer: 'transportation', filter: vtFilter(kindsOn()) }); } catch (e) { return []; }
+    var want = Math.max(0, Math.min(14, Math.floor(map.getZoom()))), zs = {};
+    feats.forEach(function (f) { if (f._z !== undefined) zs[f._z] = (zs[f._z] || 0) + 1; });
+    var have = Object.keys(zs).map(Number), z = zs[want] ? want : have.length ? Math.max.apply(null, have) : undefined;
+    var pieces = [];
+    feats.forEach(function (f) {
+      if (f._z !== z) return;
+      var kind = f.properties && f.properties.sac_scale;
+      if (!KIND[kind]) return;
+      linesOf(f.geometry).forEach(function (l) {
+        if (!l || l.length < 2) return;
+        var parts = f._x !== undefined ? clipToTile(l, f._z, f._x, f._y) : [l];
+        parts.forEach(function (p) { pieces.push({ coords: p, kind: kind }); });
+      });
+    });
+    return pieces;
+  }
+  var tileCache = {}, tileOrder = [];
+  function tilePieces(z, x, y) {
+    var k = z + '/' + x + '/' + y;
+    if (tileCache[k]) return tileCache[k];
+    var url = VT_URL[(x + y) % VT_URL.length] + k + '.pbf';          // dieselbe Adresse wie die Karte, damit der Browser die Kachel schon hat
+    var p = L.fetchRaw(url, 25000).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      return tileLines(decodeMvt(new Uint8Array(buf), ['transportation']).transportation, z, x, y);
+    }, function (e) {
+      if (e && (e.status === 404 || e.status === 204)) return [];          // ausserhalb der Daten: keine Wege
+      throw e;
+    });
+    tileCache[k] = p; tileOrder.push(k);
+    p.catch(function () { if (tileCache[k] === p) delete tileCache[k]; });
+    while (tileOrder.length > 120) delete tileCache[tileOrder.shift()];
+    return p;
+  }
+  function boxAround(a, b) {
+    var span = L.hav([a.lon, a.lat], [b.lon, b.lat]), m = Math.max(1.2, span * 0.3), lat = (a.lat + b.lat) / 2;
+    var dLat = m / 110.574, dLon = m / (111.32 * Math.cos(lat * RAD));
+    return [Math.min(a.lon, b.lon) - dLon, Math.min(a.lat, b.lat) - dLat, Math.max(a.lon, b.lon) + dLon, Math.max(a.lat, b.lat) + dLat];
+  }
+  function netForBox(box) {
+    var tiles = null;
+    for (var z = 13; z >= 11; z--) { var t = tilesFor(box, z); if (t.length <= PLAN_MAX_TILES) { tiles = t; break; } }
+    if (!tiles) return Promise.reject(new Error('Start und Ziel liegen zu weit auseinander. Wähle zwei Punkte, die höchstens rund 40 km auseinanderliegen.'));
+    return Promise.all(tiles.map(function (t) { return tilePieces(t[0], t[1], t[2]); })).then(function (all) {
+      var pieces = [];
+      all.forEach(function (p) { Array.prototype.push.apply(pieces, p); });
+      return graph(pieces);
+    });
+  }
+  function metersPerPixel(lat) { return 40075016.686 * Math.cos(lat * RAD) / (512 * Math.pow(2, map.getZoom())); }
+  function heights(pts) {
+    var D = root.AlpiDem;
+    if (!D || !D.ready()) return Promise.resolve(pts.map(function () { return null; }));
+    return D.many(pts, { fine: true });
+  }
+  function measureLine(pts) {          // Höhenmeter entlang einer Linie: Punkte alle 20 m, bei langen Linien weniger
+    var km = lengthKm(pts), s = resample(pts, Math.max(0.02, km / 1500));
+    return heights(s.pts).then(function (h) { return measure(s.dist, h); });
+  }
+
+  /* ---------- Angetippter Abschnitt ---------- */
+  function nearName(lon, lat) {          // «bei Grindelwald»: nächster Ort, Gipfel, Pass oder nächste Hütte bis 3 km
+    var best = null, d0 = 3, D = app.data || {};
+    ['places', 'peaks', 'passes'].forEach(function (k) {
+      (D[k] || []).forEach(function (p) { var d = L.hav([lon, lat], [p.lon, p.lat]); if (d < d0) { d0 = d; best = p.name; } });
+    });
+    var H = root.AlpiHuts && root.AlpiHuts.list ? root.AlpiHuts.list() : [];
+    H.forEach(function (h) { var d = L.hav([lon, lat], [h.lon, h.lat]); if (d < Math.min(d0, 1.5)) { d0 = d; best = h.name; } });
+    return best || '';
+  }
+  function factRows(m, kind, extra) {
+    var rows = [];
+    if (kind) rows.push(['Kategorie', kindText(kind)], ['Schwierigkeit', 'SAC-Wanderskala ' + KIND[kind].sac]);
+    rows.push(['Länge', kmText(m ? m.km : 0)]);
+    if (m && m.up !== null) {
+      rows.push(['Aufstieg / Abstieg', L.int(m.up) + ' m / ' + L.int(m.down) + ' m']);
+      rows.push(['Höchster Punkt', app.elevBoth(m.max)]);
+      rows.push(['Tiefster Punkt', app.elevBoth(m.min)]);
+      rows.push(['Wanderzeit', hoursText(m.hours) + (Math.abs(m.back - m.hours) >= 5 / 60 ? ', in der Gegenrichtung ' + hoursText(m.back) : '')]);
+    } else if (extra) rows.push(['Höhenmeter', extra]);
+    return rows;
+  }
+  function fillRows(dl, rows) {
+    L.clear(dl);
+    rows.forEach(function (r) { if (r && r[1]) { dl.appendChild(el('dt', { text: r[0] })); dl.appendChild(el('dd', { text: r[1] })); } });
+  }
+  /* Höhenprofil als kleine Grafik, Beschriftung darunter als Text */
+  function profileNode(m, cls) {
+    if (!m || !m.profile) return null;
+    var W = 300, H = 64, d = m.profile.dist, h = m.profile.elev, lo = m.min, hi = m.max, span = Math.max(40, hi - lo), base = lo - span * 0.12, top = hi + span * 0.08;
+    var x = function (v) { return (v / (m.km || 1)) * W; }, y = function (v) { return H - (v - base) / (top - base) * H; };
+    var line = '';
+    for (var i = 0; i < d.length; i++) line += (i ? 'L' : 'M') + x(d[i]).toFixed(1) + ',' + y(h[i]).toFixed(1);
+    var svg = L.svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', class: 'hp-svg', 'aria-hidden': 'true' });
+    svg.appendChild(L.svgEl('path', { class: 'hp-area', d: line + 'L' + W + ',' + H + 'L0,' + H + 'Z' }));
+    svg.appendChild(L.svgEl('path', { class: 'hp-line', d: line, 'vector-effect': 'non-scaling-stroke' }));
+    return el('figure', { class: 'hike-prof' + (cls ? ' ' + cls : ''), role: 'img', 'aria-label': 'Höhenprofil: von ' + L.int(m.start) + ' m auf ' + L.int(m.end) + ' m, höchster Punkt ' + L.int(m.max) + ' m' }, [
+      svg,
+      el('figcaption', { class: 'hp-t' }, [el('span', { text: L.int(m.start) + ' m' }), el('span', { text: 'höchster Punkt ' + L.int(m.max) + ' m' }), el('span', { text: L.int(m.end) + ' m' })])
+    ]);
+  }
+  function openSection(lngLat) {
+    if (!usable() || !map.getLayer('trails-vt-casing') || raster()) return false;
+    var pieces = mapPieces(); if (!pieces.length) return false;
+    var g = graph(pieces), hit = nearest(g, lngLat.lng, lngLat.lat, Math.max(8, 14 * metersPerPixel(lngLat.lat)), { kinds: kindsOn() });
+    if (!hit) return false;
+    var sec = section(g, hit, { kinds: kindsOn() }), my = ++selSeq, at = { lng: hit.c[0], lat: hit.c[1] };
+    sel = { sec: sec, at: at, m: null };
+    showSel(sec.pts);
+    var near = nearName(at.lng, at.lat);
+    var node = app.popNode('Wanderweg-Abschnitt', KIND[sec.kind].name + (near ? ' bei ' + near : ''), factRows({ km: sec.km, up: null }, sec.kind, 'werden berechnet …'),
+      'Abschnitt bis zur nächsten Verzweigung. Wegnetz: swisstopo. Zeit nach DIN 33466, ohne Pausen.');
+    var dl = node.querySelector('dl'), extra = node.querySelector('.pop-extra'), acts = node.querySelector('.pop-actions');
+    var bA = el('button', { type: 'button', class: 'btn', text: 'Start hier' }), bB = el('button', { type: 'button', class: 'btn', text: 'Ziel hier' });
+    bA.addEventListener('click', function () { planEnd('a', at); app.closePopup(); });
+    bB.addEventListener('click', function () { planEnd('b', at); app.closePopup(); });
+    acts.appendChild(bA); acts.appendChild(bB);
+    app.openPopup(at, node, 8);
+    L.emit('trails', 'section', true);
+    measureLine(sec.pts).then(function (m) {
+      if (my !== selSeq) return;
+      if (m.start !== null && m.end !== null && m.start > m.end) { m = reverseMeasure(m); sec.pts.reverse(); }          // vom tieferen Ende aus gesehen
+      sel.m = m;
+      fillRows(dl, factRows(m, sec.kind, m.up === null ? 'Gelände nicht verfügbar' : ''));
+      if (m.up !== null) { var f = profileNode(m); if (f) extra.appendChild(f); }
+      L.emit('trails', 'measured', true);
+    });
+    return true;
+  }
+  function clearSel() { selSeq++; sel = null; showSel(null); }
+
+  /* ---------- Geplante Wanderung ---------- */
+  function savePlan() { store.set('hike-plan', { a: plan.a, b: plan.b }); }
+  function planEnd(which, lngLat) {
+    if (which !== 'a' && which !== 'b') return;
+    var lon = lngLat.lng !== undefined ? lngLat.lng : lngLat.lon;
+    plan[which] = { lon: r5(lon), lat: r5(lngLat.lat), name: lngLat.name || nearName(lon, lngLat.lat) };
+    plan.res = null; plan.err = '';
+    savePlan(); clearSel();
+    if (plan.a && plan.b) computePlan();
+    else {
+      drawPlan(); renderPlan();
+      app.notice(which === 'a' ? 'Start gesetzt. Tippe jetzt einen Wanderweg beim Ziel an und wähle «Ziel hier».' : 'Ziel gesetzt. Tippe jetzt einen Wanderweg beim Start an und wähle «Start hier».', 'trails-plan');
+    }
+    if (app.setTab && app.wide && app.wide()) app.setTab('wandern', { keep: true });
+    L.emit('trails', 'plan', !!(plan.a && plan.b));
+  }
+  function computePlan() {
+    var my = ++plan.seq, a = plan.a, b = plan.b;
+    plan.busy = true; plan.err = ''; plan.res = null;
+    drawPlan(); renderPlan();
+    if (app.noticeKind && app.noticeKind() === 'trails-plan') app.notice('');
+    if (!usable() || vtFailed()) { plan.busy = false; plan.err = 'Das Wegnetz von swisstopo ist im Moment nicht abrufbar.'; renderPlan(); return Promise.resolve(false); }
+    var ks = kindsOn();
+    if (!ks.length) { plan.busy = false; plan.err = 'Alle Kategorien sind ausgeschaltet: schalte unten mindestens eine ein.'; renderPlan(); return Promise.resolve(false); }
+    return netForBox(boxAround(a, b)).then(function (g) {
+      if (my !== plan.seq) return null;
+      var A = nearest(g, a.lon, a.lat, 250, { kinds: ks }), B = nearest(g, b.lon, b.lat, 250, { kinds: ks });
+      if (!A) throw new Error('Beim Start liegt kein Wanderweg der gewählten Kategorien.');
+      if (!B) throw new Error('Beim Ziel liegt kein Wanderweg der gewählten Kategorien.');
+      var r = route(g, A, B, { kinds: ks });
+      if (!r) throw new Error('Zwischen Start und Ziel gibt es keinen durchgehenden Weg auf den gewählten Kategorien.');
+      return measureLine(r.pts).then(function (m) { r.m = m; return r; });
+    }).then(function (r) {
+      if (my !== plan.seq || !r) return false;
+      plan.res = r; plan.busy = false;
+      drawPlan(); renderPlan(); fitPlan();
+      if (!app.wide()) app.notice('Wanderung: ' + kmText(r.km) + ', ' + hoursText(r.m.hours) + (r.m.up !== null ? ', ' + L.int(r.m.up) + ' m Aufstieg' : '') + '. Einzelheiten im Reiter «Wandern».', 'trails-plan');          // am Handy ist das Bedienfeld zu
+      L.emit('trails', 'planned', true);
+      return true;
+    }, function (e) {
+      if (my !== plan.seq) return false;
+      plan.busy = false;
+      plan.err = e && /^[A-ZÄÖÜ][a-zäöü]/.test(e.message || '') && / /.test(e.message) ? e.message : 'Das Wegnetz ist im Moment nicht abrufbar' + (e && e.message ? ' (' + e.message + ')' : '') + '.';
+      drawPlan(); renderPlan();
+      L.emit('trails', 'planned', false);
+      return false;
+    });
+  }
+  function clearPlan() {
+    plan.seq++; plan.a = null; plan.b = null; plan.res = null; plan.err = ''; plan.busy = false;
+    savePlan(); drawPlan(); renderPlan();
+    if (app.noticeKind && app.noticeKind() === 'trails-plan') app.notice('');
+    L.emit('trails', 'plan', false);
+  }
+  function reversePlan() {
+    if (!plan.a && !plan.b) return;
+    var t = plan.a; plan.a = plan.b; plan.b = t;
+    savePlan();
+    if (plan.res) {
+      plan.res = { pts: plan.res.pts.slice().reverse(), km: plan.res.km, parts: plan.res.parts.slice().reverse(), m: reverseMeasure(plan.res.m) };
+      drawPlan(); renderPlan();
+    } else if (plan.a && plan.b) computePlan(); else { drawPlan(); renderPlan(); }
+  }
+  function drawPlan() {
+    if (!map || !map.getSource('trails-plan')) return;
+    map.getSource('trails-plan').setData(plan.res ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: plan.res.pts }, properties: {} }] } : EMPTY);
+    var pts = [];
+    if (plan.a) pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [plan.a.lon, plan.a.lat] }, properties: { l: 'A' } });
+    if (plan.b) pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [plan.b.lon, plan.b.lat] }, properties: { l: 'B' } });
+    map.getSource('trails-plan-pt').setData({ type: 'FeatureCollection', features: pts });
+  }
+  function fitPlan() {
+    var pts = plan.res ? plan.res.pts : [plan.a, plan.b].filter(Boolean).map(function (p) { return [p.lon, p.lat]; });
+    if (!pts.length) return;
+    var b = [180, 90, -180, -90];
+    pts.forEach(function (c) { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[0]); b[3] = Math.max(b[3], c[1]); });
+    var pad = app.panelPadding ? app.panelPadding() : {};
+    app.cam.fit([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 110, right: 70, bottom: app.wide() ? 90 : 150, left: (pad.left || 0) + 60 }, maxZoom: 15 }, 1500);
+  }
+  function partsBar(parts, km) {
+    var bar = el('div', { class: 'hike-kinds-bar', role: 'img', 'aria-label': parts.map(function (p) { return KIND[p.kind].name + ' ' + kmText(p.km); }).join(', ') });
+    var sum = {};
+    parts.forEach(function (p) { sum[p.kind] = (sum[p.kind] || 0) + p.km; });
+    KINDS.forEach(function (k) { if (sum[k.id]) bar.appendChild(el('span', { class: 'hk-' + k.id, style: 'flex:' + (sum[k.id] / (km || 1)).toFixed(4) })); });
+    var legend = el('div', { class: 'hike-kinds-legend small' });
+    KINDS.forEach(function (k) { if (sum[k.id]) legend.appendChild(el('span', {}, [el('i', { class: 'hk-sw hk-' + k.id }), document.createTextNode(k.name + ' ' + kmText(sum[k.id]))])); });
+    return [bar, legend];
+  }
+  function endRow(which) {
+    var p = plan[which], label = which === 'a' ? 'Start' : 'Ziel';
+    var x = el('button', { type: 'button', class: 'icon-btn hp-x', 'aria-label': label + ' entfernen', title: label + ' entfernen' }, [L.icon ? L.icon('close') : document.createTextNode('×')]);
+    x.addEventListener('click', function () { plan[which] = null; plan.res = null; plan.err = ''; plan.seq++; savePlan(); drawPlan(); renderPlan(); });
+    var go = el('button', { type: 'button', class: 'hp-go', title: 'Auf der Karte zeigen' }, [el('b', { text: label }), el('span', { text: p ? (p.name ? 'bei ' + p.name : L.coordText(p.lon, p.lat)) : 'noch nicht gewählt' })]);
+    go.disabled = !p;
+    go.addEventListener('click', function () { if (p) app.flyToPoint(p.lon, p.lat, Math.max(map.getZoom(), 14)); });
+    return el('div', { class: 'hp-end' + (p ? '' : ' empty') }, [el('span', { class: 'hp-dot hp-' + which, text: which === 'a' ? 'A' : 'B' }), go, p ? x : null]);
+  }
+  function renderPlan() {
+    var host = ui.plan; if (!host) return;
+    L.clear(host);
+    host.appendChild(el('div', { class: 'hike-head' }, [el('strong', { text: 'Wanderung planen' }), plan.res ? el('span', { class: 'badge good', text: hoursText(plan.res.m.hours) }) : null]));
+    if (!usable()) { host.appendChild(el('p', { class: 'small muted', text: 'Im Artefakt gibt es kein Wegnetz.' })); return; }
+    if (!plan.a && !plan.b) {
+      host.appendChild(el('p', { class: 'small', text: 'Tippe auf der Karte einen Wanderweg an und wähle «Start hier», dann einen zweiten und «Ziel hier». AlpiNav sucht den kürzesten Weg auf den gewählten Kategorien und rechnet Länge, Höhenmeter und Wanderzeit.' }));
+      return;
+    }
+    host.appendChild(el('div', { class: 'hp-ends' }, [endRow('a'), endRow('b')]));
+    if (plan.busy) host.appendChild(el('p', { class: 'small muted', text: 'Der Weg wird gesucht …' }));
+    if (plan.err) host.appendChild(el('p', { class: 'small bad', text: plan.err }));
+    var r = plan.res;
+    if (r) {
+      var m = r.m, facts = el('dl', { class: 'hike-facts' });
+      var fact = function (k, v) { if (v) { facts.appendChild(el('div', {}, [el('dt', { text: k }), el('dd', { text: v })])); } };
+      fact('Länge', kmText(r.km));
+      fact('Wanderzeit', hoursText(m.hours));
+      if (m.up !== null) { fact('Aufstieg', L.int(m.up) + ' m'); fact('Abstieg', L.int(m.down) + ' m'); fact('Höchster Punkt', L.int(m.max) + ' m'); fact('Gegenrichtung', hoursText(m.back)); }
+      host.appendChild(facts);
+      partsBar(r.parts, r.km).forEach(function (n) { host.appendChild(n); });
+      var f = profileNode(m, 'big'); if (f) host.appendChild(f);
+      var show = el('button', { type: 'button', class: 'btn', text: 'Zeigen' }), rev = el('button', { type: 'button', class: 'btn', text: 'Umkehren' }), del = el('button', { type: 'button', class: 'btn ghost', text: 'Löschen' });
+      show.addEventListener('click', function () { if (!app.wide()) app.setPanel(false); fitPlan(); });
+      rev.addEventListener('click', reversePlan); del.addEventListener('click', clearPlan);
+      host.appendChild(el('div', { class: 'row' }, [show, rev, del]));
+      host.appendChild(el('p', { class: 'small muted', text: 'Zeit nach DIN 33466, ohne Pausen. Höhen aus dem Geländemodell. Vor dem Aufbruch Wegweiser, Wetter und Verhältnisse prüfen.' }));
+    } else if (!plan.busy) {
+      if (!(plan.a && plan.b) && !plan.err) host.appendChild(el('p', { class: 'small muted', text: plan.a ? 'Jetzt einen Wanderweg beim Ziel antippen und «Ziel hier» wählen.' : 'Jetzt einen Wanderweg beim Start antippen und «Start hier» wählen.' }));
+      var row = el('div', { class: 'row' });
+      if (plan.a && plan.b) { var again = el('button', { type: 'button', class: 'btn', text: 'Nochmals suchen' }); again.addEventListener('click', computePlan); row.appendChild(again); }
+      var del2 = el('button', { type: 'button', class: 'btn ghost', text: 'Löschen' }); del2.addEventListener('click', clearPlan); row.appendChild(del2);
+      host.appendChild(row);
+    }
   }
 
   /* ---------- Klettersteige ---------- */
@@ -199,11 +972,10 @@
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.2, 12, 5.6, 15, 8.4] } }, before());
     map.addLayer({ id: 'ferrata-line', type: 'line', source: 'ferrata', minzoom: FERRATA_FROM, layout: { 'line-join': 'round', 'line-cap': 'butt' },
       paint: { 'line-color': '#c2410c', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.7, 12, 3.2, 15, 4.8], 'line-dasharray': [1.5, 0.9] } }, before());
-    var under = ['lake-labels', 'places'].filter(function (l) { return map.getLayer(l); })[0];          // über den Körpern in 3D, unter den Markierungen
     map.addLayer({ id: 'ferrata-sym', type: 'symbol', source: 'ferrata-pt', minzoom: FERRATA_FROM,
       layout: { 'icon-image': 'ferrata', 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.5, 0.66, 11, 0.9, 14, 1.06], 'icon-padding': 2, 'symbol-sort-key': ['get', 'pri'],
         'text-field': ['step', ['zoom'], '', 10.5, ['get', 'label']], 'text-font': [REG], 'text-size': 11.5, 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
-      paint: { 'text-color': '#8a2c06', 'text-halo-color': 'rgba(255,255,255,0.94)', 'text-halo-width': 1.5 } }, under);
+      paint: { 'text-color': '#8a2c06', 'text-halo-color': 'rgba(255,255,255,0.94)', 'text-halo-width': 1.5 } }, symbolsUnder());          // über den Körpern in 3D, unter den Markierungen
     if (app.extraHit) { app.extraHit.push('ferrata-sym'); app.extraHit.push('ferrata-line'); }
   }
   function openFerrata(f, lngLat) {
@@ -220,6 +992,7 @@
   function showFerrata(id) {
     var go = function () {
       var f = byId[id]; if (!f) return false;
+      toFoot();
       if (!prefs.ferrata) setOn('ferrata', true);
       app.flyToPoint(f.lon, f.lat, 13.6);
       setTimeout(function () { openFerrata(f); }, 80);
@@ -250,42 +1023,65 @@
   }
   function addRouteLayers() {
     if (map.getSource('trails-route')) return;
-    map.addSource('trails-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Wanderland: © ASTRA, SchweizMobil' });
+    map.addSource('trails-route', { type: 'geojson', data: EMPTY, attribution: 'Wanderland: © ASTRA, SchweizMobil' });
     map.addLayer({ id: 'trails-route-casing', type: 'line', source: 'trails-route', layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.95, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 4.5, 11, 7, 15, 10] } }, before());
     map.addLayer({ id: 'trails-route-line', type: 'line', source: 'trails-route', layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#15803d', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 2.4, 11, 4, 15, 6] } }, before());
     if (app.extraHit) app.extraHit.push('trails-route-line');
   }
+  function routeRows() {
+    var rows = [], m = route0 && route0.m;
+    if (route0.nr) rows.push(['Route', 'Wanderland Nr. ' + route0.nr]);
+    if (route0.km) rows.push(['Länge', kmText(route0.km)]);
+    if (m && m.up !== null) {
+      rows.push(['Aufstieg / Abstieg', 'ca. ' + L.int(m.up) + ' m / ' + L.int(m.down) + ' m']);
+      rows.push(['Höchster Punkt', app.elevBoth(m.max)]);
+      rows.push(['Wanderzeit', 'ca. ' + hoursText(m.hours) + ' ohne Pausen']);
+    }
+    return rows;
+  }
   function routeInfo(lngLat) {
-    if (!route) return;
-    var rows = [];
-    if (route.nr) rows.push(['Route', 'Wanderland Nr. ' + route.nr]);
-    if (route.km) rows.push(['Länge', L.dec(route.km, 1) + ' km']);
-    var node = app.popNode('Wanderroute', route.title, rows, 'Quelle: Wanderland Schweiz (ASTRA, SchweizMobil) über geo.admin.ch.');
+    if (!route0) return;
+    var node = app.popNode('Wanderroute', route0.title, routeRows(), 'Quelle: Wanderland Schweiz (ASTRA, SchweizMobil) über geo.admin.ch. Höhenmeter und Zeit: AlpiNav, aus dem Geländemodell.');
     var off = el('button', { type: 'button', class: 'btn', text: 'Route ausblenden' });
     off.addEventListener('click', function () { hideRoute(); app.closePopup(); });
     node.appendChild(el('div', { class: 'row' }, [off]));
-    app.openPopup(lngLat || route.at, node, 10);
+    app.openPopup(lngLat || route0.at, node, 10);
   }
   function fitRoute() {
-    if (!route || !route.bbox) return;
-    var b = route.bbox, pad = app.panelPadding();
+    if (!route0 || !route0.bbox) return;
+    var b = route0.bbox, pad = app.panelPadding();
     if (!app.wide()) app.setPanel(false);
     app.cam.fit([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 110, right: 70, bottom: app.wide() ? 90 : 130, left: (pad.left || 0) + 60 }, pitch: 40, bearing: 0, maxZoom: 13.5 }, 1900);
   }
+  function measureRoute(r, g) {          // Höhenmeter und Zeit der Wanderroute, Teil für Teil
+    var lines = linesOf(g).filter(function (l) { return l && l.length > 1; });
+    return Promise.all(lines.map(measureLine)).then(function (ms) {
+      if (route0 !== r) return;
+      var m = { km: 0, up: 0, down: 0, max: -Infinity, min: Infinity, hours: 0, back: 0 };
+      ms.forEach(function (x) {
+        m.km += x.km; m.hours += x.hours; m.back += x.back;
+        if (x.up === null) { m.up = null; return; }
+        if (m.up !== null) { m.up += x.up; m.down += x.down; m.max = Math.max(m.max, x.max); m.min = Math.min(m.min, x.min); }
+      });
+      r.m = m; renderUi(); L.emit('trails', 'route-measured', true);
+    });
+  }
   function showRoute(id, title, nr) {
     if (!usable()) return Promise.resolve(false);
+    toFoot();
     routeBusy = true; renderUi();
     return L.fetchJson(FEATURE + encodeURIComponent(id) + '?geometryFormat=geojson&sr=4326', 25000).then(function (j) {
       var f = j && j.feature, g = f && f.geometry;
       if (!g || (g.type !== 'LineString' && g.type !== 'MultiLineString')) throw new Error('keine Linie');
       var bbox = bboxOf(g); if (!bbox) throw new Error('leer');
       var first = g.type === 'LineString' ? g.coordinates : g.coordinates[0], mid = first[Math.floor(first.length / 2)];
-      route = { id: String(id), title: title || 'Wanderroute', nr: nr || '', km: lineLength(g), bbox: bbox, at: { lng: mid[0], lat: mid[1] } };
+      route0 = { id: String(id), title: title || 'Wanderroute', nr: nr || '', km: lineLength(g), bbox: bbox, at: { lng: mid[0], lat: mid[1] }, m: null };
       addRouteLayers();
-      map.getSource('trails-route').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: g, properties: { id: route.id } }] });
+      map.getSource('trails-route').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: g, properties: { id: route0.id } }] });
       routeBusy = false; renderUi(); fitRoute();
+      measureRoute(route0, g);
       L.emit('trails', 'route', true);
       return true;
     }).catch(function (e) {
@@ -295,8 +1091,8 @@
     });
   }
   function hideRoute() {
-    route = null;
-    if (map.getSource('trails-route')) map.getSource('trails-route').setData({ type: 'FeatureCollection', features: [] });
+    route0 = null;
+    if (map.getSource('trails-route')) map.getSource('trails-route').setData(EMPTY);
     renderUi(); L.emit('trails', 'route', false);
   }
 
@@ -305,8 +1101,11 @@
     if (!app) return;
     renderUi();
     if (!usable()) return;
-    if (prefs.hike || map.getSource('trails-hike')) { addHike(); map.setLayoutProperty('trails-hike', 'visibility', prefs.hike ? 'visible' : 'none'); }
-    if (prefs.ferrata || map.getSource('ferrata')) {
+    var f = foot();
+    if (prefs.hike && f) { addOwn(); addVt(); }
+    if (map.getLayer('trails-vt-casing')) vtVisibility();
+    if ((prefs.hike && f && vtFailed()) || map.getSource('trails-hike')) { addHike(); map.setLayoutProperty('trails-hike', 'visibility', raster() ? 'visible' : 'none'); }
+    if ((prefs.ferrata && f) || map.getSource('ferrata')) {
       addFerrata();
       map.getSource('ferrata').setData(lineData()); map.getSource('ferrata-pt').setData(pointData());
     }
@@ -315,36 +1114,64 @@
   function setOn(kind, on) {
     if (kind !== 'hike' && kind !== 'ferrata') return;
     prefs[kind] = !!on; savePrefs();
-    if (kind === 'ferrata' && prefs.ferrata && state !== 'ready') load(false); else sync();
+    if (kind === 'hike' && !on) { clearSel(); if (app.closePopup) app.closePopup(); }
+    if (kind === 'hike' && on) { hintSeen = false; hinted = false; }
+    if (kind === 'ferrata' && prefs.ferrata && state !== 'ready' && foot()) load(false); else sync();
     L.emit('trails', kind, prefs[kind]);
+  }
+  function setKind(id, on) {
+    if (!KIND[id]) return;
+    prefs.kinds[id] = !!on; savePrefs();
+    clearSel(); sync();
+    if (plan.a && plan.b) computePlan();
+    L.emit('trails', 'kinds', kindsOn());
   }
   function renderUi() {
     if (!ui.box) return;
     ui.hike.checked = prefs.hike; ui.ferrata.checked = prefs.ferrata;
+    KINDS.forEach(function (k) { ui.kinds[k.id].checked = prefs.kinds[k.id]; ui.kinds[k.id].disabled = !prefs.hike || raster(); });
+    ui.kindBox.hidden = !prefs.hike;
     var named = list.filter(function (f) { return !!f.name; }).length, lines = [];
     if (!usable()) lines.push('Im Artefakt gibt es keine Wanderwege und Klettersteige.');
     else {
-      if (prefs.hike) lines.push(map && map.getZoom() < HIKE_FROM ? 'Wanderwege: erscheinen, sobald man näher heranzoomt.' : 'Wanderwege: gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg.');
-      if (prefs.ferrata) lines.push(state === 'loading' ? 'Die Klettersteige werden geladen …' : state === 'error' ? error : state === 'ready' ? list.length + ' Klettersteige, ' + named + ' davon mit Namen, Stand ' + L.localDay(loadedAt) + '.' + (error ? ' ' + error : '') : '');
+      if (prefs.hike) {
+        if (raster()) lines.push('Die Vektordaten von swisstopo kommen nicht: die Karte zeigt das Kartenbild der Wanderwege, ohne Antippen und Planen.');
+        else if (map && map.getZoom() < VT_FROM) lines.push('Wanderwege: erscheinen, sobald man näher heranzoomt.');
+        else lines.push('Wanderwege: einen Weg antippen zeigt Länge, Höhenmeter und Wanderzeit des Abschnitts.');
+      }
+      if (prefs.ferrata) lines.push(state === 'loading' ? 'Die Klettersteige werden geladen …' : state === 'error' ? error : state === 'ready' ? list.length + ' Klettersteige, ' + named + ' davon mit Namen, Stand ' + L.localDay(loadedAt) + (error ? ' ' + error : '') : '');
       if (!prefs.hike && !prefs.ferrata) lines.push('Beide Ebenen sind ausgeschaltet. Einzelne Wanderrouten und Klettersteige findet auch das Suchfeld.');
     }
     ui.note.className = 'small ' + (state === 'error' && prefs.ferrata ? 'bad' : 'muted');
     ui.note.textContent = lines.filter(Boolean).join(' ');
-    ui.route.hidden = !route && !routeBusy;
-    if (route || routeBusy) {
-      ui.routeName.textContent = routeBusy && !route ? 'Wanderroute wird geladen …' : route.title;
-      ui.routeSub.textContent = route ? 'Wanderroute' + (route.nr ? ' ' + route.nr : '') + (route.km ? ' · ' + L.dec(route.km, 1) + ' km' : '') : '';
-      ui.routeShow.disabled = !route; ui.routeHide.disabled = !route;
+    ui.route.hidden = !route0 && !routeBusy;
+    if (route0 || routeBusy) {
+      ui.routeName.textContent = routeBusy && !route0 ? 'Wanderroute wird geladen …' : route0.title;
+      var m = route0 && route0.m;
+      ui.routeSub.textContent = route0 ? 'Wanderroute' + (route0.nr ? ' ' + route0.nr : '') + (route0.km ? ', ' + kmText(route0.km) : '') + (m && m.up !== null ? ', ca. ' + L.int(m.up) + ' m Aufstieg, ' + hoursText(m.hours) : '') : '';
+      ui.routeShow.disabled = !route0; ui.routeHide.disabled = !route0;
     }
+    var x = $('k-trails-x');
+    if (x) { var n = kindsOn().length; x.textContent = !usable() ? '' : prefs.hike ? (n === KINDS.length ? 'alle Wege' : n ? n + ' von 3 Kategorien' : 'keine Kategorie') : prefs.ferrata ? 'nur Klettersteige' : 'aus'; }
   }
   function buildUi() {
     var host = $('trails-box'); if (!host) return;
     ui.box = host;
     ui.hike = el('input', { type: 'checkbox', id: 'trails-hike' }); ui.ferrata = el('input', { type: 'checkbox', id: 'trails-ferrata' });
     host.appendChild(el('div', { class: 'checks' }, [
-      el('label', { title: 'Wanderwegnetz von swisstopo: gelb Wanderweg, rot Bergwanderweg, blau Alpinwanderweg' }, [ui.hike, el('span', { text: 'Wanderwege' }), el('small', { text: 'swisstopo' })]),
+      el('label', { title: 'Wanderwegnetz von swisstopo mit den drei Kategorien der Signalisation' }, [ui.hike, el('span', { text: 'Wanderwege' }), el('small', { text: 'swisstopo' })]),
       el('label', { title: 'Klettersteige aus OpenStreetMap, mit Schwierigkeit, wo sie erfasst ist' }, [ui.ferrata, el('span', { text: 'Klettersteige' }), el('small', { text: 'OpenStreetMap' })])
     ]));
+    ui.kinds = {};
+    ui.kindBox = el('fieldset', { class: 'hike-kinds' }, [el('legend', { class: 'small', text: 'Kategorien auf der Karte und beim Planen' })]);
+    KINDS.forEach(function (k) {
+      var box = el('input', { type: 'checkbox', id: 'trails-kind-' + k.id, 'data-kind': k.id });
+      ui.kinds[k.id] = box;
+      box.addEventListener('change', function () { setKind(k.id, box.checked); });
+      ui.kindBox.appendChild(el('label', { class: 'hk-row' }, [box, el('i', { class: 'hk-sw hk-' + k.id, 'aria-hidden': 'true' }),
+        el('span', { class: 'hk-t' }, [el('b', { text: k.name }), el('small', { text: k.marks + ', ' + k.sac })])]));
+    });
+    host.appendChild(ui.kindBox);
     ui.routeName = el('b'); ui.routeSub = el('small');
     ui.routeShow = el('button', { type: 'button', class: 'btn', text: 'Zeigen' }); ui.routeHide = el('button', { type: 'button', class: 'btn ghost', text: 'Ausblenden' });
     ui.route = el('div', { class: 'trail-route', hidden: '' }, [el('div', { class: 'tr-text' }, [ui.routeName, ui.routeSub]), ui.routeShow, ui.routeHide]);
@@ -355,31 +1182,51 @@
     ui.ferrata.addEventListener('change', function () { setOn('ferrata', ui.ferrata.checked); });
     ui.routeShow.addEventListener('click', function () { fitRoute(); });
     ui.routeHide.addEventListener('click', hideRoute);
+    ui.plan = $('hike-box');
+  }
+  function onMapClick(ev) {
+    if (ev.handled || ev.feature || !foot()) return;
+    var x = ev.point.x, y = ev.point.y, box = [[x - 8, y - 8], [x + 8, y + 8]];
+    if (prefs.ferrata && map.getLayer('ferrata-sym')) {
+      var f = map.queryRenderedFeatures(box, { layers: ['ferrata-sym', 'ferrata-line'] });
+      if (f.length && byId[f[0].properties.id]) { ev.handled = true; openFerrata(byId[f[0].properties.id], f[0].layer.id === 'ferrata-sym' ? null : ev.lngLat); return; }
+    }
+    if (route0 && map.getLayer('trails-route-line') && map.queryRenderedFeatures(box, { layers: ['trails-route-line'] }).length) { ev.handled = true; routeInfo(ev.lngLat); return; }
+    if (map.getLayer('huts-sym') && map.getLayoutProperty('huts-sym', 'visibility') !== 'none' && map.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['huts-sym'] }).length) return;          // eine Hütte geht dem Weg vor (huts.js)
+    if (prefs.hike && map.getLayer('trails-vt-casing') && !raster()) {
+      var layers = KINDS.filter(function (k) { return prefs.kinds[k.id]; }).map(function (k) { return k.layer; });
+      if (layers.length && map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: layers }).length && openSection(ev.lngLat)) { ev.handled = true; return; }
+    }
+    if (sel) clearSel();
   }
   function init(a) {
     app = a; map = a.map;
     buildUi();
+    renderPlan();
     if (!usable()) { renderUi(); return; }
     map.on('zoomend', function () { hikeHint(); if (prefs.hike) renderUi(); });
-    L.on('map-click', function (ev) {
-      if (ev.handled || ev.feature) return;
-      var x = ev.point.x, y = ev.point.y, box = [[x - 8, y - 8], [x + 8, y + 8]];
-      if (prefs.ferrata && map.getLayer('ferrata-sym')) {
-        var f = map.queryRenderedFeatures(box, { layers: ['ferrata-sym', 'ferrata-line'] });
-        if (f.length && byId[f[0].properties.id]) { ev.handled = true; openFerrata(byId[f[0].properties.id], f[0].layer.id === 'ferrata-sym' ? null : ev.lngLat); return; }
-      }
-      if (route && map.getLayer('trails-route-line') && map.queryRenderedFeatures(box, { layers: ['trails-route-line'] }).length) { ev.handled = true; routeInfo(ev.lngLat); }
-    });
-    if (prefs.ferrata) load(false); else sync();
+    L.on('map-click', onMapClick);
+    L.on('mode', function () { clearSel(); if (prefs.ferrata && foot() && state !== 'ready') load(false); else sync(); if (foot() && plan.a && plan.b && !plan.res && !plan.busy) computePlan(); });
+    L.on('swisstopo-vt', function () { sync(); if (foot() && plan.a && plan.b && !plan.res && !plan.busy) computePlan(); });
+    if (prefs.ferrata && foot()) load(false); else sync();
+    drawPlan();
+    if (foot() && plan.a && plan.b) computePlan();
   }
   L.onApp(init);
 
-  api.state = function () { return { hike: prefs.hike, ferrata: prefs.ferrata, state: state, error: error, count: list.length, at: loadedAt, wms: hike.wms, route: route ? { id: route.id, title: route.title, nr: route.nr, km: route.km } : null }; };
-  api.set = setOn;
+  api.state = function () {
+    return { hike: prefs.hike, ferrata: prefs.ferrata, kinds: kindsOn(), raster: !!(app && usable() && raster()), state: state, error: error, count: list.length, at: loadedAt, wms: hike.wms,
+      route: route0 ? { id: route0.id, title: route0.title, nr: route0.nr, km: route0.km, m: route0.m ? { up: route0.m.up, down: route0.m.down, hours: route0.m.hours } : null } : null,
+      section: sel ? { kind: sel.sec.kind, km: sel.sec.km, at: sel.at, m: sel.m ? { up: sel.m.up, down: sel.m.down, max: sel.m.max, min: sel.m.min, hours: sel.m.hours, back: sel.m.back } : null } : null,
+      plan: { a: plan.a, b: plan.b, busy: plan.busy, err: plan.err, res: plan.res ? { km: plan.res.km, parts: plan.res.parts, n: plan.res.pts.length, m: { up: plan.res.m.up, down: plan.res.m.down, max: plan.res.m.max, min: plan.res.m.min, hours: plan.res.m.hours, back: plan.res.m.back } } : null } };
+  };
+  api.set = setOn; api.setKind = setKind;
   api.ferratas = function () { return list.map(function (f) { return { id: f.id, name: f.name, scale: f.scale, km: f.km, lon: f.lon, lat: f.lat }; }); };
   api.ferratasReady = function () { return state === 'ready' || !usable(); };
   api.loadFerratas = function () { return load(false); };
   api.reload = function () { return load(true); };
   api.showFerrata = showFerrata; api.findRoutes = findRoutes; api.showRoute = showRoute; api.hideRoute = hideRoute;
+  api.openSection = openSection; api.planEnd = planEnd; api.clearPlan = clearPlan; api.reversePlan = reversePlan; api.computePlan = computePlan;
+  api.net = function () { var p = mapPieces(); return graph(p); };
   return api;
 });

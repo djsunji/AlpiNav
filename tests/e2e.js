@@ -249,8 +249,8 @@ const menu = async (page, btn, item) => { await page.click(btn); await page.clic
     const { browser, page, log } = await open({ mapterhorn: 'aws', viewport: { width: 390, height: 780 }, dpr: 2, touch: true });
     await settle(page);
     await shot(page, '30-mobil-start');
-    check('mobil: Bedienfeld zu, Leiste mit den Reitern unten', await page.evaluate(() => { const rail = document.querySelector('.rail'), r = rail.getBoundingClientRect();
-      return document.getElementById('panel').classList.contains('closed') && getComputedStyle(rail).display !== 'none' && r.bottom >= window.innerHeight - 1 && r.width >= window.innerWidth - 1; }));
+    check('mobil: Bedienfeld zu, Leiste mit den Reitern unten über die ganze Breite', await page.evaluate(() => { const rail = document.querySelector('.rail'), r = rail.getBoundingClientRect();
+      return document.getElementById('panel').classList.contains('closed') && getComputedStyle(rail).display !== 'none' && r.bottom >= window.innerHeight - 12 && r.bottom <= window.innerHeight && r.width >= window.innerWidth - 20; }));          // die Leiste schwebt als Pille knapp über dem Rand
     await page.click('#tabbtn-gafor');
     await page.waitForTimeout(400);
     check('mobil: ein Reiter öffnet das Bedienfeld', await page.evaluate(() => !document.getElementById('panel').classList.contains('closed')));
@@ -275,7 +275,7 @@ const menu = async (page, btn, item) => { await page.click(btn); await page.clic
     await page.evaluate(() => { const a = window.AlpiNavApp; a.setTab('gafor'); a.selectRoute('93', { fly: false, reveal: true }); });      // wie ein Tipp auf die Route in der Karte
     await page.waitForTimeout(900);
     c = await calm();
-    check('mobil: Route auf der Karte gewählt, die Seite bleibt stehen', c.y === 0 && c.body === 0 && c.high <= 0 && c.rail >= c.inner - 1, JSON.stringify(c));
+    check('mobil: Route auf der Karte gewählt, die Seite bleibt stehen', c.y === 0 && c.body === 0 && c.high <= 0 && c.rail >= c.inner - 12 && c.rail <= c.inner, JSON.stringify(c));
     const rowIn = sel => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(), t = document.getElementById('tab-gafor').getBoundingClientRect(); return r.top >= t.top - 1 && r.bottom <= t.bottom + 1; }, sel);
     check('mobil: die gewählte Route steht in der Liste im Blick', await rowIn('.route-row[data-id="93"]'));
     await page.evaluate(() => window.AlpiNavApp.selectRoute('01', { fly: false, reveal: true }));

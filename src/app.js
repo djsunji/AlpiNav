@@ -40,12 +40,12 @@
     { id: 'heli', label: 'Flugplätze und Heliports', hint: 'BAZL', layer: 'ch.bazl.flugplaetze-heliports', maxzoom: 18 }
   ];
   var POI_TOGGLES = [
-    { id: 'airports', label: 'Flugplätze', icon: 'ap-major', layers: ['airports'] },
+    { id: 'airports', label: 'Flugplätze', icon: 'ap-major', layers: ['airports'], only: 'luft' },
     { id: 'peaks', label: 'Berggipfel', icon: 'peak', layers: ['peaks'] },
     { id: 'passes', label: 'Pässe', icon: 'pass', layers: ['passes'] },
     { id: 'places', label: 'Orte', icon: 'place-1', layers: ['places', 'places-major'] },
-    { id: 'gafor', label: 'GAFOR-Routen', swatch: COLOR.route, layers: ['route-shadow', 'route-casing-gafor', 'route-line-gafor', 'route-shield-gafor'] },
-    { id: 'passroutes', label: 'Passrouten (inoffiziell)', swatch: COLOR.pass, dashed: true, layers: ['route-casing-pass', 'route-line-pass', 'route-shield-pass'] }
+    { id: 'gafor', label: 'GAFOR-Routen', swatch: COLOR.route, layers: ['route-shadow', 'route-casing-gafor', 'route-line-gafor', 'route-shield-gafor'], only: 'luft' },
+    { id: 'passroutes', label: 'Passrouten (inoffiziell)', swatch: COLOR.pass, dashed: true, layers: ['route-casing-pass', 'route-line-pass', 'route-shield-pass'], only: 'luft' }
   ];
   var AIRPORT_CLASS = { intl: 'Landesflughafen', regional: 'Regionalflugplatz', mil: 'Militärflugplatz', field: 'Flugfeld' };
 
@@ -77,6 +77,27 @@
     var out = settings;
     if (basemapWanted) { out = {}; Object.keys(settings).forEach(function (k) { out[k] = settings[k]; }); out.basemap = basemapWanted; }
     store.set('settings', out);
+  }
+
+  /* ---------- Unterwegs in der Luft oder zu Fuss ----------
+   * Die Startseite fragt, wie man unterwegs ist. In der Luft zeigt die App GAFOR- und Passrouten, Lufträume, Flugplätze, Flugwetter,
+   * Routenplaner, Flugmodus und Flugschulen, zu Fuss Wanderwege, Klettersteige und Hütten. Gipfel, Pässe, Orte, Wetter, Webcams und
+   * die eigene Position gehören beiden. Jede Ebene der Karte gehört über ihren Namen zu einem Modus oder zu beiden: was ein Teil der
+   * App mit setLayoutProperty(…, 'visibility') will, bleibt sein Wunsch (wish), sichtbar ist die Ebene nur im passenden Modus. So muss
+   * kein Teil der App den Modus selber kennen, nur Teile mit eigenen Zeichen neben der Karte (Lufträume in 3D) hören auf «mode». */
+  var MODES = { luft: 'In der Luft', fuss: 'Zu Fuss' };
+  var modeSaved = store.get('mode', {}) || {};
+  settings.mode = modeSaved.mode === 'fuss' ? 'fuss' : 'luft';
+  var ONLY = { luft: /^(route-|airports$|ov-|wx-ap$|turb|plan-|airspace-|ap3d-)/, fuss: /^(trails-|ferrata-|hike-|huts-)/ };
+  var TAB_MODE = { gafor: 'luft', plan: 'luft', flug: 'luft', schulen: 'luft', wandern: 'fuss' };          // die übrigen Reiter gehören beiden
+  var AIR_BASEMAPS = ['icao', 'segelflug', 'gefahr'];
+  function modeOk(only) { return !only || only === settings.mode; }
+  function layerOk(id) { return !(settings.mode === 'fuss' ? ONLY.luft : ONLY.fuss).test(id); }
+  function tabOk(id) { return modeOk(TAB_MODE[id]); }
+  function defaultTab() { return settings.mode === 'fuss' ? 'wandern' : 'gafor'; }
+  function saveMode(ask) {
+    modeSaved = { mode: settings.mode, ask: ask === undefined ? modeSaved.ask !== false : !!ask };
+    store.set('mode', modeSaved);
   }
 
   var gsaved = store.get('gafor', {}) || {};
@@ -284,7 +305,133 @@
       sky: { 'sky-color': '#6ea6dd', 'horizon-color': '#e4eef7', 'fog-color': '#e7edf2', 'sky-horizon-blend': 0.65,
         'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.6, 'atmosphere-blend': 0 } };
     if (dem) style.terrain = { source: 'dem', exaggeration: settings.exag };
+    layers.forEach(function (l) {          // Wunsch merken, Ebenen des anderen Modus aus (siehe maskMap)
+      wish[l.id] = l.layout && l.layout.visibility === 'none' ? 'none' : 'visible';
+      if (!layerOk(l.id)) l.layout = Object.assign({}, l.layout, { visibility: 'none' });
+    });
     return style;
+  }
+
+  /* Vektordaten der Basiskarte von swisstopo: Wanderwege mit ihrer Kategorie, Pisten, Rollwege, Vorfelder und Gebäude mit Höhe.
+   * Eine Quelle für alle Teile, die sie brauchen (Wanderwege zu Fuss, Flugplätze in 3D in der Luft); geladen wird erst, wenn eine
+   * sichtbare Ebene sie braucht. Gezählt wird, ob Kacheln kommen: antwortet der Dienst gar nicht, fallen die Teile zurück. */
+  var VT_ID = 'swisstopo-vt', vtState = { ok: false, errors: 0 };
+  function swisstopoVt() {
+    if (!map || ARTIFACT) return null;
+    if (!map.getSource(VT_ID)) {
+      map.addSource(VT_ID, { type: 'vector', minzoom: 0, maxzoom: 14, bounds: [5.8, 45.7, 10.6, 47.9],
+        tiles: [0, 1, 2, 3, 4].map(function (i) { return 'https://vectortiles' + i + '.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf'; }),
+        attribution: '© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>' });
+      map.on('sourcedata', function (e) { if (e && e.sourceId === VT_ID && e.tile && e.tile.state === 'loaded' && !vtState.ok) { vtState.ok = true; L.emit('swisstopo-vt', true); } });
+      map.on('error', function (e) { if (e && e.sourceId === VT_ID && !vtState.ok && ++vtState.errors === 6) L.emit('swisstopo-vt', false); });
+    }
+    return VT_ID;
+  }
+
+  /* Die Karte zeigt eine Ebene nur, wenn ihr Teil der App sie will und der Modus sie zulässt */
+  var wish = {}, setLayout = null;
+  function maskMap() {
+    setLayout = map.setLayoutProperty.bind(map);
+    var addLayer = map.addLayer.bind(map);
+    map.setLayoutProperty = function (id, name, value, opt) {
+      if (name === 'visibility') { wish[id] = value === 'none' ? 'none' : 'visible'; if (!layerOk(id)) value = 'none'; }
+      return setLayout(id, name, value, opt);
+    };
+    map.addLayer = function (layer, before) {
+      if (layer && layer.id && layer.type !== 'custom') {
+        wish[layer.id] = layer.layout && layer.layout.visibility === 'none' ? 'none' : 'visible';
+        if (!layerOk(layer.id)) layer = Object.assign({}, layer, { layout: Object.assign({}, layer.layout, { visibility: 'none' }) });
+      }
+      return addLayer(layer, before);
+    };
+  }
+  function applyModeLayers() {
+    if (!map || !setLayout) return;
+    map.getLayersOrder().forEach(function (id) {
+      var l = map.getLayer(id); if (!l || l.type === 'custom') return;
+      var cur = map.getLayoutProperty(id, 'visibility') === 'none' ? 'none' : 'visible';
+      if (!(id in wish)) wish[id] = cur;
+      var want = layerOk(id) ? wish[id] : 'none';
+      if (want !== cur) setLayout(id, 'visibility', want);
+    });
+  }
+  /* Bänder und Körper in 3D, die nur in die Luft gehören: die eigene Route und die Lufträume (GAFOR-Bänder siehe sync3d) */
+  function applyMode3d() {
+    var air = settings.mode === 'luft';
+    if (R3 && R3.ready()) ['plan', 'airspace'].forEach(function (g) { R3.style(g, { visible: air }); });
+    if (window.AlpiMesh3D && window.AlpiMesh3D.style) window.AlpiMesh3D.style('airspace', { visible: air });
+  }
+  function markModeTabs() {
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs [data-tab], #more-menu [data-go]'), function (b) {
+      b.hidden = !tabOk(b.getAttribute('data-tab') || b.getAttribute('data-go'));
+    });
+  }
+  function markModeChip() {
+    var b = $('mode-btn'); if (!b) return;
+    b.setAttribute('data-mode', settings.mode);
+    var t = $('mode-btn-text'); if (t) t.textContent = MODES[settings.mode];
+    b.title = MODES[settings.mode] + ': Modus wechseln';
+  }
+  function setMode(m, opts) {
+    m = m === 'fuss' ? 'fuss' : 'luft';
+    if (map && document.body.classList.contains('flying')) return;          // im Flugmodus bleibt alles, wie es ist
+    var changed = m !== settings.mode;
+    settings.mode = m; saveMode(opts && opts.ask);
+    document.documentElement.setAttribute('data-mode', m);
+    markModeTabs(); markModeChip();
+    if (!map) return;          // die Karte übernimmt den Modus beim Laden
+    if (changed) {
+      closePopup();
+      if (m === 'fuss') {
+        if (selectedRoute) selectRoute(null);
+        if (AIR_BASEMAPS.indexOf(settings.basemap) >= 0) { settings.airBasemap = settings.basemap; setBasemap('karte'); }
+      } else if (settings.airBasemap) { var b = settings.airBasemap; delete settings.airBasemap; setBasemap(b); }
+    }
+    applyModeLayers(); sync3d(); applyMode3d();
+    if (!tabOk(settings.tab)) setTab(defaultTab(), { keep: true });
+    else if ($('panel-title')) $('panel-title').textContent = tabTitle(settings.tab);
+    if (changed) L.emit('mode', m);
+  }
+
+  /* ---------- Startseite ----------
+   * Erscheint beim Start (das Skript im Kopf der Seite zeigt sie schon vor dem ersten Bild, siehe data-start), solange man nicht
+   * «Nicht mehr fragen» gewählt hat, und über den Knopf mit dem Modus jederzeit wieder. Die Karte lädt dahinter. */
+  function startOpen() { return document.documentElement.getAttribute('data-start') === 'open'; }
+  function showStart(on) {
+    var page = $('start'); if (!page) return;
+    var was = startOpen();
+    if (on) {
+      document.documentElement.setAttribute('data-start', 'open');
+      Array.prototype.forEach.call(page.querySelectorAll('[data-pick]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-pick') === settings.mode)); });
+      var skip = $('start-skip'); if (skip) skip.checked = modeSaved.ask === false;
+      var mine = page.querySelector('[data-pick="' + settings.mode + '"]');
+      setTimeout(function () { if (mine && startOpen()) mine.focus(); }, 30);
+    } else {
+      document.documentElement.removeAttribute('data-start');
+      if (was) { var mb = $('mode-btn'); if (mb && document.activeElement && page.contains(document.activeElement)) mb.focus(); }
+    }
+  }
+  function setupStart() {
+    var page = $('start'); if (!page) return;
+    Array.prototype.forEach.call(page.querySelectorAll('[data-pick]'), function (b) {
+      b.addEventListener('click', function () {
+        var skip = $('start-skip');
+        setMode(b.getAttribute('data-pick'), { ask: !(skip && skip.checked) });
+        showStart(false);
+      });
+    });
+    page.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); setMode(settings.mode); showStart(false); return; }
+      if (ev.key !== 'Tab') return;          // der Fokus bleibt auf der Startseite
+      var f = Array.prototype.filter.call(page.querySelectorAll('button, input, a[href]'), function (n) { return !n.disabled && n.offsetParent !== null; });
+      if (!f.length) return;
+      var i = f.indexOf(document.activeElement);
+      if (ev.shiftKey && i <= 0) { ev.preventDefault(); f[f.length - 1].focus(); } else if (!ev.shiftKey && i === f.length - 1) { ev.preventDefault(); f[0].focus(); }
+    });
+    var mb = $('mode-btn'); if (mb) mb.addEventListener('click', function () { showStart(true); });
+    document.documentElement.setAttribute('data-mode', settings.mode);
+    markModeTabs(); markModeChip();
+    if (startOpen()) showStart(true);
   }
 
   /* ---------- Symbole zeichnen ---------- */
@@ -618,7 +765,7 @@
     order.forEach(function (id) { var l = map.getLayer(id); if (!l) return; var d = !!DRAPED[l.type]; if (d && !prev) n++; prev = d; });
     return n;
   }
-  function in3d() { return !!(R3 && R3.ready() && dem && settings.routes3d); }
+  function in3d() { return !!(R3 && R3.ready() && dem && settings.routes3d && settings.mode === 'luft'); }
   /* Höhe des Bands in Fuss: die amtliche Referenzhöhe, bei den inoffiziellen Passrouten der höchste Punkt, auf volle 100 ft gerundet */
   function routeAltFt(r) {
     return r.kind === 'gafor' ? r.ref_ft : Math.ceil(Math.max(r.max_m, r.top ? r.top.elev_m : 0) * M2FT / 100) * 100;
@@ -697,8 +844,11 @@
 
   /* ---------- Ansicht ---------- */
   function wide() { return window.innerWidth > 760; }
-  function panelPadding() {       // der Kartenmittelpunkt liegt in der Mitte der sichtbaren Fläche neben dem Bedienfeld
-    return { top: 0, right: 0, bottom: 0, left: wide() ? (settings.panel ? 440 : 68) : 0 };
+  function panelPadding() {       // der Kartenmittelpunkt liegt in der Mitte der sichtbaren Fläche neben dem Bedienfeld (oder der Leiste)
+    if (!wide()) return { top: 0, right: 0, bottom: 0, left: 0 };
+    var n = $(settings.panel ? 'panel' : 'rail');          // Lage ohne die Verschiebung beim Auf- und Zuklappen
+    var right = n && n.offsetWidth ? n.offsetLeft + n.offsetWidth : settings.panel ? 466 : 84;
+    return { top: 0, right: 0, bottom: 0, left: Math.round(right) };
   }
   /* ---------- Kameraführung: jede Fahrt der Kamera läuft über diese Helfer, ruhig und mit weichem Anfahren und Abbremsen ---------- */
   var CAM_PACE = { ruhig: 1.5, normal: 1, schnell: 0.65 };          // Faktor auf die Dauer aller Fahrten
@@ -1412,13 +1562,13 @@
       var ico;
       if (t.icon && ICON_URL[t.icon]) ico = el('span', { class: 'ico' }, [el('img', { src: ICON_URL[t.icon], alt: '', width: '20', height: '20', style: 'object-fit:contain' })]);
       else ico = el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:0;border-top:4px ' + (t.dashed ? 'dashed ' : 'solid ') + t.swatch + ';border-radius:2px' })]);
-      box.appendChild(el('label', null, [input, ico, el('span', { text: t.label })]));
+      box.appendChild(el('label', t.only ? { 'data-only': t.only } : null, [input, ico, el('span', { text: t.label })]));
     });
     // Routen auf ihrer Höhe in der Luft statt nur als Linie am Boden
     var air = el('input', { type: 'checkbox', id: 'routes3d' });
     air.checked = !!settings.routes3d; air.disabled = !dem || !R3;
     air.addEventListener('change', function () { setRoutes3d(air.checked); });
-    box.appendChild(el('label', { title: 'GAFOR-Routen auf ihrer Referenzhöhe und die geplante Route auf ihrer Flughöhe zeigen, mit einem Vorhang bis zum Boden' }, [air,
+    box.appendChild(el('label', { 'data-only': 'luft', title: 'GAFOR-Routen auf ihrer Referenzhöhe und die geplante Route auf ihrer Flughöhe zeigen, mit einem Vorhang bis zum Boden' }, [air,
       el('span', { class: 'ico' }, [el('span', { style: 'display:block;width:18px;height:11px;border-top:4px solid ' + COLOR.route + ';border-radius:2px;background:linear-gradient(' + COLOR.route + '55,' + COLOR.route + '08)' })]),
       el('span', { text: 'Routen in 3D auf ihrer Höhe' })]));
   }
@@ -1431,8 +1581,9 @@
   }
 
   /* ---------- Bedienfeld, Bereiche, Darstellung, Hinweis ---------- */
-  var MORE_TABS = ['karte', 'konto', 'info'];          // am Handy hinter «Mehr», damit die Leiste unten mit fünf Knöpfen auskommt
-  var TABS = { gafor: 'GAFOR-Routen', wetter: 'Flugwetter', plan: 'Routenplaner', flug: 'Flugmodus', karte: 'Karte und Ebenen', konto: 'Konto', info: 'Info und Quellen' };
+  var MORE_TABS = ['schulen', 'karte', 'konto', 'info'];          // am Handy hinter «Mehr», damit die Leiste unten mit fünf Knöpfen auskommt
+  var TABS = { gafor: 'GAFOR-Routen', wandern: 'Wandern', wetter: 'Flugwetter', plan: 'Routenplaner', flug: 'Flugmodus', schulen: 'Flugschulen', karte: 'Karte und Ebenen', konto: 'Konto', info: 'Info und Quellen' };
+  function tabTitle(id) { return id === 'wetter' && settings.mode === 'fuss' ? 'Wetter' : TABS[id]; }
   function markTabs() {
     Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) {
       var on = b.getAttribute('data-tab') === settings.tab;
@@ -1453,11 +1604,11 @@
     setTimeout(function () { if (selectedRoute) renderRouteCard(); L.emit('layout'); }, 260);
   }
   function setTab(id, opts) {
-    if (!TABS[id]) id = 'gafor';
+    if (!TABS[id] || !tabOk(id)) id = defaultTab();
     var same = settings.tab === id;
     settings.tab = id; saveSettings();
     Object.keys(TABS).forEach(function (t) { var sec = $('tab-' + t); if (sec) sec.hidden = t !== id; });
-    $('panel-title').textContent = TABS[id];
+    $('panel-title').textContent = tabTitle(id);
     if (!(opts && opts.keep) && !settings.panel) setPanel(true);
     markTabs();
     if (!same || (opts && opts.keep)) L.emit('tab', id);
@@ -1625,7 +1776,8 @@
         var fwd = ev.key === 'ArrowRight' || ev.key === 'ArrowDown', back = ev.key === 'ArrowLeft' || ev.key === 'ArrowUp';
         if (!fwd && !back) return;
         ev.preventDefault();
-        var n = tabs[(i + (fwd ? 1 : tabs.length - 1)) % tabs.length];
+        var shown = tabs.filter(function (t) { return !t.hidden; }), k = shown.indexOf(b);
+        var n = shown[(k + (fwd ? 1 : shown.length - 1)) % shown.length];
         setTab(n.getAttribute('data-tab')); n.focus();
       });
     });
@@ -1922,6 +2074,7 @@
       maxBounds: ARTIFACT ? [[2.2, 42.4], [14.3, 51.0]] : [[0.8, 41.6], [15.9, 51.6]],          // in der Höhe grosszügig: auf einem hohen Handybildschirm hat sonst nicht die ganze Schweiz Platz
       hash: useHash, attributionControl: false, fadeDuration: 150, cancelPendingTileRequestsWhileZooming: true
     });
+    maskMap();
     var attrib = new maplibregl.AttributionControl({ compact: true }), scaleKm = new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 110 });
     map.addControl(attrib, 'bottom-right');          // Quellen hinter dem Knopf «i»: am grossen Bildschirm beim Start offen, nach der ersten Bewegung der Karte eingeklappt
     map.addControl(scaleKm, 'bottom-right');
@@ -1963,6 +2116,7 @@
       if ((!hasHash || !useHash) && !wide()) { try { map.jumpTo(homeCamera()); } catch (e) { /* Startansicht bleibt */ } }      // am Handy: jetzt stehen alle Knöpfe am Rand, die Startansicht richtet sich danach
       if (R3 && window.AlpiMesh3D) window.AlpiMesh3D.attach(map, 'route-wps');      // Körper (Lufträume, Wolken) unter den Bändern der Routen
       if (R3) { R3.attach(map, 'route-wps'); sync3d(); L.emit('routes3d', in3d()); }      // über allen Linien am Boden, unter den Beschriftungen
+      applyModeLayers(); applyMode3d();
       L.on('flying', function (on) { veilDim = !!on; if (map.getLayer('veil')) map.setPaintProperty('veil', 'fill-opacity', veilOpacity()); });
       $('splash').classList.add('done');
       setTimeout(function () { $('splash').hidden = true; }, 500);
@@ -1991,6 +2145,8 @@
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
       search: { local: localSearch, remote: swisstopoSearch, pin: searchPin, lake: flyToLake },
       setMouse: setMouse, openSection: openSection, closeMenus: closeMenus,
+      swisstopoVt: swisstopoVt, vtState: function () { return { ok: vtState.ok, failed: !vtState.ok && vtState.errors >= 6, errors: vtState.errors }; },
+      mode: function () { return settings.mode; }, setMode: setMode, modeOk: modeOk, tabOk: tabOk, showStart: showStart, startOpen: startOpen, layerWish: function (id) { return wish[id]; },
       extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
       layers: { basemaps: BASEMAPS, overlays: OVERLAYS, poi: POI_TOGGLES, thumb: basemapThumb, iconUrl: ICON_URL },
       gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, grabbed: function () { return grabbed > 0; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
@@ -1998,6 +2154,7 @@
   }
 
   function boot() {
+    setupStart();
     if (!maplibregl || !DATA || !G) {
       $('splash-text').textContent = 'Die App konnte nicht geladen werden (Dateien fehlen).';
       return;

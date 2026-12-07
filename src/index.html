@@ -9,11 +9,17 @@
 <script>
 /* Farbschema vor dem ersten Zeichnen setzen, damit nichts aufblitzt */
 (function () {
-  try { var t = JSON.parse(localStorage.getItem('alpinav.theme') || 'null'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) { /* Vorgabe des Geräts */ }
+  var root = document.documentElement;
+  try { var t = JSON.parse(localStorage.getItem('alpinav.theme') || 'null'); if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t); } catch (e) { /* Vorgabe des Geräts */ }
+  /* Modus (in der Luft oder zu Fuss) und Startseite: gleich richtig, ohne dass die andere Ansicht aufblitzt */
+  var m = null; try { m = JSON.parse(localStorage.getItem('alpinav.mode') || 'null'); } catch (e) { m = null; }
+  root.setAttribute('data-mode', m && m.mode === 'fuss' ? 'fuss' : 'luft');
+  if (!m || m.ask !== false) root.setAttribute('data-start', 'open');
 })();
 </script>
 <!-- build:css -->
 <link rel="stylesheet" href="../vendor/maplibre-gl.css">
+<link rel="stylesheet" href="font.css">
 <link rel="stylesheet" href="app.css">
 <!-- endbuild:css -->
 </head>
@@ -48,6 +54,11 @@
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4v15M7 4 3.500 7.500M7 4l3.500 3.500M17 20V5M17 20l-3.500-3.500M17 20l3.500-3.500"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="1.400"/><circle cx="12" cy="12" r="1.400"/><circle cx="18.500" cy="12" r="1.400"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-wandern" viewBox="0 0 24 24"><circle cx="13" cy="4.200" r="1.700"/><path d="M9.200 21.500l2.300-6.300-2.400-2.600.9-5.100 3.300 1.200 2 3.100 2.900.9"/><path d="m13.300 21.500-.6-5.200"/><path d="M8.300 12.100 10 7.500l-3.500 1.700-.9 3.200"/></symbol>
+  <symbol id="i-schulen" viewBox="0 0 24 24"><path d="M2.500 9 12 4.500 21.500 9 12 13.500z"/><path d="M6.500 11v4.600c1.500 1.600 3.400 2.400 5.500 2.400s4-.8 5.500-2.400V11"/><path d="M21.500 9v5.500"/></symbol>
+  <symbol id="i-luft" viewBox="0 0 24 24"><path d="M12 3c.9 0 1.400 1.100 1.400 2.400v3.800l7.100 4.300v1.900l-7.100-2.100v3.900l2.100 1.600v1.400L12 19.200l-3.500 1V18.800l2.100-1.600v-3.900l-7.100 2.100v-1.900l7.100-4.300V5.400C10.600 4.100 11.100 3 12 3z"/></symbol>
+  <symbol id="i-fuss" viewBox="0 0 24 24"><path d="M7 3.500h4.200l.6 6.300 5.300 2.500c1.700.8 2.900 2.300 2.900 4.200V18H4.500l.9-9.600z"/><path d="M4.300 18v2.500h15.700V18"/><path d="M11.900 9.800 9.700 11.700M13.900 10.800l-2 1.900"/></symbol>
+  <symbol id="i-hut" viewBox="0 0 24 24"><path d="M3 11.500 12 4l9 7.500"/><path d="M5.500 9.700V20h13V9.700"/><path d="M10 20v-5.500h4V20"/></symbol>
 </svg>
 
 <div id="map" aria-label="3D-Karte der Schweiz"></div>
@@ -57,10 +68,12 @@
     <svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
   </button>
   <div class="tabs" role="tablist" aria-orientation="vertical">
+    <button type="button" role="tab" id="tabbtn-wandern" data-tab="wandern" aria-selected="false" aria-controls="tab-wandern"><svg class="ic" aria-hidden="true"><use href="#i-wandern"/></svg><span>Wandern</span></button>
     <button type="button" role="tab" id="tabbtn-gafor" data-tab="gafor" aria-selected="true" aria-controls="tab-gafor"><svg class="ic" aria-hidden="true"><use href="#i-gafor"/></svg><span>GAFOR</span></button>
     <button type="button" role="tab" id="tabbtn-wetter" data-tab="wetter" aria-selected="false" aria-controls="tab-wetter"><svg class="ic" aria-hidden="true"><use href="#i-wetter"/></svg><span>Wetter</span></button>
     <button type="button" role="tab" id="tabbtn-plan" data-tab="plan" aria-selected="false" aria-controls="tab-plan"><svg class="ic" aria-hidden="true"><use href="#i-plan"/></svg><span>Route</span></button>
     <button type="button" role="tab" id="tabbtn-flug" data-tab="flug" aria-selected="false" aria-controls="tab-flug"><svg class="ic" aria-hidden="true"><use href="#i-flug"/></svg><span>Flug</span></button>
+    <button type="button" role="tab" id="tabbtn-schulen" data-tab="schulen" aria-selected="false" aria-controls="tab-schulen"><svg class="ic" aria-hidden="true"><use href="#i-schulen"/></svg><span>Schulen</span></button>
     <button type="button" role="tab" id="tabbtn-karte" data-tab="karte" aria-selected="false" aria-controls="tab-karte"><svg class="ic" aria-hidden="true"><use href="#i-karte"/></svg><span>Karte</span></button>
     <button type="button" role="tab" id="tabbtn-konto" data-tab="konto" aria-selected="false" aria-controls="tab-konto"><svg class="ic" aria-hidden="true"><use href="#i-konto"/></svg><span>Konto</span></button>
     <button type="button" role="tab" id="tabbtn-info" data-tab="info" aria-selected="false" aria-controls="tab-info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Info</span></button>
@@ -71,6 +84,7 @@
   </button>
 </nav>
 <div id="more-menu" class="menu more-menu" role="menu" aria-label="Weitere Bereiche" hidden>
+  <button type="button" role="menuitem" data-go="schulen"><svg class="ic" aria-hidden="true"><use href="#i-schulen"/></svg>Flugschulen</button>
   <button type="button" role="menuitem" data-go="karte"><svg class="ic" aria-hidden="true"><use href="#i-karte"/></svg>Karte und Ebenen</button>
   <button type="button" role="menuitem" data-go="konto"><svg class="ic" aria-hidden="true"><use href="#i-konto"/></svg>Konto und gespeicherte Routen</button>
   <button type="button" role="menuitem" data-go="info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>Info und Quellen</button>
@@ -82,6 +96,28 @@
     <h1 id="panel-title">GAFOR-Routen</h1>
     <button id="panel-close" class="icon-btn" type="button" aria-label="Bedienfeld einklappen" title="Einklappen"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
   </header>
+
+  <!-- ================= Wandern ================= -->
+  <section id="tab-wandern" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-wandern" hidden>
+    <div id="hike-box" class="hike-box"></div>
+    <details class="sec only-file" data-sec="w-trails" open>
+      <summary><span class="sec-t">Wanderwege und Klettersteige</span><span class="sec-x" id="k-trails-x" data-own="1"></span></summary>
+      <div class="sec-b"><div id="trails-box"></div></div>
+    </details>
+    <details class="sec only-file" data-sec="w-huts" open>
+      <summary><span class="sec-t">Hütten</span><span class="sec-x" id="w-huts-x" data-own="1"></span></summary>
+      <div class="sec-b"><div id="huts-box"></div></div>
+    </details>
+    <details class="sec" data-sec="w-about">
+      <summary><span class="sec-t">Zu den Angaben</span></summary>
+      <div class="sec-b">
+        <p class="small">Wanderwege: Wanderwegnetz von swisstopo (swissTLM3D) mit den drei Kategorien der Signalisation. Länge, Höhenmeter und
+          Wanderzeit rechnet AlpiNav aus der Linie und dem Gelände; die Zeit folgt der Faustregel der DIN 33466 (4 km/h in der Ebene,
+          300 Höhenmeter pro Stunde im Aufstieg, 500 im Abstieg) und ersetzt die Zeiten auf den Wegweisern nicht.
+          Hütten und Klettersteige: OpenStreetMap. Öffnungszeiten, Zustand und Sperrungen vor dem Aufbruch prüfen.</p>
+      </div>
+    </details>
+  </section>
 
   <!-- ================= GAFOR ================= -->
   <section id="tab-gafor" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-gafor">
@@ -166,7 +202,7 @@
       </div>
     </details>
 
-    <details class="sec" data-sec="wx-ap" open>
+    <details class="sec" data-sec="wx-ap" data-only="luft" open>
       <summary><span class="sec-t">Flugplätze</span><span id="wx-count" class="sec-x count"></span></summary>
       <div class="sec-b">
         <div id="wx-legend" class="legend" aria-label="Legende der Wetterfarben"></div>
@@ -175,7 +211,7 @@
       </div>
     </details>
 
-    <details class="sec" data-sec="wx-decode">
+    <details class="sec" data-sec="wx-decode" data-only="luft">
       <summary><span class="sec-t">METAR und TAF entschlüsseln</span></summary>
       <div class="sec-b">
         <textarea id="wx-raw" class="mono" aria-label="METAR oder TAF" spellcheck="false" rows="3"
@@ -337,6 +373,11 @@
     </details>
   </section>
 
+  <!-- ================= Flugschulen ================= -->
+  <section id="tab-schulen" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-schulen" hidden>
+    <div id="schools-box" class="schools-box"></div>
+  </section>
+
   <!-- ================= Karte ================= -->
   <section id="tab-karte" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-karte" hidden>
     <details class="sec" data-sec="k-base" open>
@@ -356,7 +397,7 @@
       </div>
     </details>
 
-    <details class="sec only-file" data-sec="k-air">
+    <details class="sec only-file" data-sec="k-air" data-only="luft">
       <summary><span class="sec-t">Luftfahrt-Ebenen</span><span class="sec-x" id="k-air-x"></span></summary>
       <div class="sec-b">
         <div id="overlays" class="checks"></div>
@@ -367,14 +408,9 @@
       </div>
     </details>
 
-    <details class="sec only-file" data-sec="k-as3d">
+    <details class="sec only-file" data-sec="k-as3d" data-only="luft">
       <summary><span class="sec-t">Lufträume in 3D</span><span class="sec-x" id="k-as3d-x"></span></summary>
       <div class="sec-b"><div id="airspace3d-box"></div></div>
-    </details>
-
-    <details class="sec only-file" data-sec="k-trails" open>
-      <summary><span class="sec-t">Wandern und Klettern</span><span class="sec-x" id="k-trails-x"></span></summary>
-      <div class="sec-b"><div id="trails-box"></div></div>
     </details>
 
     <details class="sec only-file" data-sec="k-gps">
@@ -545,9 +581,10 @@
       <li class="only-file">Modelldaten (ICON-CH1 von MeteoSchweiz, ICON des DWD), auch für das Wetter in 3D: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
       <li class="only-file">Webcams: Standorte und Adressen aus <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API, dazu Wetterkameras von MeteoSchweiz. Als Roundshot-Kamera gilt jeder Eintrag mit einer Adresse bei roundshot.com. Die Bilder gehören den Betreibern der Kameras.</li>
       <li class="only-file">Regenradar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a></li>
-      <li class="only-file">Wanderwege und Wanderland-Routen: swisstopo (swissTLM3D) und ASTRA mit SchweizMobil (geo.admin.ch). Klettersteige: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API</li>
+      <li class="only-file">Wanderwege mit ihren Kategorien, dazu Pisten, Rollwege, Vorfelder und Gebäude der Flugplätze in 3D: Basiskarte von swisstopo als Vektordaten (aus swissTLM3D, geo.admin.ch). Wanderland-Routen: ASTRA mit SchweizMobil (geo.admin.ch). Klettersteige, Hütten und deren Kontakt: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap-Mitwirkende, ODbL) über die Overpass API</li>
+      <li>Flugschulen, Flugzeuge und Preise: Websites und Preislisten der Schulen, abgerufen am 6.12.2026, die Quelle steht bei jeder Schule. Verbindlich ist die Preisliste der Schule.</li>
       <li>Missweisung: Weltmodell des Erdmagnetfelds WMM (NOAA/NCEI)</li>
-      <li>Kartendarstellung: <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a>, Schrift Noto Sans</li>
+      <li>Kartendarstellung: <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a>, Schrift Noto Sans auf der Karte und Plus Jakarta Sans in der Bedienung</li>
     </ul>
       </div>
     </details>
@@ -557,6 +594,10 @@
 </aside>
 
 <header id="topbar" class="topbar">
+  <button id="mode-btn" class="mode-btn" type="button" aria-haspopup="dialog" aria-controls="start" title="Modus wechseln">
+    <svg class="ic when-luft" aria-hidden="true"><use href="#i-luft"/></svg><svg class="ic when-fuss" aria-hidden="true"><use href="#i-fuss"/></svg>
+    <span id="mode-btn-text" class="mode-t">In der Luft</span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg>
+  </button>
   <div class="search" id="searchbox">
     <button id="search-back" class="s-btn s-back" type="button" aria-label="Suche schliessen" title="Schliessen" hidden><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
     <svg class="ic s-ic" aria-hidden="true"><use href="#i-search"/></svg>
@@ -572,7 +613,7 @@
   </div>
   <div id="strip" class="strip" role="group" aria-label="Lagebild">
     <div class="cell"><span class="k">UTC</span><b id="st-utc" class="v">--:--</b></div>
-    <div class="cell"><span class="k">Lokal</span><b id="st-lt" class="v">--:--</b></div>
+    <div class="cell" id="st-lt-cell"><span class="k">Lokal</span><b id="st-lt" class="v">--:--</b></div>
     <div class="cell" id="st-sun-cell" title="Sonnenaufgang und Sonnenuntergang in der Kartenmitte"><span class="k">Sonne</span><b id="st-sun" class="v">–</b></div>
     <button class="cell" id="st-qnh-cell" type="button" title="QNH des nächsten Flugplatzes mit METAR"><span class="k" id="st-qnh-k">QNH</span><b id="st-qnh" class="v">–</b></button>
     <button class="cell" id="st-foehn-cell" type="button" title="Druckunterschied Lugano minus Zürich auf Meereshöhe. Ab etwa 4 hPa ist mit Südföhn zu rechnen, ab −4 hPa mit Nordföhn."><span class="k">Föhn</span><b id="st-foehn" class="v">–</b></button>
@@ -605,6 +646,27 @@
 <div id="hud" class="hud" hidden></div>
 
 <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="Hinweis schliessen">×</button></div>
+
+<div id="start" class="start" role="dialog" aria-modal="true" aria-labelledby="start-title" aria-describedby="start-sub">
+  <div class="start-card">
+    <div class="start-brand"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span>AlpiNav</span></div>
+    <h1 id="start-title">Wie bist du heute unterwegs?</h1>
+    <p id="start-sub" class="start-sub">Die Karte zeigt, was du dafür brauchst. Wechseln kannst du jederzeit oben links.</p>
+    <div class="start-picks">
+      <button type="button" class="start-pick" data-pick="luft" aria-pressed="false">
+        <span class="sp-ic"><svg class="ic" aria-hidden="true"><use href="#i-luft"/></svg></span>
+        <span class="sp-t">In der Luft</span>
+        <span class="sp-d">VFR-Karte mit GAFOR-Routen, Lufträumen, Flugplätzen in 3D, Flugwetter, Routenplaner und Flugschulen</span>
+      </button>
+      <button type="button" class="start-pick" data-pick="fuss" aria-pressed="false">
+        <span class="sp-ic"><svg class="ic" aria-hidden="true"><use href="#i-fuss"/></svg></span>
+        <span class="sp-t">Zu Fuss</span>
+        <span class="sp-d">Wanderkarte mit Wanderwegen nach Schwierigkeit, Länge, Höhenmetern und Wanderzeit, SAC-Hütten mit Kontakt und Klettersteigen</span>
+      </button>
+    </div>
+    <label class="start-skip"><input id="start-skip" type="checkbox"> Beim Start nicht mehr fragen</label>
+  </div>
+</div>
 
 <div id="splash" class="splash">
   <div>
@@ -643,6 +705,10 @@
 <script src="gps.js"></script>
 <script src="webcams.js"></script>
 <script src="trails.js"></script>
+<script src="huts.js"></script>
+<script src="airports3d.js"></script>
+<script src="schools-data.js"></script>
+<script src="schools.js"></script>
 <script src="plan.js"></script>
 <script src="fly.js"></script>
 <script src="mapmenu.js"></script>
