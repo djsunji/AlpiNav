@@ -191,6 +191,7 @@
       go.addEventListener('click', function () { T.planEnd('b', { lng: h.lon, lat: h.lat, name: h.name }); app.closePopup(); });
       node.appendChild(el('div', { class: 'row' }, [go, el('a', { class: 'btn ghost', href: 'https://www.openstreetmap.org/' + h.osm, target: '_blank', rel: 'noopener', text: 'OpenStreetMap' })]));
     }
+    L.emit('popup-hut', h, node);          // Webcams in der Nähe als Knopf (webcams.js)
     app.openPopup(lngLat || { lng: h.lon, lat: h.lat }, node, 12);
     L.emit('huts', 'open', h.id);
   }

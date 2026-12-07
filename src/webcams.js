@@ -305,6 +305,12 @@
     return best;
   }
 
+  // die Hütte unter dem Zeiger, wenn Hütten gezeigt werden (huts.js, zu Fuss)
+  function hutAt(x, y) {
+    if (!map.getLayer('huts-sym') || map.getLayoutProperty('huts-sym', 'visibility') === 'none') return null;
+    return map.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['huts-sym'] })[0] || null;
+  }
+
   function init(a) {
     app = a; map = a.map;
     buildUi();
@@ -313,10 +319,11 @@
     L.on('map-click', function (ev) {
       if (ev.handled || !prefs.on || !map.getLayer('webcams')) return;
       var x = ev.point.x, y = ev.point.y, mark = ev.feature && /^(airports|peaks|passes|places|places-major)$/.test(ev.feature.layer.id) ? ev.feature : null;
+      if (!mark) mark = hutAt(x, y);          // eine Hütte zählt wie ein Gipfel: sie liegt über der Webcam
       // ein Abzeichen neben einem Flugplatz, Pass oder Gipfel: nur ein Treffer auf das Abzeichen selbst zählt
       var c = badgeAt(x, y, mark);
       if (!c) {
-        if (mark) return;          // ein Flugplatz, Pass oder Gipfel genau unter dem Zeiger geht vor: seine Webcams stehen dort im Fenster
+        if (mark) return;          // ein Flugplatz, Pass, Gipfel oder eine Hütte genau unter dem Zeiger geht vor: die Webcams stehen dort im Fenster
         var f = map.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['webcams'] });
         c = f.length ? byId[f[0].properties.id] : null;
       }
@@ -335,6 +342,7 @@
     };
     L.on('popup-airport', function (a2, node) { offer(a2.lon, a2.lat, node, 2.5); });
     L.on('popup-poi', function (o, node) { if (o && o.p && o.kind !== 'place') offer(o.p.lon, o.p.lat, node, 1.2); });
+    L.on('popup-hut', function (h, node) { if (h) offer(h.lon, h.lat, node, 1.2); });
     if (prefs.on) load(false); else renderUi();
   }
   L.onApp(init);

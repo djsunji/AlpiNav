@@ -220,6 +220,8 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Ein Klick auf die Hütte zeigt sie und nicht den Weg: SAC-Hütte mit Höhe, Plätzen, Winterraum, Reservation und Kontakt',
       /^SAC-Hütte Testhütte First/i.test(txt || '') && /Betreiber SAC Sektion Grindelwald/.test(txt) && /Schlafplätze 40/.test(txt) && /Winterraum ja/.test(txt) && /Reservation nötig/.test(txt) && /Telefon \+41 33 853 12 84/.test(txt) && /E-Mail huette@example\.ch/.test(txt), txt);
     check('Anrufen, E-Mail und Website als Knöpfe, Anrufen zuerst', links[0] === 'Anrufen tel:+41338531284 *' && links.includes('E-Mail mailto:huette@example.ch') && links.includes('Website https://example.ch/huette _blank'), links);
+    const camNear = await page.evaluate(() => Array.from(document.querySelectorAll('.maplibregl-popup-content .cam-near')).map(b => b.textContent));
+    check('Die Webcam auf der First steht als Knopf im Fenster der Hütte', camNear.length === 1 && camNear[0] === 'Webcam', camNear);
     await page.click('.maplibregl-popup-content .btn:text-is("Weg hierher planen")');
     await page.waitForTimeout(300);
     s = await S(page);
@@ -293,7 +295,8 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Gebäude stehen in 3D mit ihrer Höhe: Terminal, Hangar und Turm', bld.includes('building:14') && bld.includes('building:11') && bld.includes('tower:26'), bld);
     const order = await page.evaluate(() => window.AlpiNavApp.map.getLayersOrder());
     const io = n => order.indexOf(n);
-    check('Die Flächen liegen unter den Routen und den Zeichen der Flugplätze', io('ap3d-runway') > 0 && io('ap3d-runway') < io('airports') && (io('route-glow') < 0 || io('ap3d-bld') < io('route-glow')), order.filter(l => /ap3d|airports|route-glow/.test(l)));
+    // Flächen und Linien liegen im Stapel am Boden unter den Routen, Gebäude und Namen darüber (app.drapeBefore)
+    check('Die Flächen liegen unter den Routen und den Zeichen der Flugplätze, Gebäude und Namen darüber', io('ap3d-runway') > 0 && io('ap3d-runway') < io('airports') && (io('route-glow') < 0 || (io('ap3d-center') < io('route-glow') && io('ap3d-bld') > io('route-glow'))) && io('ap3d-labels') > io('ap3d-center'), order.filter(l => /ap3d|airports|route-glow/.test(l)));
     await shot(page, 'f5-flugplatz-3d');
     await page.evaluate(() => window.AlpiAirports3D.set(false));
     await page.waitForTimeout(200);
