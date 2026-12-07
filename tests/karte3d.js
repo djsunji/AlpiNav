@@ -236,16 +236,16 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Mit der nächsten Meldung läuft die Karte mit', Math.abs(s.cam[0] - 7.52) < 0.003 && Math.abs(s.cam[1] - 46.936) < 0.003, s.cam);
     // von Hand verschieben löst die Karte von der Position
     const box = await page.evaluate(() => { const r = window.AlpiNavApp.map.getContainer().getBoundingClientRect(); return [r.left + r.width * 0.62, r.top + r.height * 0.5]; });
-    // Die linke Taste dreht und neigt die Karte: dabei bleibt sie an der Position
-    await page.mouse.move(box[0], box[1]); await page.mouse.down(); await page.mouse.move(box[0] - 90, box[1] + 30, { steps: 6 }); await page.mouse.up();
+    // Die rechte Taste dreht und neigt die Karte: dabei bleibt sie an der Position
+    await page.mouse.move(box[0], box[1]); await page.mouse.down({ button: 'right' }); await page.mouse.move(box[0] - 90, box[1] + 30, { steps: 6 }); await page.mouse.up({ button: 'right' });
     await page.waitForTimeout(400);
     s = await G();
-    check('Wer die Karte mit der linken Taste dreht, behält die Position in der Mitte', s.g.follow !== 'off' && Math.abs(s.cam[0] - 7.52) < 0.004 && Math.abs(s.cam[1] - 46.936) < 0.004, [s.g.follow, s.cam]);
-    // Die rechte Taste verschiebt
-    await page.mouse.move(box[0], box[1]); await page.mouse.down({ button: 'right' }); await page.mouse.move(box[0] - 120, box[1] + 60, { steps: 6 }); await page.mouse.up({ button: 'right' });
+    check('Wer die Karte mit der rechten Taste dreht, behält die Position in der Mitte', s.g.follow !== 'off' && Math.abs(s.cam[0] - 7.52) < 0.004 && Math.abs(s.cam[1] - 46.936) < 0.004, [s.g.follow, s.cam]);
+    // Die linke Taste verschiebt
+    await page.mouse.move(box[0], box[1]); await page.mouse.down(); await page.mouse.move(box[0] - 120, box[1] + 60, { steps: 6 }); await page.mouse.up();
     await page.waitForTimeout(400);
     s = await G();
-    check('Wer die Karte von Hand verschiebt (rechte Taste), löst sie von der Position', s.g.follow === 'off' && s.btn.pressed === 'false', s.g.follow);
+    check('Wer die Karte von Hand verschiebt (linke Taste), löst sie von der Position', s.g.follow === 'off' && s.btn.pressed === 'false', s.g.follow);
     // ausserhalb des Ausschnitts: Pfeil am Rand
     await jump(page, { center: [8.55, 47.42], zoom: 9.3, pitch: 55, bearing: 0 });
     s = await G();

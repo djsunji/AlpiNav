@@ -2070,8 +2070,8 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
         </div>
         <div class="slider"><span>Maus</span>
           <div id="mouse-seg" class="seg compact" role="group" aria-label="Belegung der Maustasten auf der Karte" style="flex:1">
-            <button type="button" data-mouse="drehen" aria-pressed="true" title="Linke Maustaste dreht und neigt die Karte, die rechte verschiebt sie">Links dreht</button>
-            <button type="button" data-mouse="schieben" aria-pressed="false" title="Linke Maustaste verschiebt die Karte, die rechte dreht und neigt sie">Links schiebt</button>
+            <button type="button" data-mouse="schieben" aria-pressed="true" title="Linke Maustaste verschiebt die Karte, die rechte dreht und neigt sie">Links schiebt</button>
+            <button type="button" data-mouse="drehen" aria-pressed="false" title="Linke Maustaste dreht und neigt die Karte, die rechte verschiebt sie">Links dreht</button>
           </div>
         </div>
         <div class="slider"><span>Darstellung</span>
@@ -2109,8 +2109,8 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
     <details class="sec" data-sec="i-use">
       <summary><span class="sec-t">Bedienung</span></summary>
       <div class="sec-b">
-    <p class="small">Mit der linken Maustaste dreht und neigt man die Karte, mit der rechten (oder <kbd>Ctrl</kbd> + Ziehen) verschiebt man sie,
-      das Mausrad zoomt. Wer es umgekehrt gewohnt ist, stellt das im Reiter «Karte» unter «Gelände und Ansicht» bei «Maus» um.
+    <p class="small">Mit der linken Maustaste verschiebt man die Karte, mit der rechten (oder <kbd>Ctrl</kbd> + Ziehen) dreht und neigt man sie,
+      das Mausrad zoomt. Wer es umgekehrt mag, stellt das im Reiter «Karte» unter «Gelände und Ansicht» bei «Maus» um.
       Auf dem Touchscreen verschiebt ein Finger, zwei Finger drehen, neigen und zoomen. Ein Klick auf eine Markierung oder Route zeigt
       die Details, ein Klick ins Gelände die Koordinaten, die Höhe und die Lufträume an diesem Punkt.
       Ab der Landesgrenze ist die Karte stark abgedunkelt, abschalten lässt sich das im Reiter «Karte».</p>
@@ -5864,7 +5864,10 @@ window.ALPINAV_CONFIG = {
     routes3d: saved.routes3d !== false,
     veil: saved.veil !== false,
     cam: saved.cam === 'normal' || saved.cam === 'schnell' ? saved.cam : 'ruhig',
-    mouse: saved.mouse === 'schieben' ? 'schieben' : 'drehen'          // 'drehen': linke Taste dreht und neigt, rechte verschiebt
+    // 'schieben' (Vorgabe): linke Taste verschiebt, rechte dreht und neigt; 'drehen' umgekehrt. Bis zum 7.12.2026 war 'drehen' die Vorgabe
+    // und steht darum in vielen Browsern gespeichert: es gilt nur noch, wenn es seither gewählt wurde (mouseV 2).
+    mouse: saved.mouseV === 2 && saved.mouse === 'drehen' ? 'drehen' : 'schieben',
+    mouseV: 2
   };
   if (!BASEMAPS.some(function (b) { return b.id === settings.basemap; })) settings.basemap = 'karte';
   var basemapWanted = null;      // gespeicherte Grundkarte, solange wegen fehlender swisstopo-Verbindung das Relief gezeigt wird
@@ -7526,9 +7529,10 @@ window.ALPINAV_CONFIG = {
     if (st) st.addEventListener('click', function () { setStrip(!$('strip').classList.contains('open')); });
   }
   /* ---------- Maustasten auf der Karte ----------
-   * MapLibre verschiebt mit der linken Taste und dreht mit der rechten. Hier ist es in der Vorgabe umgekehrt: links dreht und neigt,
-   * rechts (oder Ctrl + links) verschiebt. Dazu wird nur die Frage ausgetauscht, mit welcher Taste eine Bewegung beginnen darf;
-   * Umschalt + links bleibt das Zoomfenster, der Touchscreen ist nicht betroffen. */
+   * Vorgabe wie bei MapLibre und den meisten Karten: links verschiebt, rechts (oder Ctrl + links) dreht und neigt. Wer es umgekehrt
+   * will, stellt im Reiter «Karte» bei «Maus» auf «Links dreht»: dann dreht und neigt links, rechts (oder Ctrl + links) verschiebt.
+   * Dazu wird nur die Frage ausgetauscht, mit welcher Taste eine Bewegung beginnen darf; Umschalt + links bleibt das Zoomfenster,
+   * der Touchscreen ist nicht betroffen. */
   var MOUSE_SWAP = {
     mousePan: function (e) { return (e.button === 2 && !e.ctrlKey) || (e.button === 0 && e.ctrlKey && !e.shiftKey); },
     mouseRotate: function (e) { return e.button === 0 && !e.ctrlKey && !e.shiftKey; },

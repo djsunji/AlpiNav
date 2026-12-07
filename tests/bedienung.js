@@ -130,23 +130,30 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
       return { turned: Math.abs(b.brg - a.brg), tilted: Math.abs(b.pitch - a.pitch), moved: Math.hypot((b.lng - a.lng) * 76, (b.lat - a.lat) * 111) };          // Grad, Grad, km
     };
     const mouse0 = await page.evaluate(() => ({ set: window.AlpiNavApp.settings.mouse, seg: Array.from(document.querySelectorAll('#mouse-seg button')).map(b => b.getAttribute('data-mouse') + ':' + b.getAttribute('aria-pressed')).join(), row: !document.getElementById('mouse-seg').parentNode.hidden }));
-    check('Maus: «Links dreht» ist die Vorgabe, der Schalter steht im Reiter «Karte»', mouse0.set !== 'schieben' && mouse0.seg === 'drehen:true,schieben:false' && mouse0.row, mouse0);
-    let d = await drag('left', 150, -40);
+    check('Maus: «Links schiebt» ist die Vorgabe, der Schalter steht im Reiter «Karte»', mouse0.set === 'schieben' && mouse0.seg === 'schieben:true,drehen:false' && mouse0.row, mouse0);
+    let d = await drag('left', -170, 60);
     console.log('        links ziehen:', JSON.stringify(d));
-    check('Die linke Maustaste dreht und neigt die Karte, ohne sie zu verschieben', d.turned > 8 && d.tilted > 5 && d.moved < 4, d);
-    d = await drag('right', -170, 60);
+    check('Die linke Maustaste verschiebt die Karte, ohne sie zu drehen', d.moved > 8 && d.turned < 0.5 && d.tilted < 0.5, d);
+    d = await drag('right', 150, -40);
     console.log('        rechts ziehen:', JSON.stringify(d));
-    check('Die rechte Maustaste verschiebt die Karte, ohne sie zu drehen', d.moved > 8 && d.turned < 0.5 && d.tilted < 0.5, d);
-    d = await drag('left', -170, 60, ['Control']);
-    check('Ctrl und die linke Taste verschieben ebenfalls', d.moved > 8 && d.turned < 0.5, d);
+    check('Die rechte Maustaste dreht und neigt die Karte, ohne sie zu verschieben', d.turned > 8 && d.tilted > 5 && d.moved < 4, d);
+    d = await drag('left', 150, -40, ['Control']);
+    check('Ctrl und die linke Taste drehen ebenfalls', d.turned > 8 && d.moved < 4, d);
     const menuKept = await page.evaluate(() => { const c = window.AlpiNavApp.map.getCanvasContainer(), ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }); c.dispatchEvent(ev); return ev.defaultPrevented; });
     check('Das Kontextmenü des Browsers bleibt auf der Karte weg', menuKept === true, menuKept);
-    await click(page, '#mouse-seg button[data-mouse="schieben"]');
-    d = await drag('left', -170, 60);
-    const d2 = await drag('right', 150, -40);
-    check('Schalter «Links schiebt»: die Tasten sind wieder wie üblich belegt, und so gemerkt', d.moved > 8 && d.turned < 0.5 && d2.turned > 8 && d2.moved < 4 && (await stored(page, 'settings')).mouse === 'schieben', [d, d2]);
     await click(page, '#mouse-seg button[data-mouse="drehen"]');
-    check('Zurück auf «Links dreht»', (await stored(page, 'settings')).mouse === 'drehen' && (await drag('left', 150, -40)).turned > 8);
+    d = await drag('left', 150, -40);
+    const d2 = await drag('right', -170, 60), d3 = await drag('left', -170, 60, ['Control']);
+    check('Schalter «Links dreht»: links dreht und neigt, rechts und Ctrl + links verschieben, und so gemerkt', d.turned > 8 && d.tilted > 5 && d.moved < 4 && d2.moved > 8 && d2.turned < 0.5 && d3.moved > 8 && d3.turned < 0.5 && (await stored(page, 'settings')).mouse === 'drehen', [d, d2, d3]);
+    await page.reload(); await reloaded(page); await still(page);
+    check('Die gewählte Belegung «Links dreht» gilt auch nach dem Neuladen', await page.evaluate(() => window.AlpiNavApp.settings.mouse) === 'drehen' && (await drag('left', 150, -40)).turned > 8);
+    await click(page, '#mouse-seg button[data-mouse="schieben"]');
+    check('Zurück auf «Links schiebt»', (await stored(page, 'settings')).mouse === 'schieben' && (await drag('left', -170, 60)).moved > 8);
+    // Bis zum 7.12.2026 war «Links dreht» die Vorgabe und steht darum in vielen Browsern gespeichert, ohne dass es jemand gewählt hat
+    await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('alpinav.settings')); s.mouse = 'drehen'; delete s.mouseV; localStorage.setItem('alpinav.settings', JSON.stringify(s)); });
+    await page.reload(); await reloaded(page); await still(page);
+    const old = await page.evaluate(() => ({ set: window.AlpiNavApp.settings.mouse, seg: Array.from(document.querySelectorAll('#mouse-seg button')).map(b => b.getAttribute('data-mouse') + ':' + b.getAttribute('aria-pressed')).join() }));
+    check('Eine alte, nie gewählte Vorgabe «Links dreht» weicht der neuen: links verschiebt', old.set === 'schieben' && old.seg === 'schieben:true,drehen:false' && (await drag('left', -170, 60)).moved > 8, old);
 
     // ---------- Schrift der Lufträume ----------
     await jump(page, { center: [7.5, 46.91], zoom: 9.6, pitch: 55, bearing: -20 });

@@ -69,7 +69,10 @@
     routes3d: saved.routes3d !== false,
     veil: saved.veil !== false,
     cam: saved.cam === 'normal' || saved.cam === 'schnell' ? saved.cam : 'ruhig',
-    mouse: saved.mouse === 'schieben' ? 'schieben' : 'drehen'          // 'drehen': linke Taste dreht und neigt, rechte verschiebt
+    // 'schieben' (Vorgabe): linke Taste verschiebt, rechte dreht und neigt; 'drehen' umgekehrt. Bis zum 7.12.2026 war 'drehen' die Vorgabe
+    // und steht darum in vielen Browsern gespeichert: es gilt nur noch, wenn es seither gewählt wurde (mouseV 2).
+    mouse: saved.mouseV === 2 && saved.mouse === 'drehen' ? 'drehen' : 'schieben',
+    mouseV: 2
   };
   if (!BASEMAPS.some(function (b) { return b.id === settings.basemap; })) settings.basemap = 'karte';
   var basemapWanted = null;      // gespeicherte Grundkarte, solange wegen fehlender swisstopo-Verbindung das Relief gezeigt wird
@@ -1731,9 +1734,10 @@
     if (st) st.addEventListener('click', function () { setStrip(!$('strip').classList.contains('open')); });
   }
   /* ---------- Maustasten auf der Karte ----------
-   * MapLibre verschiebt mit der linken Taste und dreht mit der rechten. Hier ist es in der Vorgabe umgekehrt: links dreht und neigt,
-   * rechts (oder Ctrl + links) verschiebt. Dazu wird nur die Frage ausgetauscht, mit welcher Taste eine Bewegung beginnen darf;
-   * Umschalt + links bleibt das Zoomfenster, der Touchscreen ist nicht betroffen. */
+   * Vorgabe wie bei MapLibre und den meisten Karten: links verschiebt, rechts (oder Ctrl + links) dreht und neigt. Wer es umgekehrt
+   * will, stellt im Reiter «Karte» bei «Maus» auf «Links dreht»: dann dreht und neigt links, rechts (oder Ctrl + links) verschiebt.
+   * Dazu wird nur die Frage ausgetauscht, mit welcher Taste eine Bewegung beginnen darf; Umschalt + links bleibt das Zoomfenster,
+   * der Touchscreen ist nicht betroffen. */
   var MOUSE_SWAP = {
     mousePan: function (e) { return (e.button === 2 && !e.ctrlKey) || (e.button === 0 && e.ctrlKey && !e.shiftKey); },
     mouseRotate: function (e) { return e.button === 0 && !e.ctrlKey && !e.shiftKey; },
