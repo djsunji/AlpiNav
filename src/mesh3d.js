@@ -7,7 +7,11 @@
  *                     und verändert dabei langsam seine Form
  *   2 Niederschlag    fallende Streifen auf senkrechten Flächen
  *   3 Wand            wie Fläche, mit feiner senkrechter Schraffur (Luftraumgrenzen)
- * Gruppen (zum Beispiel «airspace», «clouds», «rain») werden einzeln gesetzt, ein- und ausgeblendet. */
+ * Gruppen (zum Beispiel «airspace», «clouds», «rain») werden einzeln gesetzt, ein- und ausgeblendet.
+ *
+ * Die Wolken füllen in vielen Schalen den ganzen Bildschirm: ihr Muster ist darum das Teuerste an dieser Schicht. Die Zufallswerte
+ * dafür kommen aus einem kleinen Bild (ein Zugriff je Rauschwert statt vier Rechnungen), und wo sicher keine Wolke liegt, hört die
+ * Rechnung früh auf. */
 (function () {
   'use strict';
   var L = window.AlpiLib, R = window.AlpiRoute3D;
@@ -28,23 +32,32 @@
     'uniform mat4 u_matrix;',
     'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
     'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; v_w = gl_Position.w; }'].join('\n');
+  var NOISE = 256;          // Kantenlänge des Bildes mit den Zufallswerten (wiederholt sich nach so vielen Feldern)
   var FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
     'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow; uniform vec2 u_fade;',
+    'uniform sampler2D u_noise;',
     'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
     'float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }',
+    // Rauschen zwischen Zufallswerten auf einem Gitter: ein Bildpunkt von u_noise trägt die Werte der vier Ecken seines Feldes
     'float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
-    '  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }',
-    'float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.0, 31.0); a *= 0.5; } return v; }',
+    '  vec4 c = texture2D(u_noise, (i + 0.5) / ' + NOISE + '.0);',
+    '  return mix(mix(c.r, c.g, f.x), mix(c.b, c.a, f.x), f.y); }',
     'void main() {',
     '  vec3 rgb = v_color.rgb; float alpha = v_color.a;',
     '  if (u_mode > 0.5 && u_mode < 1.5) {',                         // Wolke: u_param = (Schale 0 unten .. 1 oben, Deckkraft, Grösse der Flecken in km, Anteil am Zug)
+    '    float cover = v_color.a;',                                 // Bedeckungsgrad 0..1: so viel der Fläche soll Wolke sein
+    '    if (cover < 0.03) discard;',                               // wolkenlos: nichts zu rechnen
     '    vec2 q = (v_uv - u_flow.xy * u_param.w) / u_param.z;',          // das Muster zieht mit dem Wind
     '    float sw = noise(q * 0.4 + u_flow.z) * 6.2832;',               // und verformt sich dabei langsam: jede Stelle wandert ein wenig im Kreis
     '    vec2 p = q + vec2(cos(sw), sin(sw)) * 0.22;',
-    '    float n = fbm(p) + 0.07 * (noise(p * 6.0 + 3.7) - 0.5);',
-    '    float cover = v_color.a;',                                 // Bedeckungsgrad 0..1: so viel der Fläche soll Wolke sein
     '    float t = 0.47 - (cover - 0.5) * 0.40 - smoothstep(0.85, 1.0, cover) * 0.22 + u_param.x * 0.13;',     // obere Schalen sind kleiner: so wölben sich die Wolken
+    '    vec2 o = p * 2.03 + vec2(17.0, 31.0);',                    // vier Lagen Rauschen, jede halb so stark und gut doppelt so fein
+    '    float n = 0.5 * noise(p) + 0.25 * noise(o);',
+    '    if (n + 0.2225 < t) discard;',                             // auch mit allem, was noch dazukäme (0.125 + 0.0625 + 0.035), keine Wolke: fertig
+    '    o = o * 2.03 + vec2(17.0, 31.0); n += 0.125 * noise(o);',
+    '    o = o * 2.03 + vec2(17.0, 31.0); n += 0.0625 * noise(o);',
+    '    n += 0.07 * (noise(p * 6.0 + 3.7) - 0.5);',
     '    float a = smoothstep(t, t + 0.07, n) * smoothstep(0.03, 0.12, cover);',
     '    float core = smoothstep(t, t + 0.24, n);',                 // 0 am Rand einer Wolke, 1 in ihrem Kern
     '    float below = step(u_camalt, v_alt);',                     // 1: die Kamera ist unter dieser Schale
@@ -68,6 +81,32 @@
     '  gl_FragColor = vec4(rgb * alpha, alpha);',
     '}'].join('\n');
 
+  /* Die Zufallswerte für das Rauschen als Bild: NOISE × NOISE Felder, an den Rändern nahtlos. Jeder Bildpunkt trägt die Werte der
+   * vier Ecken seines Feldes (rot: die eigene, grün: rechts, blau: oben, alpha: schräg gegenüber). Immer dieselben Werte, damit das
+   * Muster bei jedem Laden gleich aussieht. */
+  function noiseTexture() {
+    var n = NOISE, lat = new Uint8Array(n * n), px = new Uint8Array(n * n * 4), s = 0x2f6e2b1, i, j;
+    for (i = 0; i < n * n; i++) {
+      s = (s + 0x6D2B79F5) | 0;
+      var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      lat[i] = ((t ^ (t >>> 14)) >>> 0) >>> 24;
+    }
+    for (j = 0; j < n; j++) for (i = 0; i < n; i++) {
+      var i1 = (i + 1) % n, j1 = (j + 1) % n, o = (j * n + i) * 4;
+      px[o] = lat[j * n + i]; px[o + 1] = lat[j * n + i1]; px[o + 2] = lat[j1 * n + i]; px[o + 3] = lat[j1 * n + i1];
+    }
+    // Die Karte lädt ihre Bilder mit eigenen Vorgaben (Alpha einrechnen, Zeilen wenden): hier gelten sie nicht, danach wieder wie zuvor
+    var keep = [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_ALIGNMENT].map(function (k) { return [k, gl.getParameter(k)]; });
+    var tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    keep.forEach(function (k) { gl.pixelStorei(k[0], k[1]); });
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return tex;
+  }
+
   function compile(type, src) {
     var s = gl.createShader(type);
     gl.shaderSource(s, src); gl.compileShader(s);
@@ -81,14 +120,14 @@
     gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
     var u = {};
-    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow', 'u_fade'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow', 'u_fade', 'u_noise'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
     var vao = null;
     if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
     else {
       var ext = gl.getExtension('OES_vertex_array_object');
       if (ext) vao = { make: function () { return ext.createVertexArrayOES(); }, bind: function (v) { ext.bindVertexArrayOES(v); }, drop: function (v) { ext.deleteVertexArrayOES(v); } };
     }
-    res = { p: p, u: u, vao: vao };
+    res = { p: p, u: u, vao: vao, noise: noiseTexture() };
     order.forEach(function (n) { groups[n].gpu = null; });
   }
   function dropGpu(g) {
@@ -137,6 +176,7 @@
     gl.uniform3f(res.u.u_flow, flow[0], flow[1], flow[2]);
     gl.uniform1f(res.u.u_px, px);
     gl.uniform1f(res.u.u_camalt, cam ? cam.alt_m : 1e9);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, res.noise); gl.uniform1i(res.u.u_noise, 0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     if (res.vao) res.vao.bind(null);
@@ -163,7 +203,7 @@
     onAdd: function (m, context) { gl = context; res = null; info.error = ''; },
     onRemove: function () {
       order.forEach(function (n) { dropGpu(groups[n]); });
-      if (res && gl) { try { gl.deleteProgram(res.p); } catch (e) { /* Kontext ist weg */ } }
+      if (res && gl) { try { gl.deleteProgram(res.p); gl.deleteTexture(res.noise); } catch (e) { /* Kontext ist weg */ } }
       res = null;
     },
     render: function (context, args) {

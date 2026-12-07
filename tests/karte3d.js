@@ -1,5 +1,5 @@
 /* Lufträume und Wetter in 3D, eigene Position, Webcams, Kartenmenü und Kartenbild im Browser prüfen:
- *   node tests/karte3d.js [raum|gps|menue|handy]
+ *   node tests/karte3d.js [raum|zeiger|gps|menue|handy]
  * Alle Dienste sind durch feste Antworten ersetzt (siehe harness.js): die Lufträume des BAZL, die Liste der Webcams aus
  * OpenStreetMap und von MeteoSchweiz, das Wettermodell, der Standort des Geräts und ein GPS-Empfänger an einem seriellen
  * Anschluss. Die Geländehöhen kommen von den offenen AWS-Kacheln. */
@@ -223,6 +223,102 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
   }
 
   /* ================= Eigene Position ================= */
+  /* ================= Zeiger über der Karte: wenige Abfragen der Grafikkarte ================= */
+  if (want('zeiger')) {
+    // Mit Gelände liest die Karte den Ort unter einem Bildpunkt aus einem Hilfsbild, und jede Abfrage wartet auf die Grafikkarte. Früher
+    // waren das rund fünfzig je Mausbewegung: die Karte stockte, sobald sich der Zeiger über ihr bewegte.
+    const { browser, page, log } = await open({ mapterhorn: 'aws' });
+    await still(page);
+    await jump(page, { center: [7.62, 46.74], zoom: 10.2, pitch: 45, bearing: 15 });
+    const P = () => page.evaluate(() => Object.assign({}, window.AlpiNavApp.pickStats()));
+    const box = await page.evaluate(() => { const r = document.getElementById('map').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    const cx = box.x + box.w * 0.66, cy = box.y + box.h * 0.5;
+    check('Das Gelände hat das Gedächtnis für Orte unter Bildpunkten', await page.evaluate(() => { const m = window.AlpiNavApp.map; return !!(m.terrain && m.terrain.__alpiPick && m.painter.__alpiGen); }));
+    // dieselben Antworten wie ohne Gedächtnis: zweimal fragen, dann das Hilfsbild als veraltet melden und nochmals fragen
+    const same = await page.evaluate(() => {
+      const m = window.AlpiNavApp.map, pts = [[900, 300], [1000, 450], [820, 620], [1250, 380], [700, 500]], S = window.AlpiNavApp.pickStats();
+      const ask = () => pts.map(p => { const l = m.unproject(p); return [l.lng, l.lat]; });
+      const r0 = S.read, a = ask(), r1 = S.read, b = ask(), r2 = S.read;
+      m.painter.terrainFacilitator.depthDirty = true;
+      const c = ask(), r3 = S.read;
+      const d = (x, y) => Math.max(...x.map((v, i) => Math.max(Math.abs(v[0] - y[i][0]), Math.abs(v[1] - y[i][1]))));
+      return { first: r1 - r0, second: r2 - r1, third: r3 - r2, ab: d(a, b), ac: d(a, c), land: a.every(v => v[0] > 5.9 && v[0] < 10.5 && v[1] > 45.8 && v[1] < 47.9) };
+    });
+    check('Zweimal derselbe Bildpunkt: beim zweiten Mal aus dem Gedächtnis, mit derselben Antwort', same.first === 5 && same.second === 0 && same.ab === 0 && same.land, same);
+    check('Als veraltet gemeldet: es wird neu gelesen, und der Ort ist derselbe', same.third === 5 && same.ac < 1e-9, same);
+    // nach einem Sprung der Kamera gilt das alte Gedächtnis nicht mehr: der Bildpunkt der Kartenmitte liegt wieder auf der Kartenmitte
+    const moved = await page.evaluate(async () => {
+      const m = window.AlpiNavApp.map, mid = () => { const c = m.project(m.getCenter()), l = m.unproject(c), g = m.getCenter(); return Math.max(Math.abs(l.lng - g.lng), Math.abs(l.lat - g.lat)); };
+      const a = mid(); m.jumpTo({ center: [7.9, 46.6], zoom: 11 }); const b = mid(); m.jumpTo({ center: [7.62, 46.74], zoom: 10.2 }); const c = mid();
+      return { a, b, c };
+    });
+    check('Nach einem Sprung der Kamera stimmt der Ort unter einem Bildpunkt sofort wieder', moved.a < 2e-3 && moved.b < 2e-3 && moved.c < 2e-3, moved);
+    await still(page);
+    // Zeiger bewegen: wenige Abfragen, und die Suche nach Anklickbarem läuft nur ab und zu
+    let p0 = await P();
+    const t0 = Date.now();
+    for (let i = 0; i < 40; i++) { await page.mouse.move(cx + Math.cos(i / 6) * 200, cy + Math.sin(i / 5) * 150); await page.waitForTimeout(25); }
+    await page.waitForTimeout(250);
+    const ms = Date.now() - t0;
+    let p1 = await P();
+    const hover = { read: p1.read - p0.read, memo: p1.memo - p0.memo, tests: p1.tests - p0.tests, ms };
+    console.log('        40 Mausbewegungen in', ms, 'ms:', JSON.stringify(hover));
+    check('40 Mausbewegungen: höchstens fünf Abfragen der Grafikkarte je Bewegung statt rund fünfzig', hover.read > 0 && hover.read <= 200 && hover.memo > hover.read, hover);
+    check('Die Suche unter dem Zeiger läuft höchstens alle 90 ms', hover.tests >= 2 && hover.tests <= Math.ceil(ms / 90) + 2, hover);
+    check('Ort und Höhe unter dem Zeiger folgen weiter', /°|\d{3}/.test(await page.evaluate(() => document.getElementById('ro-pos').textContent)) && /Gelände ca\./.test(await page.evaluate(() => document.getElementById('ro-elev').textContent)));
+    // über einer Markierung wird der Zeiger zur Hand, daneben wieder zum Pfeil
+    const mark = await page.evaluate(() => { const m = window.AlpiNavApp.map, b = m.getContainer().getBoundingClientRect();
+      // nur Markierungen, die an ihrem errechneten Bildpunkt wirklich liegen (was hinter der Kamera liegt, rechnet sich sonst ins Bild)
+      const f = m.queryRenderedFeatures({ layers: ['airports'] }).map(f => m.project(f.geometry.coordinates)).filter(q => q.x > 520 && q.y > 100 && q.x < b.width - 100 && q.y < b.height - 100 &&
+        m.queryRenderedFeatures([[q.x - 3, q.y - 3], [q.x + 3, q.y + 3]], { layers: ['airports'] }).length && document.elementFromPoint(q.x + b.left, q.y + b.top) === m.getCanvas())[0];          // und über denen keine Beschriftung eines Luftraums steht
+      return f ? { x: f.x + b.left, y: f.y + b.top } : null; });
+    check('Ein Flugplatz liegt im Bild', !!mark, mark);
+    if (mark) {
+      await page.mouse.move(mark.x - 30, mark.y - 30); await page.mouse.move(mark.x, mark.y, { steps: 3 });
+      await page.waitForFunction(() => window.AlpiNavApp.map.getCanvas().style.cursor === 'pointer', null, { timeout: 3000 }).catch(() => {});
+      check('Über einem Flugplatz wird der Zeiger zur Hand', await page.evaluate(() => window.AlpiNavApp.map.getCanvas().style.cursor) === 'pointer');
+      await page.mouse.move(cx + 3, cy + 211, { steps: 3 });
+      await page.waitForFunction(() => window.AlpiNavApp.map.getCanvas().style.cursor === '', null, { timeout: 3000 }).catch(() => {});
+    }
+    // beim Schieben sucht niemand unter dem Zeiger
+    await page.mouse.move(cx, cy); await page.waitForTimeout(400);
+    p0 = await P();
+    await page.mouse.down();
+    const pd = await P();
+    for (let i = 1; i <= 12; i++) { await page.mouse.move(cx - i * 12, cy + i * 5); await page.waitForTimeout(25); }
+    p1 = await P();
+    await page.mouse.up();
+    check('Solange die Maustaste gedrückt ist, läuft keine Suche unter dem Zeiger', p1.tests === p0.tests, [p0.tests, p1.tests]);
+    // Früher lasen die beiden Massstabsbalken bei jedem Bild einer Bewegung die Grafikkarte aus (zwei Abfragen je Bild). Jetzt rechnen sie.
+    console.log('        Schieben mit 12 Bewegungen:', JSON.stringify({ read: p1.read - pd.read, flat: p1.flat - pd.flat }));
+    check('Beim Schieben wird die Grafikkarte nicht mehr bei jedem Bild ausgelesen: die Massstabsbalken rechnen', p1.read - pd.read <= 2 && p1.flat - pd.flat >= 4, [pd, p1]);
+    await still(page);
+    // eine Fahrt der Kamera (Drehen, Zoomen): ebenfalls ohne Abfragen. Der Zeiger liegt dabei neben der Karte.
+    await page.mouse.move(box.x + 30, box.y + box.h - 10); await page.waitForTimeout(300);
+    const ride = await page.evaluate(() => new Promise(res => { const m = window.AlpiNavApp.map, S = window.AlpiNavApp.pickStats(), a = Object.assign({}, S); let n = 0; const count = () => n++;
+      m.on('move', count); m.once('moveend', () => { m.off('move', count); res({ read: S.read - a.read, flat: S.flat - a.flat, moves: n }); });
+      m.easeTo({ bearing: m.getBearing() + 25, zoom: m.getZoom() + 0.3, duration: 900 }); }));
+    check('Eine Fahrt der Kamera liest die Grafikkarte nicht aus', ride.moves >= 2 && ride.read === 0 && ride.flat >= ride.moves, ride);
+    await still(page);
+    const mark2 = await page.evaluate(() => { const m = window.AlpiNavApp.map, b = m.getContainer().getBoundingClientRect();          // die Karte ist verschoben: die Markierung neu suchen
+      const f = m.queryRenderedFeatures({ layers: ['airports'] }).map(f => m.project(f.geometry.coordinates)).filter(q => q.x > 520 && q.y > 100 && q.x < b.width - 100 && q.y < b.height - 100 &&
+        m.queryRenderedFeatures([[q.x - 3, q.y - 3], [q.x + 3, q.y + 3]], { layers: ['airports'] }).length && document.elementFromPoint(q.x + b.left, q.y + b.top) === m.getCanvas())[0];
+      return f ? { x: f.x + b.left, y: f.y + b.top } : null; });
+    if (mark2) await page.mouse.click(mark2.x, mark2.y);
+    await page.waitForTimeout(500);
+    const popText = await pop(page);
+    check('Ein Klick auf die Markierung öffnet weiter das Fenster des Flugplatzes', !!mark2 && /Flugplatz|Flugfeld|Landesflughafen|Militär/i.test(popText || ''), popText);
+    // der Massstab stimmt weiter: Länge des Balkens gegen Meter je Bildpunkt aus Zoom und Breite, senkrecht von oben
+    await page.keyboard.press('Escape');
+    await jump(page, { center: [8.2, 46.9], zoom: 9, pitch: 0, bearing: 0 });
+    const sc = await page.evaluate(() => { const m = window.AlpiNavApp.map, e = document.querySelector('.scale-km'), t = e.textContent.replace(/\u00a0/g, ' ').trim(), w = parseFloat(e.style.width);
+      const mpp = 40075016.686 * Math.cos(m.getCenter().lat * Math.PI / 180) / (512 * Math.pow(2, m.getZoom()));
+      return { t, w, mpp, shown: parseFloat(t) * (/km/.test(t) ? 1000 : 1) / w }; });
+    check('Der Massstabsbalken stimmt mit Zoom und Breite überein', sc.w > 20 && Math.abs(sc.shown / sc.mpp - 1) < 0.03, sc);
+    noErrors(log, 'Zeiger: keine Fehler in der Konsole');
+    await browser.close();
+  }
+
   if (want('gps')) {
     const { browser, context, page, log } = await open({ mapterhorn: 'aws', geo: { latitude: 46.95, longitude: 7.45, accuracy: 25 } });
     await still(page);
@@ -576,8 +672,22 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Handy: Karte gewählt, ein Tipp daneben schliesst die Auswahl', !after.open && after.bm === 'relief' && after.shade, after);
     await still(page);
     await shot(page, 'b1-start-handy');
+    const r2 = await page.evaluate(() => { const m = window.AlpiNavApp.map, c = m.getCanvas(); return { dpr: window.devicePixelRatio, ratio: m.getPixelRatio(), w: c.width, css: c.clientWidth }; });
+    check('Handy mit doppelt dichtem Bildschirm: die Karte zeichnet in voller Schärfe', r2.dpr === 2 && r2.ratio === 2 && Math.abs(r2.w - r2.css * 2) <= 2, r2);
     noErrors(log, 'Handy: keine Fehler in der Konsole');
     await browser.close();
+    // sehr dichter Bildschirm (dreifach): die Karte zeichnet doppelt, das spart mehr als die Hälfte der Bildpunkte
+    {
+      const { browser, page, log } = await open({ mapterhorn: 'aws', viewport: { width: 390, height: 844 }, touch: true, mobile: true, dpr: 3 });
+      await still(page);
+      const r3 = await page.evaluate(() => { const m = window.AlpiNavApp.map, c = m.getCanvas(), p = m.project(m.getCenter()), q = m.project(m.unproject(p));
+        return { dpr: window.devicePixelRatio, ratio: m.getPixelRatio(), w: c.width, css: c.clientWidth, off: Math.hypot(q.x - p.x, q.y - p.y), r3d: window.AlpiRoute3D.stats().error, m3d: window.AlpiMesh3D.stats().error }; });
+      check('Handy mit dreifach dichtem Bildschirm: die Karte zeichnet mit zwei Bildpunkten je Punkt', r3.dpr === 3 && r3.ratio === 2 && Math.abs(r3.w - r3.css * 2) <= 2, r3);
+      // das Hilfsbild des Geländes ist dann gröber (ein Bildpunkt für anderthalb Punkte des Bildschirms): der Ort stimmt auf rund zwei Punkte
+      check('Dabei stimmt der Ort unter einem Bildpunkt, und die 3D-Schichten zeichnen ohne Fehler', r3.off < 2.6 && !r3.r3d && !r3.m3d, r3);
+      noErrors(log, 'Handy dreifach: keine Fehler in der Konsole');
+      await browser.close();
+    }
   }
 
   console.log(fails.length ? '\n' + fails.length + ' Prüfung(en) fehlgeschlagen:\n - ' + fails.join('\n - ') : '\nAlle Prüfungen bestanden.');

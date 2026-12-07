@@ -181,7 +181,7 @@ const M2FT = 3.28084;
     st = await flyFor(page, 120, null, 3);
     check('Am Rand des Fluggebiets erscheint ein Hinweis', st && st.shade === 'edge' && /Rand der Karte/.test(await text(page, '.hud-shade h2')), st && st.shade);
     await shot(page, '82-flug-rand');
-    await page.click('.hud-shade .btn.primary');
+    await page.click('.hud-shade .btn.primary', { timeout: 120000 });          // wie unten: ohne Grafikkarte braucht der Klick am Ziel im Gebirge lange
     st = await state(page);
     check('«Umkehren»: Gegenkurs, der Flug geht weiter', st && !st.shade && Math.abs(st.hdg - 270) < 1 && st.lon < 11.3, st && [st.hdg, st.lon]);
     await flyFor(page, 8, null, 2);
@@ -264,7 +264,7 @@ const M2FT = 3.28084;
     endState = await flyFor(page, 500, s => { if (s.ground !== null && s.km < s.len - 3) minAgl = Math.min(minAgl, s.alt - s.ground); if (s.raised) sawRaised = true; }, 8);
     console.log('        zu tief geplant: kleinster Abstand zum Gelände', Math.round(minAgl), 'm');
     check('Der Autopilot bleibt über dem Gelände und kommt ans Ziel', endState && endState.shade === 'end' && minAgl > 120 && sawRaised, [endState && endState.shade, minAgl, sawRaised]);
-    await page.click('.hud-shade .btn.primary');
+    await page.click('.hud-shade .btn.primary', { timeout: 120000 });          // wie unten: ohne Grafikkarte braucht der Klick am Ziel im Gebirge lange
     await page.waitForFunction(() => { const s = window.AlpiFly.state(); return s && !s.shade && s.km < 1 && s.ap; }, null, { timeout: 30000 });
     st = await state(page);
     check('«Nochmals abfliegen»: wieder am Start der Route', st.route === 'Probeflug Grimsel' && st.km < 1 && st.flown < 1, [st.km, st.flown]);

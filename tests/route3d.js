@@ -102,7 +102,7 @@ const M2FT = 3.28084;
       const again = (await findRibbon(page)).best || high;
       const at = await page.evaluate(pt => { const s = window.AlpiRoute3D.project(pt[0], pt[1], pt[2]), b = window.AlpiNavApp.map.getContainer().getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; }, again.pt);
       await page.mouse.move(at.x - 40, at.y - 60); await page.mouse.move(at.x, at.y, { steps: 4 });
-      await page.waitForTimeout(250);
+      await page.waitForFunction(() => window.AlpiNavApp.map.getCanvas().style.cursor === 'pointer', null, { timeout: 3000 }).catch(() => {});          // die Suche unter dem Zeiger läuft höchstens alle 90 ms
       const hover = await page.evaluate(() => window.AlpiNavApp.map.getCanvas().style.cursor);
       check('Über dem Band wird der Zeiger zur Hand', hover === 'pointer', hover);
       await page.mouse.click(at.x, at.y);

@@ -869,6 +869,10 @@
     var right = n && n.offsetWidth ? n.offsetLeft + n.offsetWidth : settings.panel ? 466 : 84;
     return { top: 0, right: 0, bottom: 0, left: Math.round(right) };
   }
+  /* Schärfe der Karte: mehr als zwei Bildpunkte je Punkt des Bildschirms sieht man kaum, sie kosten auf Handys mit sehr dichtem Bildschirm
+   * (dreifach) aber mehr als das Doppelte an Rechenarbeit je Bild. undefined: die Karte folgt dem Bildschirm. */
+  var MAX_RATIO = 2;
+  function mapRatio() { return (window.devicePixelRatio || 1) > MAX_RATIO ? MAX_RATIO : undefined; }
   /* ---------- Kameraführung: jede Fahrt der Kamera läuft über diese Helfer, ruhig und mit weichem Anfahren und Abbremsen ---------- */
   var CAM_PACE = { ruhig: 1.5, normal: 1, schnell: 0.65 };          // Faktor auf die Dauer aller Fahrten
   var WHEEL = { ruhig: [1 / 640, 1 / 140], normal: [1 / 450, 1 / 100], schnell: [1 / 330, 1 / 80] };      // Zoom je Schritt am Mausrad und am Trackpad
@@ -1928,11 +1932,15 @@
   var HIT = ['airports', 'peaks', 'passes', 'places-major', 'places', 'route-shield-gafor', 'route-shield-pass', 'route-line-gafor', 'route-line-pass'];
   var EXTRA_HIT = [];          // Ebenen anderer Teile (Wetterstationen, Wegpunkte), über denen der Zeiger zur Hand wird
   var EXTRA_TEST = [];         // dasselbe für Dinge, die keine Kartenebene sind (Lufträume in der Luft): Funktionen (Bildpunkt) -> wahr oder falsch
-  function extraHitAt(point) {
-    if (EXTRA_TEST.some(function (fn) { try { return !!fn(point); } catch (e) { return false; } })) return true;
-    var layers = EXTRA_HIT.filter(function (l) { return map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none'; });
-    if (!layers.length) return false;
-    return map.queryRenderedFeatures([[point.x - 7, point.y - 7], [point.x + 7, point.y + 7]], { layers: layers }).length > 0;
+  /* Liegt unter dem Zeiger etwas Anklickbares? Eine einzige Suche über alle Ebenen (jede weitere kostete wieder Abfragen der Grafikkarte),
+   * erst danach die Bänder und Körper in der Luft. */
+  function hoverAt(point) {
+    var layers = HIT.filter(function (l) { return map.getLayer(l); })
+      .concat(EXTRA_HIT.filter(function (l) { return map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none'; }));
+    if (layers.length && map.queryRenderedFeatures([[point.x - 7, point.y - 7], [point.x + 7, point.y + 7]], { layers: layers }).length) return true;
+    var air = in3d() ? R3.hit(point, { groups: ['sel', 'gafor'] }) : null;
+    if (air && routeById[air.id]) return true;
+    return EXTRA_TEST.some(function (fn) { try { return !!fn(point); } catch (e) { return false; } });
   }
   function hitAt(point) {
     var layers = HIT.filter(function (l) { return map.getLayer(l); });
@@ -1953,7 +1961,50 @@
     try { if (stalePick()) return map.unproject(point); } catch (e) { /* dann der Ort, den MapLibre geliefert hat */ }
     return fallback;
   }
+  /* Ort unter einem Bildpunkt: MapLibre liest ihn aus einem Hilfsbild des Geländes, Bildpunkt für Bildpunkt, und jede dieser Abfragen wartet
+   * auf die Grafikkarte. Eine einzige Suche unter dem Zeiger (queryRenderedFeatures) fragt dieselben vier Ecken für jede Datenquelle neu ab:
+   * das waren rund fünfzig Abfragen je Mausbewegung, und die Karte stockte, sobald sich der Zeiger über ihr bewegte. Darum merkt sich die
+   * Karte die Antworten, solange das Hilfsbild dasselbe ist. Jedes Neuzeichnen des Hilfsbilds (andere Kamera, neue Geländekacheln, als
+   * veraltet gemeldet) zählt den Stand hoch und leert das Gedächtnis: die Antworten sind dieselben wie ohne. */
+  var pickStats = { read: 0, memo: 0, tests: 0, flat: 0 }, flatPick = 0;
+  /* Der Ort unter einem Bildpunkt auf der Ebene durch die Kartenmitte: gerechnet, ohne die Grafikkarte auszulesen */
+  function flatCoord(pt) {
+    var tr = map.transform;
+    if (!tr || typeof tr.screenPointToMercatorCoordinateAtZ !== 'function') return null;
+    try { return tr.screenPointToMercatorCoordinateAtZ(pt, maplibregl.MercatorCoordinate.fromLngLat(tr.center, tr.elevation || 0).z); } catch (e) { return null; }
+  }
+  /* Die Massstabsbalken messen bei jedem Bild einer Bewegung die Strecke zwischen zwei Bildpunkten neben der Kartenmitte. Mit Gelände las die
+   * Karte dafür jedes Mal zweimal die Grafikkarte aus und zeichnete vorher das Hilfsbild neu: bei jedem Schieben, Drehen, Zoomen und jeder
+   * Fahrt der Kamera. Für den Massstab genügt die Ebene durch die Kartenmitte, sie liegt dort auf dem Gelände. */
+  function flatScale(ctl) {
+    var orig = ctl && ctl._onMove;
+    if (typeof orig !== 'function') return ctl;
+    ctl._onMove = function () { flatPick++; try { return orig.apply(this, arguments); } finally { flatPick--; } };
+    return ctl;
+  }
+  function cachePicks() {
+    var P = map && map.painter, T = map && map.terrain;
+    if (!P || !P.drawFunctions || typeof P.drawFunctions.terrainCoords !== 'function' || typeof P.maybeDrawDepth !== 'function' || typeof P.maybeDrawCoords !== 'function') return;
+    if (!P.__alpiGen) {
+      var df = P.drawFunctions, gen = { n: 0 };
+      P.__alpiGen = gen;
+      P.drawFunctions = Object.assign({}, df, { terrainCoords: function () { gen.n++; return df.terrainCoords.apply(df, arguments); } });
+    }
+    if (!T || T.__alpiPick || typeof T.pointCoordinate !== 'function') return;
+    var orig = T.pointCoordinate, memo = {}, at = -1, held = 0;
+    T.__alpiPick = true;
+    T.pointCoordinate = function (pt) {
+      if (flatPick) { var fc = flatCoord(pt); if (fc) { pickStats.flat++; return fc; } }
+      var painter = this.painter;
+      painter.maybeDrawDepth(true); painter.maybeDrawCoords();          // das Hilfsbild auf den Stand bringen, wie es das Original als Erstes tut
+      if (P.__alpiGen.n !== at || held > 3000) { at = P.__alpiGen.n; memo = {}; held = 0; }
+      var k = Math.round(pt.x * painter.pixelRatio / devicePixelRatio) + ':' + Math.round(pt.y * painter.pixelRatio / devicePixelRatio), c = memo[k];
+      if (c === undefined) { c = memo[k] = orig.call(this, pt) || null; held++; pickStats.read++; } else pickStats.memo++;
+      return c ? new c.constructor(c.x, c.y, c.z) : c;          // eine eigene Kopie: wer sie verändert, verändert das Gedächtnis nicht
+    };
+  }
   function setupMapEvents() {
+    cachePicks(); map.on('terrain', cachePicks);          // jedes neue Gelände (auch nach dem Regler «Überhöhung») bekommt das Gedächtnis
     map.on('moveend', function () { if (stalePick()) map.triggerRepaint(); });          // auch die Anzeige unter dem Zeiger liest dann wieder das richtige Gelände
     map.on('click', function (e) {
       if (document.body.classList.contains('flying')) return;
@@ -1968,15 +2019,26 @@
       else if (id === 'places' || id === 'places-major') openPoi('place', DATA.places[p.idx]);
       else { closePopup(); setTab('gafor'); selectRoute(p.id, { fly: false, reveal: true }); }
     });
-    var pending = null, raf = 0;
+    /* Unter dem Zeiger: die Anzeige (Ort und Höhe) folgt jedem Bild, die Suche nach etwas Anklickbarem läuft höchstens alle 90 ms und noch
+     * einmal, wenn der Zeiger steht. Solange eine Maustaste gedrückt ist oder die Karte fährt, sucht niemand: dann wird geschoben oder gedreht. */
+    var pending = null, raf = 0, lastTest = 0, testTimer = 0, HOVER_MS = 90;
+    var test = function () {
+      clearTimeout(testTimer); testTimer = 0;
+      var e = pending; if (!e || !map) return;
+      if (map.isMoving() || (e.originalEvent && e.originalEvent.buttons)) return;
+      lastTest = Date.now(); pickStats.tests++;
+      map.getCanvas().style.cursor = hoverAt(e.point) ? 'pointer' : '';
+    };
     var update = function () {
       raf = 0; if (!pending) return;
-      var e = pending; pending = null;
-      var f = hitAt(e.point);
-      map.getCanvas().style.cursor = (f || extraHitAt(e.point)) ? 'pointer' : '';
-      showReadout(e.lngLat);
+      var e = pending, down = !!(e.originalEvent && e.originalEvent.buttons);
+      if (!down) showReadout(e.lngLat);
+      if (down || map.isMoving()) return;
+      var wait = HOVER_MS - (Date.now() - lastTest);
+      if (wait <= 0) test(); else if (!testTimer) testTimer = setTimeout(test, wait);
     };
     map.on('mousemove', function (e) { pending = e; if (!raf) raf = window.requestAnimationFrame(update); });
+    map.on('moveend', function () { if (pending && !testTimer) testTimer = setTimeout(test, HOVER_MS); });          // nach einer Fahrt liegt unter dem Zeiger etwas anderes
     map.on('moveend', debounce(sunStrip, 400)); sunStrip(); setInterval(sunStrip, 600000);
     map.on('mouseout', function () { map.getCanvas().style.cursor = ''; });
     /* Die Karte rechnet die Lage eines Auskunftsfensters nur während einer Bewegung neu. Lädt das Gelände erst danach, hebt sich die Kamera
@@ -2092,13 +2154,15 @@
       center: [8.23, 46.62], zoom: 7.2, pitch: 0, bearing: 0,
       minZoom: 5.6, maxZoom: ARTIFACT ? 13.4 : 17, maxPitch: 80,
       maxBounds: ARTIFACT ? [[2.2, 42.4], [14.3, 51.0]] : [[0.8, 41.6], [15.9, 51.6]],          // in der Höhe grosszügig: auf einem hohen Handybildschirm hat sonst nicht die ganze Schweiz Platz
-      hash: useHash, attributionControl: false, fadeDuration: 150, cancelPendingTileRequestsWhileZooming: true
+      hash: useHash, attributionControl: false, fadeDuration: 150, cancelPendingTileRequestsWhileZooming: true, pixelRatio: mapRatio()
     });
+    var ratioNow = mapRatio();
+    window.addEventListener('resize', function () { var r = mapRatio(); if (r !== ratioNow) { ratioNow = r; try { map.setPixelRatio(r); } catch (e) { /* bleibt wie es ist */ } } });
     maskMap();
-    var attrib = new maplibregl.AttributionControl({ compact: true }), scaleKm = new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 110 });
+    var attrib = new maplibregl.AttributionControl({ compact: true }), scaleKm = flatScale(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 110 }));
     map.addControl(attrib, 'bottom-right');          // Quellen hinter dem Knopf «i»: am grossen Bildschirm beim Start offen, nach der ersten Bewegung der Karte eingeklappt
     map.addControl(scaleKm, 'bottom-right');
-    map.addControl(new maplibregl.ScaleControl({ unit: 'nautical', maxWidth: 110 }), 'bottom-right');
+    map.addControl(flatScale(new maplibregl.ScaleControl({ unit: 'nautical', maxWidth: 110 })), 'bottom-right');
     if (scaleKm._container) scaleKm._container.classList.add('scale-km');          // am Handy genügt der Balken in nautischen Meilen
     if (!wide() && attrib._container) {          // am Handy von Anfang an eingeklappt: die Karte gehört dem Gelände
       var foldAttrib = function () { attrib._container.classList.remove('maplibregl-compact-show'); attrib._container.removeAttribute('open'); };
@@ -2167,7 +2231,7 @@
       setMouse: setMouse, openSection: openSection, closeMenus: closeMenus,
       swisstopoVt: swisstopoVt, vtState: function () { return { ok: vtState.ok, failed: !vtState.ok && vtState.errors >= 6, errors: vtState.errors }; },
       mode: function () { return settings.mode; }, setMode: setMode, modeOk: modeOk, tabOk: tabOk, showStart: showStart, startOpen: startOpen, layerWish: function (id) { return wish[id]; },
-      extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
+      extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, pickStats: function () { return pickStats; }, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,
       layers: { basemaps: BASEMAPS, overlays: OVERLAYS, poi: POI_TOGGLES, thumb: basemapThumb, iconUrl: ICON_URL },
       gafor: gaforApi, in3d: in3d, routeAltFt: routeAltFt, dem: function () { return dem; }, grabbed: function () { return grabbed > 0; }, ownDem: OWN_DEM, swisstopo: function () { return swisstopoOk; },
       state: function () { return { dem: dem ? dem.id : null, swisstopo: swisstopoOk, period: period, gafor: gafor, settings: settings, selectedRoute: selectedRoute }; } };
