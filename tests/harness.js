@@ -360,8 +360,13 @@ function openMeteo(url, now = Date.now(), opts = {}) {
       else if (v === 'precipitation') val = north && lon[i] > 8.4 ? 2.4 : mid && lon[i] > 9.2 ? 0.8 : 0;
       else if (v === 'snowfall') val = mid && lon[i] > 9.2 ? 0.56 : 0;
       else if (v === 'freezing_level_height') val = north ? 1900 : mid ? 1500 : 3100;
+      // Wetter für die Wanderung: morgen von 13 bis 17 Uhr UTC ein Gewitter (Wettercode 95, viel CAPE), sonst meist sonnig
+      else if (v === 'weather_code') val = h => (h >= 37 && h <= 40 ? 95 : north ? 3 : 1);
+      else if (v === 'cape') val = h => (h >= 37 && h <= 40 ? 1500 : 60);
+      else if (v === 'precipitation_probability') val = h => (h >= 37 && h <= 40 ? 70 : 5);
+      else if (v === 'wind_gusts_10m') val = 28;
       else val = null;
-      hourly[v] = time.map((t, h) => (v === 'precipitation' && h >= 3 ? 0 : val));          // ab der vierten Stunde ist es trocken
+      hourly[v] = time.map((t, h) => (typeof val === 'function' ? val(h) : v === 'precipitation' && h >= 3 ? 0 : val));          // ab der vierten Stunde ist es trocken
     }
     const cur = (u.searchParams.get('current') || '').split(',').filter(Boolean);
     if (cur.length) {          // aktuelle Werte: die Schneehöhe in m für das Fenster eines Wanderwegs (opts.snow, sonst 42 cm)

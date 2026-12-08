@@ -890,10 +890,20 @@
   var kam = {
     fly: function (o, ms) {          // ohne Dauer: nach Strecke bemessen
       var c = o.center ? (Array.isArray(o.center) ? o.center : [o.center.lng, o.center.lat]) : null;
-      map.flyTo(Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? travelMs(c, o.zoom) : ms)));
+      var opts = Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? travelMs(c, o.zoom) : ms));
+      map.flyTo(opts);
+      if (c) glideTo(c, o.zoom, opts.duration);
     },
-    ease: function (o, ms) { map.easeTo(camOpts(o, ms === undefined ? 1100 : ms)); },
-    fit: function (bounds, o, ms) { map.fitBounds(bounds, Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? 1900 : ms))); },
+    ease: function (o, ms) { var opts = camOpts(o, ms === undefined ? 1100 : ms); map.easeTo(opts); if (o.center) glideTo(o.center, o.zoom, opts.duration); },
+    fit: function (bounds, o, ms) {
+      // wie fitBounds (Ansicht berechnen, dann fliegen), nur mit bekanntem Ziel: dessen Höhe kommt gleich mit (siehe glideTo)
+      var opts = Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? 1900 : ms)), cam = null;
+      try { cam = map.cameraForBounds(bounds, opts); } catch (e) { cam = null; }
+      if (!cam || !cam.center) { map.fitBounds(bounds, opts); return; }
+      var go = Object.assign({}, cam, opts); delete go.padding;
+      map.flyTo(go);
+      glideTo(go.center, go.zoom, go.duration);
+    },
     frame: function (pts, o, ms) { framePoints(pts, o, ms); }, framing: function () { return !!frameBusy && frameBusy === frameSeq; },
     ms: camMs, easing: easeInOut, pace: function () { return settings.cam; }
   };
@@ -946,12 +956,51 @@
     if (animate === false) map.jumpTo(cam); else kam.fly(cam, 2000);
   }
 
+  /* ---------- Höhe am Ziel einer Fahrt ----------
+   * Die Karte führt die Höhe der Kartenmitte während einer Fahrt nicht nach (MapLibre 5.24 überschreibt sie in jedem Bild wieder mit
+   * der Höhe am Start): die Kamera landete zu hoch oder zu tief, und groundCenter musste sie danach nachführen, je feinere Höhenkacheln
+   * kamen, desto öfter; die Kamera pendelte sich ein. Darum liest die App die Höhe am Ziel gleich beim Start aus derselben Stufe, mit der
+   * die Karte das Gelände dort zeichnen wird, und führt die Höhe im Takt der Fahrt selber vom Start zum Ziel (transformCameraUpdate). */
+  var glide = null, landed = null;          // { t0, ms, from, to, k, ll, h }: die laufende Fahrt mit ihrem Ziel; landed: die letzte, bis die Karte anderswohin geht
+  function exagNow() { var t = map && map.getTerrain && map.getTerrain(); return t && isFinite(t.exaggeration) ? t.exaggeration : 1; }
+  function glideTo(center, zoom, ms) {          // gleich nach dem Start der Fahrt (flyTo, easeTo) aufrufen
+    glide = null;
+    var D = window.AlpiDem;
+    if (!(ms > 0) || !map || !map.isMoving() || !dem || !D || !D.sampleAt || !D.ready() || !center || !map.getTerrain() || document.body.classList.contains('flying')) return;
+    var ll = maplibregl.LngLat.convert(center), g = { t0: performance.now(), ms: Math.max(1, ms || 0), from: map.getCenterElevation(), to: NaN, k: 0, h: NaN, ll: ll };
+    glide = landed = g;
+    D.sampleAt(ll.lng, ll.lat, Math.floor(zoom === undefined || zoom === null ? map.getZoom() : zoom) - 1).then(function (h) {
+      if (h === null || !isFinite(h)) return;
+      g.h = h;
+      if (glide !== g && landed === g) groundCenter();          // die Fahrt ist schon zu Ende: einmal nachführen
+    }, function () { /* ohne Höhe rechnet die Karte selber */ });
+  }
+  /* Bis die genaue Höhe da ist, gilt die der Karte am Ziel: aus den Kacheln, die sie dort schon hat (zuerst grobe, dann feinere) */
+  function roughAt(ll) {
+    var v = NaN;
+    try { v = map.terrain && map.terrain.getElevationForLngLatZoom ? map.terrain.getElevationForLngLatZoom(ll, map.transform.tileZoom) : map.queryTerrainElevation(ll); } catch (e) { v = NaN; }
+    return v > 0 ? v : NaN;          // 0: dort ist noch gar nichts geladen
+  }
+  function glideFrame() {
+    var g = glide; if (!g || !isFinite(g.from)) return {};
+    var to = isFinite(g.h) ? g.h * exagNow() : roughAt(g.ll);
+    if (!isFinite(to)) return {};
+    var k = easeInOut(clamp((performance.now() - g.t0) / g.ms, 0, 1));
+    if (to !== g.to) {          // das Ziel ist eben erst bekannt (oder neu): ohne Sprung von der jetzigen Höhe aus weiter
+      var now = isFinite(g.to) ? g.from + (g.to - g.from) * g.k : g.from;
+      g.from = g.k < 0.999 ? (now - to * g.k) / (1 - g.k) : now; g.to = to;
+    }
+    g.k = k;
+    return { elevation: g.from + (g.to - g.from) * k };
+  }
+  function glideEnd() { glide = null; }
+
   /* ---------- Kamera auf dem Gelände ----------
    * Nach einer Fahrt der Kamera (flyTo, easeTo) hält MapLibre die Höhe der Kartenmitte fest, auf dem Stand am Ende der Fahrt. Waren die
    * Höhenkacheln am Ziel da noch nicht geladen, bleibt die Kamera zu tief oder zu hoch: ein Ort in den Bergen steht dann am oberen
    * Bildrand statt in der Mitte, bis man die Karte von Hand bewegt. Darum wird die Höhe der Mitte nachgeführt, sobald die Karte steht
    * und wenn neue Höhenkacheln eintreffen, bei grossen Sprüngen in einer kurzen, weichen Bewegung. */
-  var lifting = 0, lifts = 0, LIFT = { alpiLift: true };          // lifts: Nachführungen seit der letzten Fahrt der Kamera
+  var lifting = 0, lifts = 0, groundWait = 0, LIFT = { alpiLift: true };          // lifts: Nachführungen seit der letzten Fahrt der Kamera
   // Jede Nachführung ist für MapLibre ein Sprung der Kamera, und ein Sprung bricht eine Geste ab, die eben erst beginnt: wer die Karte
   // gerade anfasst (Maustaste oder Finger unten, die Bewegung noch nicht erkannt), verlöre sie. Solange bleibt die Höhe, wie sie ist.
   var grabbed = 0;
@@ -959,18 +1008,30 @@
   function groundCenter() {
     if (!map || !dem || lifting || grabbed || map.isMoving() || !map.getCenterClampedToGround() || document.body.classList.contains('flying')) return;
     // In der Übersicht spielt die Höhe der Mitte keine Rolle, und die groben Höhenkacheln liefern dort je nach Höhe der Kamera einen
-    // anderen Wert: die Kamera pendelte sonst endlos auf und ab. Darum erst ab Zoom 7 und je Fahrt der Kamera höchstens dreimal.
-    if (map.getZoom() < 7 || lifts >= 3) return;
-    var want = map.queryTerrainElevation(map.getCenter()), have = map.getCenterElevation();
-    if (want === null || !isFinite(want) || !isFinite(have) || Math.abs(want - have) < 3) return;
-    var t0 = 0, ms = Math.abs(want - have) > 60 ? camMs(450) : 0;
+    // anderen Wert: die Kamera pendelte sonst endlos auf und ab. Darum erst ab Zoom 7 und je Fahrt der Kamera höchstens einmal, und erst
+    // wenn die Höhenkacheln im Bild geladen sind (sonst folgte jeder feineren Stufe eine weitere kleine Bewegung).
+    if (map.getZoom() < 7 || lifts >= 1) return;
+    // Höhe der Mitte: nach einer Fahrt die am Ziel gelesene (dieselbe, die die Karte zeigen wird, siehe glideTo), sonst die der Karte,
+    // sobald deren Höhenkacheln geladen sind
+    var c = map.getCenter(), p = landed, want = null, have = map.getCenterElevation();
+    if (p && isFinite(p.h) && Math.abs(c.lng - p.ll.lng) < 2e-6 && Math.abs(c.lat - p.ll.lat) < 2e-6) want = p.h * exagNow();
+    else {
+      try { if (!map.isSourceLoaded('dem')) { if (groundWait++ < 30) setTimeout(groundSoon, 200); return; } } catch (e) { /* ohne Auskunft: gleich */ }
+      want = map.queryTerrainElevation(c);
+    }
+    if (want === null || !isFinite(want) || !isFinite(have)) return;
+    // nur was man sieht: um so viele Bildpunkte stünde die Mitte daneben (Schrägansicht), so stark änderte sich der Massstab (von oben)
+    var mpp = 40075016.686 * Math.cos(c.lat * Math.PI / 180) / (512 * Math.pow(2, map.getZoom())), d = Math.abs(want - have);
+    var px = d / mpp * Math.sin(map.getPitch() * Math.PI / 180), far = ((map.transform && map.transform.cameraToCenterDistance) || 800) * mpp;
+    if (px < 6 && d / far < 0.05) return;
+    var t0 = 0, ms = camMs(clamp(320 + px * 2, 380, 700));
     var step = function (now) {
       if (!t0) t0 = now;
       if (!map || grabbed || map.isMoving() || document.body.classList.contains('flying')) { lifting = 0; return; }          // jemand bewegt die Karte: der lässt die Karte selber nachziehen
       var k = ms ? Math.min(1, (now - t0) / ms) : 1;
       map.setCenterElevation(have + (want - have) * easeInOut(k), LIFT);
       if (k < 1) { lifting = requestAnimationFrame(step); return; }
-      lifting = 0; lifts++; groundSoon();          // inzwischen könnten feinere Kacheln da sein
+      lifting = 0; lifts++;
       if (popup && !popupUser) fitPopup();          // das Fenster ist mit der Kamera gewandert (eines, das zurückgeblieben ist, bleibt, wo es ist)
     };
     lifting = requestAnimationFrame(step);
@@ -1002,9 +1063,9 @@
       var dy = r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
       if (r.height > bottom - top) dy = r.top - top;         // höher als der Platz: oben bündig
       if (r.width > right - left) dx = r.left - left;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-        // über dem Gelände landet ein weiter Schwenk nicht ganz genau (die Höhe der Kartenmitte ändert sich unterwegs): danach nachmessen
-        if (fitTries++ < 2) map.once('moveend', fitPopup);
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+        // über dem Gelände landet ein weiter Schwenk nicht ganz genau (die Höhe der Kartenmitte ändert sich unterwegs): danach einmal nachmessen
+        if (fitTries++ < 1) map.once('moveend', fitPopup);
         map.panBy([dx, dy], { duration: camMs(420), easing: easeInOut });
       } else fitTries = 0;
     }, 140);
@@ -1071,6 +1132,38 @@
     }
     return isFinite(x0) ? { x0: x0, y0: y0, x1: x1, y1: y1 } : null;
   }
+  /* Das Ziel einer Einpassung schon vor der Fahrt nachmessen: mit einer Kopie der Kamera am Ziel, die Karte selber bewegt sich dabei
+   * nicht. Der einfache Ansatz (der Zoom streckt das Bild um die Mitte) stimmt über Gelände und in der Perspektive nur ungefähr: danach
+   * musste die Kamera ein zweites Mal rücken. null: so geht es nicht, es bleibt beim einfachen Ansatz. */
+  function aimFrame(pts, R, center, zt, cx, cy, maxZ) {
+    var tr, T = map.terrain, LL = maplibregl.LngLat, P, ll;
+    try { tr = map.transform.clone(); P = map.project(map.getCenter()).constructor; ll = pts.map(function (p) { return LL.convert(p); }); } catch (e) { return null; }
+    if (!tr.screenPointToMercatorCoordinateAtZ || !tr.locationToScreenPoint) return null;
+    var fx = (R.x0 + R.x1) / 2, fy = (R.y0 + R.y1) / 2;
+    for (var i = 0; i < 5; i++) {
+      var c = LL.convert(center), e = roughAt(c), x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      try {
+        tr.setZoom(zt); tr.setCenter(c); if (isFinite(e)) tr.setElevation(e);
+        for (var k = 0; k < ll.length; k++) {
+          var q = tr.locationToScreenPoint(ll[k], T);
+          if (!isFinite(q.x) || !isFinite(q.y)) continue;
+          if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
+        }
+      } catch (err) { return null; }
+      if (!isFinite(x0)) return null;
+      var z2 = clamp(Math.min(zt + Math.log(Math.min((R.x1 - R.x0) / Math.max(1, x1 - x0), (R.y1 - R.y0) / Math.max(1, y1 - y0))) / Math.LN2, maxZ), map.getMinZoom(), map.getMaxZoom());
+      var s = Math.pow(2, z2 - zt), bx = (x0 + x1) / 2, by = (y0 + y1) / 2;
+      if (Math.abs(z2 - zt) < 0.015 && Math.abs(bx - fx) < 3 && Math.abs(by - fy) < 3) break;
+      var nc = null;
+      try {
+        var mz = maplibregl.MercatorCoordinate.fromLngLat(c, isFinite(e) ? e : 0).z;
+        nc = tr.screenPointToMercatorCoordinateAtZ(new P(bx - (fx - cx) / s, by - (fy - cy) / s), mz).toLngLat();
+      } catch (err) { return null; }
+      if (!nc || !isFinite(nc.lng) || !isFinite(nc.lat)) return null;
+      center = nc; zt = z2;
+    }
+    return { center: center, zoom: zt };
+  }
   function framePoints(pts, o, ms) {
     var my = ++frameSeq, moves = 0;
     frameBusy = my;
@@ -1086,13 +1179,18 @@
       zt = clamp(Math.min(zt, moves ? z : (o.maxZoom === undefined ? 22 : o.maxZoom)), map.getMinZoom(), map.getMaxZoom());
       if (Math.abs(zt - z) < 0.04) zt = z;
       var s = Math.pow(2, zt - z), bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2, fx = (R.x0 + R.x1) / 2, fy = (R.y0 + R.y1) / 2;
-      var inside = b.x0 >= R.x0 - 2 && b.x1 <= R.x1 + 2 && b.y0 >= R.y0 - 2 && b.y1 <= R.y1 + 2;
-      if (zt === z && inside && Math.abs(bx - fx) < 28 && Math.abs(by - fy) < 28) return end();          // steht schon
-      if (moves >= 3) return end();
+      var sx = (R.x1 - R.x0) * 0.06, sy = (R.y1 - R.y0) * 0.06;          // was um so wenig übersteht oder daneben liegt, bleibt: lieber eine Bewegung weniger
+      var inside = b.x0 >= R.x0 - sx && b.x1 <= R.x1 + sx && b.y0 >= R.y0 - sy && b.y1 <= R.y1 + sy;
+      if ((zt === z || moves) && inside && Math.abs(bx - fx) < Math.max(28, sx * 2) && Math.abs(by - fy) < Math.max(28, sy * 2)) return end();          // steht schon
+      if (moves >= 2) return end();
       // der Punkt, der nach dem Strecken in der Mitte des Felds stehen soll, gibt die neue Kartenmitte
       var center = map.unproject([bx - (fx - cx) / s, by - (fy - cy) / s]);
+      var fine = aimFrame(pts, R, center, zt, cx, cy, moves ? z : (o.maxZoom === undefined ? 22 : o.maxZoom));
+      if (fine) { center = fine.center; zt = fine.zoom; }
       map.once('moveend', later);
-      map.easeTo(camOpts({ center: center, zoom: zt }, moves++ ? 520 : (ms === undefined ? 1300 : ms)), { alpiFrame: my });
+      var opts = camOpts({ center: center, zoom: zt }, moves++ ? 520 : (ms === undefined ? 1300 : ms));
+      map.easeTo(opts, { alpiFrame: my });
+      glideTo(center, zt, opts.duration);
     };
     step();
   }
@@ -1510,7 +1608,7 @@
     setEstimate: function (cats, validFrom, note, quiet) {
       gafor.cats = cats; gafor.validFrom = validFrom; gafor.enteredAt = Date.now(); gafor.source = 'modell'; gafor.note = note || '';
       periodManual = false; period = 0; saveGafor();
-      if (!quiet) feedback('good', Object.keys(cats).length + ' Routen aus Modelldaten geschätzt. Die Schätzung ersetzt den amtlichen GAFOR nicht.');
+      if (!quiet) feedback('good', Object.keys(cats).length + ' Routen aus Modelldaten geschätzt.');
       renderGafor(); renderRouteList(); refreshRouteStatus(); renderRouteCard();
     },
     feedback: function (kind, text) { feedback(kind, text); }
@@ -1741,7 +1839,8 @@
     $('st-sun-cell').title = 'Kartenmitte, Schweizer Zeit: Sonnenaufgang ' + t(s.rise) + ', Sonnenuntergang ' + t(s.set) +
       '. Bürgerliche Dämmerung von ' + t(s.dawn) + ' bis ' + t(s.dusk) + ' (Tag im Sinn der Sichtflugregeln).';
   }
-  /* ---------- Aufklappbare Bereiche: welcher offen ist, merkt sich das Gerät ---------- */
+  /* ---------- Aufklappbare Bereiche: beim Start sind alle zu, so bleibt jede Seite kurz und übersichtlich. Was man aufklappt, bleibt offen,
+   * bis man die Seite neu lädt. ('*' im Speicher: alle offen, für Prüfungen.) ---------- */
   var secState = store.get('sections', {}) || {};
   function secNote(d) {          // Kurzangabe rechts im Titel: wie viele Schalter des Bereichs an sind
     var x = d.querySelector('summary .sec-x[id]'); if (!x || x.getAttribute('data-own')) return;
@@ -1758,11 +1857,8 @@
     var all = secState['*'] === true;          // alle offen und nichts merken
     Array.prototype.forEach.call(document.querySelectorAll('details.sec[data-sec]'), function (d) {
       var id = d.getAttribute('data-sec');
-      if (all) d.open = true; else if (typeof secState[id] === 'boolean') d.open = secState[id];
-      d.addEventListener('toggle', function () {
-        if (!all) { secState[id] = d.open; store.set('sections', secState); }
-        L.emit('section', id, d.open);
-      });
+      d.open = all;
+      d.addEventListener('toggle', function () { L.emit('section', id, d.open); });
       d.addEventListener('change', secNotes); d.addEventListener('input', secNotes);
     });
     ['overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil', 'trails', 'wxlive'].forEach(function (n) { L.on(n, secNotes); });
@@ -1772,6 +1868,38 @@
     var d = document.querySelector('details.sec[data-sec="' + id + '"]');
     if (d && !d.open) d.open = true;
     return d;
+  }
+  /* ---------- Disclaimer: Herkunft und Grenzen aller Angaben an einem Ort, nach Thema sortiert ----------
+   * In der Oberfläche stehen keine langen Erklärungen zu Modellen und Quellen mehr, nur ein Knopf «Hinweise» (hintLink). Jedes Element
+   * mit data-disc öffnet den Disclaimer beim genannten Thema (leer: von oben). */
+  function openDisc(topic) {
+    var d = $('disc'); if (!d) return false;
+    closeMenus(false);
+    if (!d.open) { try { d.showModal(); } catch (e) { d.setAttribute('open', ''); } }
+    Array.prototype.forEach.call(d.querySelectorAll('.hit'), function (x) { x.classList.remove('hit'); });
+    var t = topic ? $('disc-' + topic) : null, body = d.querySelector('.disc-body');
+    if (t) { t.classList.add('hit'); body.scrollTop = Math.max(0, t.offsetTop - 6); } else body.scrollTop = 0;
+    L.emit('disc', topic || '');
+    return true;
+  }
+  function closeDisc() { var d = $('disc'); if (d && d.open) { if (d.close) d.close(); else d.removeAttribute('open'); } }
+  function hintLink(topic, text) {
+    return el('button', { type: 'button', class: 'hint-link', 'data-disc': topic || '', title: 'Herkunft und Grenzen der Angabe im Disclaimer', text: text || 'Hinweise' });
+  }
+  function setupDisc() {
+    document.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-disc]') : null;
+      if (!b) return;
+      ev.preventDefault(); ev.stopPropagation();
+      openDisc(b.getAttribute('data-disc'));
+    });
+    var d = $('disc'); if (!d) return;
+    $('disc-close').addEventListener('click', closeDisc);
+    d.addEventListener('click', function (ev) { if (ev.target === d) closeDisc(); });          // ein Klick neben die Karte schliesst
+    $('disc-src').addEventListener('click', function () {
+      closeDisc(); setPanel(true); setTab('info');
+      var sec = openSection('i-src'); if (sec) setTimeout(function () { sec.scrollIntoView({ block: 'start' }); }, 50);
+    });
   }
   /* ---------- Auswahlmenüs: ein Knopf mit aria-haspopup="menu" öffnet das Menü, das aria-controls nennt ---------- */
   function menuOf(btn) { var id = btn.getAttribute('aria-controls'); return id ? $(id) : null; }
@@ -1859,7 +1987,7 @@
   }
 
   function setupChrome() {
-    setupSections(); setupMenus();
+    setupSections(); setupMenus(); setupDisc();
     $('panel-close').addEventListener('click', function () { setPanel(false); });
     $('panel-open').addEventListener('click', function () { setPanel(true); });
     $('rail-home').addEventListener('click', function () { goHome(true); });
@@ -2083,7 +2211,8 @@
     map.on('click', function (e) {
       if (document.body.classList.contains('flying')) return;
       var f = hitAt(e.point), here = groundAt(e.point, e.lngLat);
-      var ev = { lngLat: here, point: e.point, feature: f, handled: false, target: e.originalEvent ? e.originalEvent.target : null };
+      var oe = e.originalEvent, touch = !!(oe && (oe.pointerType === 'touch' || /^touch/.test(oe.type || '') || (oe.sourceCapabilities && oe.sourceCapabilities.firesTouchEvents)));
+      var ev = { lngLat: here, point: e.point, feature: f, handled: false, target: oe ? oe.target : null, touch: touch };
       L.emit('map-click', ev); if (ev.handled) return;
       if (!f) { openPosition(here); return; }
       var p = f.properties, id = f.layer.id;
@@ -2125,7 +2254,11 @@
     // die Karte nicht wieder zu sich. Ein Fenster, das abseits aufgeht, rückt fitPopup erst ins Bild.
     map.on('moveend', function () { if (!popup || popupUser || lifting) return; if (popupInView()) popupSeen = true; else if (popupSeen) popupUser = true; });
     map.on('movestart', function (e) { if (!e || !e.alpiLift) lifts = 0; });          // eine neue Fahrt: die Höhe darf wieder nachgeführt werden
+    map.on('movestart', function (e) { if (e && e.originalEvent) { glideEnd(); landed = null; } });          // von Hand bewegt: die Fahrt ist vorbei
+    map.on('moveend', function () { glideEnd(); groundWait = 0; });
     map.on('moveend', groundSoon);
+    map.on('idle', groundSoon);          // alles geladen: spätestens jetzt stimmt die Höhe der Karte
+    map.transformCameraUpdate = glideFrame;
     // Finger oder Maustaste auf der Karte: siehe grabbed. Losgelassen ohne Bewegung (ein Klick) holt die Nachführung nach.
     var pointers = {};
     map.getCanvasContainer().addEventListener('pointerdown', function (ev) { pointers[ev.pointerId] = 1; grabbed = Object.keys(pointers).length; }, true);
@@ -2303,7 +2436,7 @@
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
       search: { local: localSearch, remote: swisstopoSearch, pin: searchPin, lake: flyToLake },
-      setMouse: setMouse, openSection: openSection, closeMenus: closeMenus,
+      setMouse: setMouse, openSection: openSection, closeMenus: closeMenus, openDisc: openDisc, closeDisc: closeDisc, hintLink: hintLink,
       swisstopoVt: swisstopoVt, vtState: function () { return { ok: vtState.ok, failed: !vtState.ok && vtState.errors >= 6, errors: vtState.errors }; },
       mode: function () { return settings.mode; }, setMode: setMode, modeOk: modeOk, tabOk: tabOk, showStart: showStart, startOpen: startOpen, layerWish: function (id) { return wish[id]; },
       extraHit: EXTRA_HIT, extraTest: EXTRA_TEST, pickStats: function () { return pickStats; }, noticeKind: function () { return noticeKind; }, cam: kam, ButtonControl: ButtonControl, hasBorder: !!BORDER, drapeBefore: drapeBefore, drapeStacks: drapeStacks,

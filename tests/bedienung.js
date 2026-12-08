@@ -76,14 +76,15 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     const { browser, page, log } = await open({ mapterhorn: 'aws', store: { sections: null } });
     await still(page);
     const open0 = () => page.evaluate(() => Array.from(document.querySelectorAll('details.sec[data-sec]')).filter(d => d.open).map(d => d.getAttribute('data-sec')).sort().join());
-    check('Abschnitte: beim ersten Start sind nur die wichtigsten offen', (await open0()) === 'i-links,k-base,plan-log,plan-saved,w-huts,w-trails,wx-ap,wx-map', await open0());
-    const count = await page.evaluate(() => ({ all: document.querySelectorAll('details.sec[data-sec]').length, named: Array.from(document.querySelectorAll('details.sec[data-sec] > summary .sec-t')).every(n => n.textContent.trim().length > 2) }));
-    check('Jeder Abschnitt hat einen Titel zum Aufklappen', count.all >= 25 && count.named, count);
+    check('Abschnitte: beim Start sind alle zugeklappt', (await open0()) === '', await open0());
+    const count = await page.evaluate(() => ({ all: document.querySelectorAll('details.sec[data-sec]').length, named: Array.from(document.querySelectorAll('details.sec[data-sec] > summary .sec-t')).every(n => n.textContent.trim().length > 2),
+      icons: Array.from(document.querySelectorAll('details.sec[data-sec] > summary')).filter(s => { const u = s.querySelector(':scope > svg.sec-ic use'); return u && document.querySelector(u.getAttribute('href')); }).length }));
+    check('Jeder Abschnitt hat einen Titel zum Aufklappen und davor ein Symbol', count.all >= 25 && count.named && count.icons === count.all, count);
     await page.evaluate(() => window.AlpiNavApp.setTab('karte'));
     await page.click('details[data-sec="k-view"] > summary');
     await page.waitForTimeout(250);
     let notes = await page.evaluate(() => ({ view: document.querySelector('details[data-sec="k-view"]').open, air: document.getElementById('k-air-x').textContent, marks: document.getElementById('k-marks-x').textContent, as3d: document.getElementById('k-as3d-x').textContent, trails: document.getElementById('k-trails-x').textContent }));
-    check('Ein Klick auf den Titel klappt den Abschnitt auf, und das bleibt gemerkt', notes.view && (await stored(page, 'sections'))['k-view'] === true, [notes, await stored(page, 'sections')]);
+    check('Ein Klick auf den Titel klappt den Abschnitt auf, gemerkt wird das nicht', notes.view && !((await stored(page, 'sections')) || {})['k-view'], [notes, await stored(page, 'sections')]);
     check('Im Titel steht, wie viele Schalter des Abschnitts an sind', notes.air === 'aus' && /^[1-9] an$/.test(notes.marks) && /an$|^ein$/.test(notes.as3d) && notes.trails === 'alle Wege', notes);
     await click(page, '#overlays label:nth-child(1) input');
     await page.waitForFunction(() => document.getElementById('k-air-x').textContent !== 'aus', null, { timeout: 8000 }).catch(() => {});          // die Karte zeichnet nach dem Einschalten neu, das hält den Rechner hier kurz auf
@@ -91,7 +92,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     check('Die Angabe im Titel folgt den Schaltern, auch wenn der Abschnitt zu ist', notes === '1 an', notes);
     await click(page, '#overlays label:nth-child(1) input');
     await page.reload(); await reloaded(page); await still(page);
-    check('Nach dem Neuladen ist der Abschnitt wieder offen', await page.evaluate(() => document.querySelector('details[data-sec="k-view"]').open && !document.querySelector('details[data-sec="k-air"]').open));
+    check('Nach dem Neuladen ist wieder alles zugeklappt', (await open0()) === '', await open0());
 
     // ---------- Auswahlmenü ----------
     await page.evaluate(() => window.AlpiNavApp.setTab('gafor'));
@@ -248,7 +249,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     t = await T();
     check('Noch ein Klick schaltet sie wieder ein', (await state('Wanderwege')) === 'ein*' && t.st.hike && t.boxes[0] && t.vt === 'visible', [await state('Wanderwege'), t.st, t.vt]);
     const hint = await page.evaluate(() => ({ text: document.getElementById('notice').hidden ? '' : document.getElementById('notice-text').textContent, kind: window.AlpiNavApp.noticeKind() }));
-    check('Zu weit weg für die Wanderwege: nach dem Einschalten sagt es ein Hinweis', /Wanderwege erscheinen, sobald man näher heranzoomt/.test(hint.text) && hint.kind === 'trails' && /sobald man näher heranzoomt/.test(t.note), [hint, t.note]);
+    check('Zu weit weg für die Wanderwege: nach dem Einschalten sagt es ein Hinweis', /Wanderwege erscheinen, sobald man näher heranzoomt/.test(hint.text) && hint.kind === 'trails' && /erscheinen beim Heranzoomen/.test(t.note), [hint, t.note]);
 
     // Wanderroute von Wanderland Schweiz
     s = await find(page, 'via');
@@ -273,7 +274,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     await jump(page, { center: [8.05, 46.62], zoom: 10.4, pitch: 0, bearing: 0 });
     t = await T();
     const hint2 = await page.evaluate(() => ({ shown: !document.getElementById('notice').hidden, kind: window.AlpiNavApp.noticeKind() }));
-    check('Aus der Nähe lädt die Karte das Wanderwegnetz von swisstopo als Vektordaten, der Hinweis ist weg', log.requests.vt >= 2 && !log.requests.hike && /einen Weg antippen zeigt Länge, Höhenmeter und Wanderzeit/.test(t.note) && !(hint2.shown && hint2.kind === 'trails') && !t.st.raster && !t.st.wms,
+    check('Aus der Nähe lädt die Karte das Wanderwegnetz von swisstopo als Vektordaten, der Hinweis ist weg', log.requests.vt >= 2 && !log.requests.hike && /Einen Weg antippen zeigt Länge, Höhenmeter und Wanderzeit/.test(t.note) && !(hint2.shown && hint2.kind === 'trails') && !t.st.raster && !t.st.wms,
       [log.requests, t.note, hint2]);
     await click(page, '#trails-hike');
     t = await T();
@@ -291,7 +292,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     const osm = await page.evaluate(() => { const a = document.querySelector('.maplibregl-popup-content a.btn'); return a ? [a.getAttribute('href'), a.target, a.rel] : null; });
     check('Ein Klettersteig aus der Suche: die Ebene geht an, die Karte fährt hin und zeigt Schwierigkeit und Länge', t.st.ferrata && t.boxes[1] && /^KLETTERSTEIG Klettersteig Fürenwand/i.test(p || '') && /Schwierigkeit K4 \(Hüsler-Skala K1 bis K6\)/.test(p) && /Länge des Steigs \d{3} m/.test(p) && /Zustand und Sperrungen vor Ort prüfen/.test(p) &&
       osm && osm[0] === 'https://www.openstreetmap.org/way/201' && osm[1] === '_blank' && /noopener/.test(osm[2]), [p, osm]);
-    check('Drei Klettersteige aus vier Wegen, zwei davon mit Namen; Linien am Boden, Zeichen darüber', t.st.count === 3 && t.lines === 4 && t.pts === 3 && /^3 Klettersteige, 2 davon mit Namen, Stand /.test(t.note) && (await stacks(page)) === '1,1' &&
+    check('Drei Klettersteige aus vier Wegen; Linien am Boden, Zeichen darüber', t.st.count === 3 && t.lines === 4 && t.pts === 3 && /^3 Klettersteige, Stand /.test(t.note) && (await stacks(page)) === '1,1' &&
       await page.evaluate(() => { const o = window.AlpiNavApp.map.getLayersOrder(); return o.indexOf('ferrata-line') > 0 && o.indexOf('ferrata-line') < o.indexOf('route-glow') && o.indexOf('ferrata-sym') > o.indexOf('route-wps'); }), [t.st, t.lines, t.pts, t.note]);
     await page.evaluate(() => window.AlpiNavApp.closePopup());
     await still(page);
@@ -443,7 +444,8 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     const fogAt = await page.evaluate(() => ({ zh: window.AlpiWx3D.fogAt(8.55, 47.38), be: window.AlpiWx3D.fogAt(7.45, 46.95), lugano: window.AlpiWx3D.fogAt(8.96, 46.0), sion: window.AlpiWx3D.fogAt(7.36, 46.23), engadin: window.AlpiWx3D.fogAt(9.88, 46.53) }));
     check('Es liegt über dem Mittelland, nicht im Tessin, im Wallis und im Engadin', fogAt.zh.cover > 0.8 && fogAt.be.cover > 0.8 && Math.abs(fogAt.zh.top - deck.top) < 60 && fogAt.lugano.cover < 0.05 && fogAt.sion.cover < 0.05 && fogAt.engadin.cover < 0.05, fogAt);
     check('Im Reiter «Wetter» steht die Lage in Worten', w.now && /^Hochnebel\s*Alpennordseite: Obergrenze um 1[01]\d0 m \(3[4-9]00 ft\), Untergrenze um \d+ m \(\d+ ft\)\s*Aus den Messwerten von \d\d:\d\d Uhr, bestätigt durch METAR\.$/.test(w.fogCard || ''), w.fogCard);
-    check('Der Hinweis nennt die Herkunft', /Der Hochnebel ist aus den Messwerten der Stationen und den METAR geschätzt/.test(w.note3d) && /Massgebend ist das amtliche Flugwetter/.test(w.note3d), w.note3d);
+    check('Der Hinweis ist kurz, die Herkunft steht im Disclaimer', /Hochnebel aus den Messwerten\. Hinweise$/.test(w.note3d) && !/Massgebend/.test(w.note3d) &&
+      (await page.evaluate(() => /Messwerten von MeteoSchweiz/.test(document.getElementById('disc-hochnebel').textContent))), w.note3d);
     // Farbe: das Mittelland ist unter dem Nebel deutlich heller als ohne
     await jump(page, { center: [8.3, 47.25], zoom: 8.4, pitch: 45, bearing: 0 });
     await shot(page, 'c9-hochnebel');
@@ -452,7 +454,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     // ---------- Turbulenz ----------
     check('Turbulenz: Wind von 30 Bergstationen, starker Wind an den Kämmen ergibt die Stufe «stark» mit Leehängen und Rotoren', w.live.stations === 30 && w.live.level === 2 && w.live.terrain === 'ready' && w.live.count[1] + w.live.count[2] > 2000 && w.live.rotors > 20 && w.live.zones > 5 && w.live.zones <= 90, w.live);
     check('Auf der Karte: das Bild der Turbulenz am Boden, Windpfeile und Wirbelzeichen', w.layers.turb === 'visible' && w.layers.wind === 'visible' && w.layers.rotor === 'visible' && w.src[0] === 30 && w.src[1] === w.live.zones && w.legend, [w.layers, w.src]);
-    check('Die Lage in Worten, mit Stufe und Stand', /^Turbulenz\s*Starker Wind an den Kämmen, bis 24 kt aus Nordwest, Böen 34 kt \([^)]+\): im Lee starke Turbulenz, an steilen Leehängen Rotoren möglich\.\s*Schätzung aus dem Wind von 30 Bergstationen, \d\d:\d\d Uhr\.$/.test(w.turbCard || '') && /lv2/.test(w.turbCls) && /Eine Schätzung aus dem Wind der Bergstationen und der Geländeform/.test(w.noteLive), [w.turbCard, w.turbCls, w.noteLive]);
+    check('Die Lage in Worten, mit Stufe und Stand', /^Turbulenz\s*Starker Wind an den Kämmen, bis 24 kt aus Nordwest, Böen 34 kt \([^)]+\): im Lee starke Turbulenz, an steilen Leehängen Rotoren möglich\.\s*Stand \d\d:\d\d Uhr\. Hinweise$/.test(w.turbCard || '') && /lv2/.test(w.turbCls) && /Stand \d\d:\d\d Uhr\. Hinweise$/.test(w.noteLive) && !/Massgebend/.test(w.noteLive), [w.turbCard, w.turbCls, w.noteLive]);
     const zone = await page.evaluate(() => { const L = window.AlpiWxLive, z = L.zones().slice().sort((a, b) => b.level - a.level || b.n - a.n)[0], here = L.at(z.lon, z.lat); return { z, here, order: (() => { const o = window.AlpiNavApp.map.getLayersOrder(); return o.indexOf('turb') > 0 && o.indexOf('turb') < o.indexOf('route-glow') && o.indexOf('turb-rotor') > o.indexOf('route-wps'); })() }; });
     console.log('        grösste Zone:', JSON.stringify(zone.z));
     check('Eine Rotorzone liegt im Lee: unter dem Kamm, auf der windabgewandten Seite, das Bild liegt bei den Ebenen am Boden', zone.z.crest - zone.z.alt >= 300 && zone.z.kt >= 22 && Math.abs(zone.z.dir - 300) < 25 && zone.here && zone.here.level >= 1 && zone.order, zone);
@@ -462,7 +464,8 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     if (hit) await page.mouse.click(hit.x, hit.y);
     await page.waitForTimeout(500);
     let p = await pop(page);
-    check('Ein Klick auf das Wirbelzeichen öffnet die Auskunft: Lage, Wind am Kamm, Stufe', hit && /^turb-rotor-[123]$/.test(hit.icon) && /^TURBULENZ Rotoren möglich/i.test(p || '') && /Leehang auf/.test(p) && /unter dem Kamm/.test(p) && /Wind am Kamm aus (Nordwest|West|Nord)/.test(p) && /Rotoren möglich/.test(p) && /Schichtung der Luft und Leewellen sind nicht berücksichtigt/.test(p), [hit, p]);
+    check('Ein Klick auf das Wirbelzeichen öffnet die Auskunft: Lage, Wind am Kamm, Stufe', hit && /^turb-rotor-[123]$/.test(hit.icon) && /^TURBULENZ Rotoren möglich/i.test(p || '') && /Leehang auf/.test(p) && /unter dem Kamm/.test(p) && /Wind am Kamm aus (Nordwest|West|Nord)/.test(p) && /Rotoren möglich/.test(p) && /Schätzung, Stand/.test(p) && !/Schichtung der Luft/.test(p) &&
+      (await page.evaluate(() => /Schichtung der Luft und Leewellen in der Höhe sind nicht berücksichtigt/.test(document.getElementById('disc').textContent))), [hit, p]);
     await shot(page, 'd1-turbulenz');
     await page.evaluate(() => window.AlpiNavApp.closePopup());
     // zu einer Bergstation fahren: bei der Rotorzone steht nicht immer eine im Bild
@@ -473,14 +476,14 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     if (wind) await page.mouse.click(wind.x, wind.y);
     await page.waitForTimeout(500);
     p = await pop(page);
-    check('Der Windpfeil einer Bergstation zeigt mit dem Wind und nennt Mittel und Böen', wind && wind.icon === 'turb-arrow' && wind.label === '24 G34' && wind.rot === 120 && /^BERGWIND/i.test(p || '') && /Wind aus Nordwest \(300°\) mit 24 kt/.test(p) && /Böenspitze 34 kt/.test(p) && /Im Lee der Kämme starke Turbulenz möglich/.test(p) && /Quelle: MeteoSchweiz/.test(p), [wind, p]);
+    check('Der Windpfeil einer Bergstation zeigt mit dem Wind und nennt Mittel und Böen', wind && wind.icon === 'turb-arrow' && wind.label === '24 G34' && wind.rot === 120 && /^BERGWIND/i.test(p || '') && /Wind aus Nordwest \(300°\) mit 24 kt/.test(p) && /Böenspitze 34 kt/.test(p) && /Im Lee der Kämme starke Turbulenz möglich/.test(p) && /MeteoSchweiz, Messung von \d\d:\d\d Uhr/.test(p), [wind, p]);
     await page.evaluate(() => window.AlpiNavApp.closePopup());
 
     // ---------- Schalter ----------
     await click(page, '#wxlive-turb');
     await page.waitForTimeout(400);
     w = await W();
-    check('Turbulenz aus: Bild, Pfeile und Wirbelzeichen sind weg; die Lage bleibt im Reiter «Wetter» stehen', !w.live.turb && !w.live.shown && w.layers.turb === 'none' && w.layers.wind === 'none' && w.layers.rotor === 'none' && !w.legend && (await stored(page, 'wxlive')).turb === false && /Auf der Karte ausgeschaltet\.$/.test(w.turbCard || ''), [w.live, w.layers, w.turbCard]);
+    check('Turbulenz aus: Bild, Pfeile und Wirbelzeichen sind weg; die Lage bleibt im Reiter «Wetter» stehen', !w.live.turb && !w.live.shown && w.layers.turb === 'none' && w.layers.wind === 'none' && w.layers.rotor === 'none' && !w.legend && (await stored(page, 'wxlive')).turb === false && /Auf der Karte ausgeschaltet\.\s*Hinweise$/.test(w.turbCard || ''), [w.live, w.layers, w.turbCard]);
     await click(page, '#wxlive-turb');
     await page.waitForFunction(() => window.AlpiWxLive.state().shown, null, { timeout: 20000 }).catch(() => {});
     w = await W();
@@ -488,7 +491,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     await page.evaluate(() => { const r = document.getElementById('wx3d-t'); r.value = '3'; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(300);
     w = await W();
-    check('Bei einer Stunde der Vorhersage ist der gemessene Hochnebel ausgeblendet, und der Hinweis sagt es', w.wx.hour === 3 && w.wx.meshes.fog === 0 && /Die Karte zeigt gerade eine Stunde der Vorhersage\.$/.test(w.fogCard || '') && /gilt für jetzt und ist bei den Stunden der Vorhersage ausgeblendet/.test(w.note3d), [w.wx.meshes, w.fogCard]);
+    check('Bei einer Stunde der Vorhersage ist der gemessene Hochnebel ausgeblendet, und der Hinweis sagt es', w.wx.hour === 3 && w.wx.meshes.fog === 0 && /Die Karte zeigt gerade eine Stunde der Vorhersage\.$/.test(w.fogCard || '') && /Hochnebel nur für jetzt\./.test(w.note3d), [w.wx.meshes, w.fogCard]);
     await page.evaluate(() => { const r = document.getElementById('wx3d-t'); r.value = '0'; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await click(page, '#wx3d-fog');
     await page.waitForTimeout(300);
@@ -518,7 +521,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
       await still(page);
       const s = await page.evaluate(() => ({ wx: window.AlpiWx3D.state(), live: window.AlpiWxLive.state(), now: document.getElementById('wx-now').hidden, fog: document.getElementById('wn-fog') ? document.getElementById('wn-fog').hidden : true, turb: document.getElementById('wn-turb') ? document.getElementById('wn-turb').hidden : true,
         note3d: document.querySelector('#wx3d-box > p').textContent, noteLive: document.querySelector('#wxlive-box > p').textContent, rotors: window.AlpiNavApp.map.getSource('turb-rotor') ? window.AlpiNavApp.map.getSource('turb-rotor').serialize().data.features.length : 0 }));
-      check('Ohne Nebellage: keine Decke, kein Nebelmeer, und der Hinweis sagt es', s.wx.decks.length === 0 && s.wx.meshes.fog === 0 && s.fog && /In den Messwerten ist im Moment kein Hochnebel zu erkennen/.test(s.note3d), [s.wx.decks, s.wx.meshes, s.note3d]);
+      check('Ohne Nebellage: keine Decke, kein Nebelmeer, und der Hinweis sagt es', s.wx.decks.length === 0 && s.wx.meshes.fog === 0 && s.fog && /Kein Hochnebel gemessen/.test(s.note3d), [s.wx.decks, s.wx.meshes, s.note3d]);
       const mw = await page.evaluate(() => window.AlpiMesh3D.stats().motion.wind);
       check('Schwacher Wind aus Südwest: die Wolken ziehen langsam nach Nordosten', Math.abs(mw[0] - 0.039) < 0.002 && Math.abs(mw[1] - 0.0225) < 0.002, mw);
       check('Schwacher Wind: keine Turbulenz eingezeichnet, die Karte bleibt frei', s.live.level === 0 && s.live.rotors === 0 && s.live.zones === 0 && s.rotors === 0 && s.turb && s.now && /im Lee ist kaum Turbulenz zu erwarten/.test(s.noteLive), [s.live, s.noteLive]);

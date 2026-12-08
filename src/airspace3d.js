@@ -290,7 +290,8 @@
       ['Untergrenze', limitText(f.lo) + (lo !== null && f.lo.ref !== 'AMSL' ? ' (rund ' + int(Math.round(lo * M2FT / 100) * 100) + ' ft über Meer)' : lo !== null ? ' (' + int(lo) + ' m)' : '')],
       ['Obergrenze', limitText(f.hi) + (f.hi.ref === 'FL' ? ' (rund ' + int(Math.round(hi / 10) * 10) + ' m)' : f.hi.ref === 'AMSL' ? ' (' + int(hi) + ' m)' : '')],
       ['Kennung', f.id]];
-    var node = app.popNode('Luftraum ' + f.cls, f.cls + ' ' + f.name, rows, 'Quelle: BAZL über geo.admin.ch. Massgebend sind ICAO-Karte, VFR Manual und DABS; Flugflächen sind hier mit dem Normdruck umgerechnet.');
+    var node = app.popNode('Luftraum ' + f.cls, f.cls + ' ' + f.name, rows, 'BAZL über geo.admin.ch. ');
+    if (app.hintLink) node.querySelector('.src').appendChild(app.hintLink('luftraeume'));
     app.openPopup(lngLat, node, 10);
   }
   function hitAt(point) {
@@ -310,7 +311,8 @@
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Lufträume in 3D.' : !app.dem() ? 'Ohne 3D-Gelände werden die Lufträume nicht als Körper gezeigt.' : !prefs.on ? '' :
       state === 'loading' ? 'Die Lufträume werden geladen …' : state === 'error' ? error :
-      state === 'ready' ? n + ' von ' + feats.length + ' Lufträumen des BAZL, Stand ' + L.localDay(loadedAt) + ' Flugflächen mit Normdruck umgerechnet. Massgebend sind ICAO-Karte, VFR Manual und DABS.' + (error ? ' ' + error : '') : '';
+      state === 'ready' ? n + ' von ' + feats.length + ' Lufträumen des BAZL, Stand ' + L.localDay(loadedAt) + (error ? ' ' + error : '') : '';
+    if (usable() && prefs.on && state === 'ready' && app.hintLink) { ui.note.appendChild(document.createTextNode(' ')); ui.note.appendChild(app.hintLink('luftraeume')); }
   }
   function buildUi() {
     var host = L.$('airspace3d-box'); if (!host) return;

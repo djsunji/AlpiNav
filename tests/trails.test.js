@@ -207,7 +207,7 @@ t('OpenStreetMap am Weg: Name des längsten Wegs, Schwierigkeit, Sicherungen, Ge
   const cond = T.osmFacts([{ type: 'way', id: 1, tags: { highway: 'path', 'foot:conditional': 'no @ (Nov 1-May 31)', access: 'no' }, geometry: geo(pts) }], pts);
   assert.deepStrictEqual([cond.seasonal, cond.closed], ['gesperrt Nov 1-May 31', 'für Fussgänger gesperrt']);
   const none = T.osmFacts([], pts);
-  assert.deepStrictEqual(none, { name: '', sac: null, sacText: '', marks: [], hazards: [], seasonal: '', closed: '', routes: [] });
+  assert.deepStrictEqual(none, { name: '', sac: null, sacText: '', marks: [], hazards: [], seasonal: '', closed: '', routes: [], posts: [] });
   assert.deepStrictEqual(T.osmFacts(null, pts).routes, []);
 });
 
@@ -247,6 +247,25 @@ if (H.trailOsm) t('Beispieldaten der Browser-Prüfung: Firstweg mit Sicherungen 
   const c = T.closuresOf(H.trailClosures());
   assert.deepStrictEqual(c.map(x => [x.type, x.closed, x.url]), [['Sperrung', true, 'https://example.org/sperrung-first-grat'], ['Umleitung', false, '']]);
   assert.strictEqual(c[0].text, 'Der Alpinwanderweg ist im Winter gesperrt. Bitte die Signalisation vor Ort beachten.');
+});
+
+t('Wegweiser aus OpenStreetMap geben einem Abschnitt ohne Namen seinen Verlauf: an beiden Enden, nicht zu weit weg, nicht derselbe', () => {
+  const pts = [[8.0545, 46.6590], [8.0560, 46.6640], [8.0590, 46.6700]];
+  const els = [
+    { type: 'node', id: 1, lat: 46.6592, lon: 8.0547, tags: { tourism: 'information', information: 'guidepost', name: 'First' } },
+    { type: 'node', id: 2, lat: 46.6592, lon: 8.0548, tags: { tourism: 'information', information: 'guidepost', name: 'First' } },          // doppelt erfasst
+    { type: 'node', id: 3, lat: 46.6701, lon: 8.0593, tags: { tourism: 'information', information: 'guidepost', name: '  Gratsattel ' } },
+    { type: 'node', id: 4, lat: 46.6650, lon: 8.0700, tags: { tourism: 'information', information: 'guidepost', name: 'Weit weg' } },
+    { type: 'node', id: 5, lat: 46.6600, lon: 8.0550, tags: { tourism: 'information', information: 'board', name: 'Tafel' } },          // kein Wegweiser
+    { type: 'node', id: 6, lat: 46.6600, lon: 8.0550, tags: { information: 'guidepost' } }          // ohne Namen
+  ];
+  const o = T.osmFacts(els, pts);
+  assert.deepStrictEqual(o.posts.map(p => p.name), ['First', 'Gratsattel', 'Weit weg']);
+  assert.deepStrictEqual(T.signEnds(o.posts, pts), ['First', 'Gratsattel']);
+  assert.deepStrictEqual(T.signEnds(o.posts, pts.slice().reverse()), ['Gratsattel', 'First']);
+  assert.strictEqual(T.signEnds(o.posts.filter(p => p.name !== 'Gratsattel'), pts), null);          // nur an einem Ende
+  assert.strictEqual(T.signEnds([{ name: 'First', lon: 8.0545, lat: 46.6590 }, { name: 'First', lon: 8.0590, lat: 46.6700 }], pts), null);          // derselbe Name
+  assert.strictEqual(T.signEnds([], pts), null);
 });
 
 console.log('\n' + n + ' Prüfungen bestanden' + (process.exitCode ? ', es gibt Fehler' : ''));

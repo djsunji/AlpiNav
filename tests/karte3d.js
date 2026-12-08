@@ -49,7 +49,8 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Der Umriss mit 480 Punkten ist ausgedünnt', g.verts < 2600, g.verts);
     const io = n => a.order.indexOf(n);
     check('Körper liegen über der Karte, unter den Bändern der Routen und unter den Beschriftungen', io('meshes-3d') > io('veil') && io('meshes-3d') < io('routes-3d') && io('routes-3d') < io('route-wps') && io('airspace-foot') > 0, a.order.filter(l => /mesh|routes-3d|route-wps$|airspace|veil$/.test(l)));
-    check('Hinweis nennt Quelle und Vorbehalt', /7 von 8 Lufträumen des BAZL/.test(a.note) && /Massgebend sind ICAO-Karte, VFR Manual und DABS/.test(a.note), a.note);
+    check('Hinweis nennt Quelle und Stand, der Vorbehalt steht im Disclaimer', /^7 von 8 Lufträumen des BAZL, Stand \d+\.\d+\. Hinweise$/.test(a.note) && !/Massgebend/.test(a.note) &&
+      (await page.evaluate(() => /Massgebend sind ICAO-Karte, VFR Manual und DABS/.test(document.getElementById('disc-luftraeume').textContent) && document.querySelector('#airspace3d-box p .hint-link').getAttribute('data-disc') === 'luftraeume')), a.note);
     const cache = await stored(page, 'airspace3d-data');
     check('Die Lufträume bleiben im Browser liegen, bis sie veraltet sind', cache && cache.feats.length === 8 && cache.at > Date.now() - 600000 && cache.feats[0].p[0][0].length <= 150, cache && [cache.feats.length, cache.feats[0].p[0][0].length]);
 
@@ -175,7 +176,8 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     console.log('        Modellwerte:', JSON.stringify(smp, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v));
     check('Im Norden eine tiefe Decke auf rund 950 m mit Regen, über den Voralpen mittelhohe Wolken, im Süden nur hohe', Math.abs(smp.zh.low - 0.9) < 0.02 && Math.abs(smp.zh.lowAlt - 950) < 80 && smp.zh.rain > 2 &&
       Math.abs(smp.be.mid - 0.7) < 0.02 && smp.be.rain === 0 && smp.ti.low < 0.1 && smp.ti.high > 0.5, smp);
-    check('Zeit und Quelle stehen dabei', /^jetzt, \d\d:00 Uhr$/.test(w.out) && w.ctl && /ICON-CH1 von MeteoSchweiz über Open-Meteo/.test(w.note) && /kein Messwert/.test(w.note) && /amtliche Flugwetter/.test(w.note), [w.out, w.note]);
+    check('Zeit und Stand stehen dabei, Modell und Vorbehalt im Disclaimer', /^jetzt, \d\d:00 Uhr$/.test(w.out) && w.ctl && /^Stand \d\d:\d\d Uhr\..* Hinweise$/.test(w.note) && !/ICON-CH1|Massgebend/.test(w.note) &&
+      (await page.evaluate(() => { const t = document.getElementById('disc-wetter3d').textContent; return /ICON-CH1 von MeteoSchweiz über Open-Meteo/.test(t) && /kein Messwert/.test(t); })), [w.out, w.note]);
     const cloudy = await colorsAt(page, cloudSpots);
     const brighter = cloudSpots.map((s, i) => sum(cloudy[i]) - sum(clear[i]));
     console.log('        Helligkeit über dem Mittelland mit Wolken gegenüber ohne:', JSON.stringify(brighter));
@@ -593,12 +595,15 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
       slow.ms >= 2950 && fast.ms >= 1250 && (await stored(page, 'settings')).cam === 'normal', [slow, fast, mid]);
     check('Jede Fahrt fährt weich an und bremst weich ab', slow.asked && slow.asked.ease && slow.asked.ease[0] === 0 && slow.asked.ease[4] === 1 && slow.asked.ease[2] === 0.5 && slow.asked.ease[1] < 0.1 && slow.asked.ease[3] > 0.9, slow.asked && slow.asked.ease);
     check('Die Fahrt kommt in der Übersicht an', slow.zoom < 7.4 && slow.pitch === 50 && fast.zoom === slow.zoom, [slow.zoom, slow.pitch, fast.zoom]);
-    const paced = await page.evaluate(() => { const app = window.AlpiNavApp, map = app.map, got = {}; const keep = { flyTo: map.flyTo, easeTo: map.easeTo, fitBounds: map.fitBounds };
-      ['flyTo', 'easeTo', 'fitBounds'].forEach(k => { map[k] = function (a, b) { const o = k === 'fitBounds' ? b : a; got[k] = o && o.duration; return map; }; });
+    // Das Einpassen rechnet die Ansicht aus und fliegt dann hin (flyTo), früher über fitBounds: beides zählt, solange das Tempo stimmt
+    const paced = await page.evaluate(() => { const app = window.AlpiNavApp, map = app.map, calls = []; const keep = { flyTo: map.flyTo, easeTo: map.easeTo, fitBounds: map.fitBounds };
+      ['flyTo', 'easeTo', 'fitBounds'].forEach(k => { map[k] = function (a, b) { const o = k === 'fitBounds' ? b : a; calls.push(k + ':' + (o && o.duration)); return map; }; });
       app.setCamPace('ruhig'); app.cam.ease({ zoom: 9 }); app.cam.fit([[7, 46], [8, 47]]); app.cam.fly({ center: [8.9, 46.9], zoom: 10 });
-      const calm = Object.assign({}, got); app.setCamPace('schnell'); app.cam.ease({ zoom: 9 }); app.cam.fit([[7, 46], [8, 47]]);
-      Object.keys(keep).forEach(k => { map[k] = keep[k]; }); return { calm, quick: got }; });
-    check('Auch Schwenks und das Einpassen einer Route richten sich nach dem Tempo', paced.calm.easeTo === 1650 && paced.calm.fitBounds === 2850 && paced.calm.flyTo >= 1800 && paced.calm.flyTo <= 5700 && paced.quick.easeTo === 715 && paced.quick.fitBounds === 1235, paced);
+      const calm = calls.splice(0); app.setCamPace('schnell'); app.cam.ease({ zoom: 9 }); app.cam.fit([[7, 46], [8, 47]]);
+      Object.keys(keep).forEach(k => { map[k] = keep[k]; }); return { calm, quick: calls }; });
+    const flyMs = /^flyTo:/.test(paced.calm[2] || '') ? +paced.calm[2].split(':')[1] : NaN;
+    check('Auch Schwenks und das Einpassen einer Route richten sich nach dem Tempo', paced.calm[0] === 'easeTo:1650' && /^(flyTo|fitBounds):2850$/.test(paced.calm[1] || '') && flyMs >= 1800 && flyMs <= 5700 &&
+      paced.quick[0] === 'easeTo:715' && /^(flyTo|fitBounds):1235$/.test(paced.quick[1] || ''), paced);
     await click(page, '#cam-seg button[data-cam="ruhig"]');
     const wheel = async () => { await jump(page, { center: [8.2, 46.8], zoom: 8, pitch: 0, bearing: 0 }); await page.mouse.move(900, 450); for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(60); } await page.waitForTimeout(900); return page.evaluate(() => +window.AlpiNavApp.map.getZoom().toFixed(3)); };
     const zCalm = await wheel();

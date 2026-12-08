@@ -382,12 +382,13 @@
     ui.time.hidden = !(prefs.on && data);
     if (data) { ui.range.max = String(data.n - 1); ui.range.value = String(hour); ui.out.textContent = hourLabel(hour); }
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
-    var fogText = !prefs.fog ? '' : fogShown() ? ' Der Hochnebel ist aus den Messwerten der Stationen und den METAR geschätzt und liegt als Nebelmeer auf seiner Höhe.' :
-      fogNow && fogNow.any && hour !== 0 ? ' Der gemessene Hochnebel gilt für jetzt und ist bei den Stunden der Vorhersage ausgeblendet.' : fogNow && !fogNow.any ? ' In den Messwerten ist im Moment kein Hochnebel zu erkennen.' : '';
-    var metarText = metarDrawn.length ? ' Was die Flugplätze im METAR melden, liegt als Decke auf der gemeldeten Höhe um den Platz (' + metarDrawn.map(function (a) { return a.id + ' ' + a.layers.map(function (l) { return l.amt + (l.amt === 'VV' ? '' : ' ' + Math.round((l.base - a.elev) * L.M2FT / 100) * 100 + ' ft'); }).join(', '); }).join('; ') + ').' : '';
-    ui.note.textContent = !usable() ? 'Im Artefakt gibt es kein Wetter in 3D.' : !app.dem() ? 'Ohne 3D-Gelände wird das Wetter nicht als Körper gezeigt.' : !prefs.on ? 'Wolken und Niederschlag aus dem Wettermodell und der gemessene Hochnebel, als Körper auf ihrer Höhe über der Karte.' :
-      state === 'loading' ? 'Die Modelldaten werden geladen …' + fogText + metarText : state === 'error' ? error + fogText + metarText :
-      data ? 'Modell ICON-CH1 von MeteoSchweiz über Open-Meteo, geholt um ' + L.localClock(data.at) + ' Uhr. Eine Vorhersage auf einem Raster von rund 20 km, kein Messwert: die Form der Wolken ist ein Muster für den Bedeckungsgrad.' + metarText + fogText + ' Massgebend ist das amtliche Flugwetter.' + (error ? ' ' + error : '') : (fogText + metarText).trim();
+    var fogText = !prefs.fog ? '' : fogShown() ? ' Hochnebel aus den Messwerten.' :
+      fogNow && fogNow.any && hour !== 0 ? ' Hochnebel nur für jetzt.' : fogNow && !fogNow.any ? ' Kein Hochnebel gemessen.' : '';
+    ui.note.textContent = !usable() ? 'Im Artefakt gibt es kein Wetter in 3D.' : !app.dem() ? 'Ohne 3D-Gelände wird das Wetter nicht als Körper gezeigt.' : !prefs.on ? '' :
+      state === 'loading' ? 'Die Modelldaten werden geladen …' + fogText : state === 'error' ? error + fogText :
+      data ? 'Stand ' + L.localClock(data.at) + ' Uhr.' + fogText + (error ? ' ' + error : '') : fogText.trim();
+    // Herkunft und Grenzen (Modell, Raster, kein Messwert) stehen im Disclaimer
+    if (app && app.hintLink && usable() && prefs.on) { ui.note.appendChild(document.createTextNode(' ')); ui.note.appendChild(app.hintLink('wetter3d')); }
   }
   function buildUi() {
     var host = L.$('wx3d-box'); if (!host) return;
@@ -395,10 +396,10 @@
     ui.on = el('input', { type: 'checkbox', id: 'wx3d-on' }); ui.clouds = el('input', { type: 'checkbox', id: 'wx3d-clouds' }); ui.rain = el('input', { type: 'checkbox', id: 'wx3d-rain' });
     ui.fog = el('input', { type: 'checkbox', id: 'wx3d-fog' });
     host.appendChild(el('div', { class: 'checks' }, [
-      el('label', { class: 'check' }, [ui.on, el('span', { text: 'Wetter in 3D zeigen' }), el('small', { text: 'Wolken, Regen, Hochnebel' })]),
-      el('label', { class: 'check sub' }, [ui.fog, el('span', { text: 'Hochnebel' }), el('small', { text: 'aus Messwerten, jetzt' })]),
-      el('label', { class: 'check sub' }, [ui.clouds, el('span', { text: 'Wolken' }), el('small', { text: 'gemeldet im METAR und aus dem Modell' })]),
-      el('label', { class: 'check sub' }, [ui.rain, el('span', { text: 'Niederschlag' }), el('small', { text: 'Modell: Regen und Schnee' })])]));
+      el('label', { class: 'check' }, [ui.on, el('span', { text: 'Wetter in 3D zeigen' })]),
+      el('label', { class: 'check sub' }, [ui.fog, el('span', { text: 'Hochnebel' })]),
+      el('label', { class: 'check sub' }, [ui.clouds, el('span', { text: 'Wolken' })]),
+      el('label', { class: 'check sub' }, [ui.rain, el('span', { text: 'Niederschlag' })])]));
     ui.range = el('input', { type: 'range', id: 'wx3d-t', min: '0', max: String(HOURS - 1), step: '1', value: '0', 'aria-label': 'Zeitpunkt des Wetters in 3D' });
     ui.out = el('output', { class: 'num', id: 'wx3d-out', text: '–' });
     ui.time = el('div', { class: 'subctl', id: 'wx3d-ctl', hidden: '' }, [ui.range, ui.out]);

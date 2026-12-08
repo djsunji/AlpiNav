@@ -42,6 +42,7 @@
     return '';
   }
   /* Öffnungszeiten von OpenStreetMap («Jun 15-Sep 30: 00:00-24:00; Oct off») in Worten. Unbekanntes bleibt, wie es ist. */
+  var DAYS = { Mo: 'Mo', Tu: 'Di', We: 'Mi', Th: 'Do', Fr: 'Fr', Sa: 'Sa', Su: 'So' };
   var MONTHS = { Jan: 'Jan.', Feb: 'Feb.', Mar: 'März', Apr: 'April', May: 'Mai', Jun: 'Juni', Jul: 'Juli', Aug: 'Aug.', Sep: 'Sept.', Oct: 'Okt.', Nov: 'Nov.', Dec: 'Dez.' };
   function hoursText(v) {
     var s = clean(v, 120);
@@ -54,6 +55,8 @@
         .replace(/\s*-\s*/g, ' bis ')
         .replace(/:?\s*00:00 bis 24:00\b/g, '')
         .replace(/\bMo bis Su\b/g, 'täglich').replace(/\bPH\b/g, 'Feiertage')
+        .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su)\b/g, function (d) { return DAYS[d]; })
+        .replace(/\bsunrise\b/g, 'Sonnenaufgang').replace(/\bsunset\b/g, 'Sonnenuntergang').replace(/,(?=\S)/g, ', ')
         .replace(/\s+off$/i, ': zu').replace(/\s+closed$/i, ': zu').replace(/\s+open$/i, '') || 'durchgehend';
     }).join('; ');
   }
@@ -283,8 +286,9 @@
     if (state === 'error') { ui.note.className = 'small bad'; ui.note.textContent = error; return; }
     ui.note.className = 'small muted';
     var near = nearby(8);
-    ui.note.textContent = near.length ? 'In der Nähe des Kartenausschnitts, ' + list.length + ' Hütten und Biwaks in der Schweiz, Stand ' + L.localDay(loadedAt)
-      : 'Keine Hütte bis 25 km um die Kartenmitte. ' + list.length + ' Hütten und Biwaks in der Schweiz.';
+    ui.note.textContent = (near.length ? 'In der Nähe der Kartenmitte. ' : 'Keine Hütte bis 25 km um die Kartenmitte. ') + L.int(list.length) + ' Hütten und Biwaks in der Schweiz' +
+      (loadedAt ? ', Stand ' + L.localDay(loadedAt) + '. ' : '. ');
+    if (app.hintLink) ui.note.appendChild(app.hintLink('huetten'));
     near.forEach(function (x) {
       var h = x.h, b = el('button', { type: 'button', class: 'hut-row', 'data-id': h.id }, [
         el('i', { class: 'hut-dot ' + (h.kind === 'Biwak' ? 'biwak' : h.sac ? 'sac' : 'other'), 'aria-hidden': 'true' }),
@@ -298,7 +302,7 @@
     var host = $('huts-box'); if (!host) return;
     ui.box = host;
     ui.on = el('input', { type: 'checkbox', id: 'huts-on' });
-    host.appendChild(el('div', { class: 'checks' }, [el('label', { title: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt' }, [ui.on, el('span', { text: 'Hütten auf der Karte' }), el('small', { text: 'OpenStreetMap' })])]));
+    host.appendChild(el('div', { class: 'checks' }, [el('label', { title: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt' }, [ui.on, el('span', { text: 'Hütten auf der Karte' })])]));
     ui.note = el('p', { class: 'small muted', style: 'margin:8px 0 6px' });
     ui.list = el('div', { class: 'hut-list' });
     host.appendChild(ui.note); host.appendChild(ui.list);

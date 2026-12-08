@@ -25,13 +25,13 @@
   }
   function ready() { return !!src; }
 
-  function load(z, x, y) {
+  function load(z, x, y, soon) {          // soon: vor den Kacheln der Karte holen (die Kamera wartet darauf)
     var key = z + '/' + x + '/' + y;
     if (cache[key]) return cache[key].promise;
     var url = src.url(z, x, y);
     var entry = { data: null, w: 0, h: 0, failed: false, promise: null };
     if (!url) { entry.failed = true; entry.promise = Promise.resolve(entry); cache[key] = entry; return entry.promise; }
-    entry.promise = fetch(url, { mode: 'cors', credentials: 'omit' })
+    entry.promise = fetch(url, { mode: 'cors', credentials: 'omit', priority: soon ? 'high' : 'auto' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
       .then(function (b) { return createImageBitmap(b); })
       .then(function (bmp) {
@@ -51,8 +51,8 @@
     var i = (Math.max(0, Math.min(t.h - 1, y)) * t.w + Math.max(0, Math.min(t.w - 1, x))) * 4, d = t.data;
     return d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768;
   }
-  function read(t, fx, fy) {          // fx, fy: Lage in der Kachel 0..1, zwischen vier Bildpunkten gemittelt
-    var X = fx * t.w - 0.5, Y = fy * t.h - 0.5, x0 = Math.floor(X), y0 = Math.floor(Y), tx = X - x0, ty = Y - y0;
+  function read(t, fx, fy, corner) {          // fx, fy: Lage in der Kachel 0..1, zwischen vier Bildpunkten gemittelt; corner: Werte auf den Ecken der Bildpunkte wie in der Karte
+    var o = corner ? 0 : 0.5, X = fx * t.w - o, Y = fy * t.h - o, x0 = Math.floor(X), y0 = Math.floor(Y), tx = X - x0, ty = Y - y0;
     return (px(t, x0, y0) * (1 - tx) + px(t, x0 + 1, y0) * tx) * (1 - ty) + (px(t, x0, y0 + 1) * (1 - tx) + px(t, x0 + 1, y0 + 1) * tx) * ty;
   }
   function tileAt(lon, lat, z) {
@@ -66,6 +66,20 @@
     if (zi >= src.zooms.length) return Promise.resolve(null);
     var t = tileAt(lon, lat, src.zooms[zi]);
     return load(t.z, t.x, t.y).then(function (e) { return e.failed ? sample(lon, lat, zi + 1) : read(e, t.fx, t.fy); });
+  }
+  /* Höhe an einem Punkt aus der Stufe z oder der nächst gröberen, die es gibt (fehlt eine Kachel: noch eine Stufe gröber). Die Karte
+   * zeichnet das Gelände je nach Zoom aus einer anderen Stufe; wer die Höhe so liest wie sie (Stufe und Lage der Bildpunkte), bekommt
+   * denselben Wert. */
+  function sampleAt(lon, lat, z) {
+    if (!src) return Promise.resolve(null);
+    var list = (src.fine || []).concat(src.zooms).filter(function (q) { return q <= z; }), i = 0;
+    if (!list.length) list = src.zooms.slice(-1);
+    var next = function () {
+      if (i >= list.length) return Promise.resolve(null);
+      var t = tileAt(lon, lat, list[i++]);
+      return load(t.z, t.x, t.y, true).then(function (e) { return e.failed ? next() : read(e, t.fx, t.fy, true); });
+    };
+    return next();
   }
   /* Dasselbe ohne Warten: nur wenn die Kachel schon geladen ist, sonst null (und die Kachel wird für später geholt) */
   function sampleNow(lon, lat) {
@@ -125,6 +139,6 @@
   /* Eine ganze Höhenkachel für Auswertungen über das ganze Land (Turbulenz): { data, w, h, failed }, mit read(Kachel, fx, fy) gelesen */
   function tile(z, x, y) { return src ? load(z, x, y) : Promise.resolve({ data: null, w: 0, h: 0, failed: true }); }
 
-  window.AlpiDem = { init: init, ready: ready, sample: sample, sampleNow: sampleNow, many: many, profile: profile, corridorMax: corridorMax, tile: tile, read: read };
+  window.AlpiDem = { init: init, ready: ready, sample: sample, sampleAt: sampleAt, sampleNow: sampleNow, many: many, profile: profile, corridorMax: corridorMax, tile: tile, read: read };
   L.onApp(function (app) { init(app.dem(), app.ownDem); });
 })();

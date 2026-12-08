@@ -328,7 +328,7 @@
 
   /* ---------- Ebenen ein- und ausschalten ---------- */
   var LAYERS = [
-    { id: 'ap', label: 'Wetterfarbe der Flugplätze', hint: 'METAR, Modell' },
+    { id: 'ap', label: 'Wetterfarbe der Flugplätze', hint: 'METAR, sonst Modell' },
     { id: 'radar', label: 'Regenradar', hint: 'RainViewer' },
     { id: 'obs', label: 'Messwerte der Wetterstationen', hint: 'MeteoSchweiz' },
     { id: 'wind', label: 'Höhenwind', hint: 'Modell ICON' }
@@ -370,7 +370,7 @@
       var input = el('input', { type: 'checkbox', id: 'wx-l-' + d.id });
       input.checked = S.live && !!ui.layers[d.id]; input.disabled = !S.live;
       input.addEventListener('change', function () { setLayer(d.id, input.checked); });
-      box.appendChild(el('label', { class: S.live ? null : 'off' }, [input, el('span', { text: d.label }), el('small', { text: d.hint })]));
+      box.appendChild(el('label', { class: S.live ? null : 'off', title: 'Quelle: ' + d.hint }, [input, el('span', { text: d.label })]));
     });
     segButtons($('wx-obs-seg'), OBS_MODES.map(function (m) {
       return [m[0], m[1], m[0] === 'spread' ? 'Abstand von Temperatur und Taupunkt: je kleiner, desto eher Nebel oder tiefe Wolken' : m[0] === 'wind' ? 'Wind der letzten zehn Minuten in Knoten, mit Böen' : m[0] === 'qnh' ? 'Luftdruck auf Meereshöhe nach Normatmosphäre, in hPa' : 'Lufttemperatur zwei Meter über Boden'];
@@ -397,20 +397,22 @@
     }
     var cur = currentMetars(), newest = 0;
     cur.forEach(function (x) { if (x.m.time > newest) newest = x.m.time; });
-    var parts = [], stale = newest && now - newest > 100 * 60000;
-    if (cur.length) parts.push(cur.length + ' METAR, neueste Beobachtung ' + L.utcClock(newest) + ' UTC (' + L.ago(newest, now) + ', ' + S.metarSrc + ')');
-    else if (S.metarErr) parts.push(S.metarErr);
-    if (S.obsTime) parts.push('Messwerte von MeteoSchweiz ' + L.utcClock(S.obsTime) + ' UTC');
-    else if (S.obsErr) parts.push(S.obsErr);
-    if (S.est) parts.push('Modellschätzung von ' + L.utcClock(S.est.at) + ' UTC');
-    else if (S.estErr) parts.push(S.estErr);
+    // kurz: was da ist und von wann; die Herkunft steht im Disclaimer, die ganze Angabe im Titel der Zelle oben
+    var parts = [], full = [], stale = newest && now - newest > 100 * 60000, foot = app && app.mode && app.mode() === 'fuss';
+    if (cur.length) { full.push(cur.length + ' METAR, neueste Beobachtung ' + L.utcClock(newest) + ' UTC (' + L.ago(newest, now) + ', ' + S.metarSrc + ')'); if (!foot) parts.push(cur.length + ' METAR, neueste ' + L.utcClock(newest) + ' UTC (' + L.ago(newest, now) + ')'); }
+    else if (S.metarErr) { full.push(S.metarErr); if (!foot) parts.push(S.metarErr); }
+    if (S.obsTime) { full.push('Messwerte von MeteoSchweiz ' + L.utcClock(S.obsTime) + ' UTC'); parts.push(foot ? 'Messwerte von ' + L.localClock(S.obsTime) + ' Uhr' : 'Messwerte ' + L.utcClock(S.obsTime) + ' UTC'); }
+    else if (S.obsErr) { full.push(S.obsErr); parts.push(S.obsErr); }
+    if (S.est) { full.push('Modellschätzung von ' + L.utcClock(S.est.at) + ' UTC'); if (!foot) parts.push('Schätzung ' + L.utcClock(S.est.at) + ' UTC'); }
+    else if (S.estErr) { full.push(S.estErr); if (!foot) parts.push(S.estErr); }
     var loading = !cur.length && !S.metarErr && !S.obsTime && !S.obsErr;
     var dead = !cur.length && !S.obsTime && !S.est && (S.metarErr || S.obsErr);
     st.textContent = loading ? 'Wetter wird geladen …' : dead ? 'Wetter nicht erreichbar' : stale || !cur.length ? 'Wetterdaten unvollständig' : 'Live-Wetter';
-    line.textContent = parts.join('. ') + (parts.length ? '.' : '');
+    line.textContent = parts.join('. ') + (parts.length ? '. ' : '');
+    if (parts.length && app && app.hintLink) line.appendChild(app.hintLink(foot ? 'wetterwandern' : 'flugwetter'));
     if (cur.length) { cell.textContent = L.utcClock(newest) + 'Z'; cell.className = 'v ' + (stale ? 'warn' : 'good'); }
     else { cell.textContent = loading ? '…' : 'aus'; cell.className = 'v' + (loading ? '' : ' bad'); }
-    cellBox.title = 'Stand der Wetterdaten. ' + (line.textContent || 'Noch nichts geladen.');
+    cellBox.title = 'Stand der Wetterdaten. ' + (full.length ? full.join('. ') + '.' : 'Noch nichts geladen.');
   }
   function renderStrip() {
     if (!map) return;
@@ -474,7 +476,7 @@
       box.appendChild(el('div', null, [el('span', { class: 'cat', 'data-c': c, text: c }), el('span', null, [k.name, el('small', { text: 'Sicht ' + k.vis }), el('small', { text: 'Basis ' + k.ceil })])]));
     });
     var hint = $('wx-legend-hint');
-    if (hint) hint.textContent = 'Wolkenuntergrenze über dem Platz. Gefüllter Kreis auf der Karte: aus dem METAR. Ring: Schätzung aus dem Wettermodell für Plätze ohne METAR.';
+    if (hint) { hint.textContent = 'Voller Kreis: METAR. Ring: Schätzung für Plätze ohne METAR. '; if (app && app.hintLink) hint.appendChild(app.hintLink('flugwetter')); }
   }
   function decode() {
     var out = $('wx-decoded'), text = $('wx-raw').value; clear(out);
@@ -515,7 +517,7 @@
       out.appendChild(el('div', null, ['In Böen: Gegenwind ', el('b', { text: Math.round(cg.head) + ' kt' }), ', Seitenwind ', el('b', { class: Math.abs(cg.cross) >= 15 ? 'bad' : null, text: Math.round(Math.abs(cg.cross)) + ' kt' })]));
     }
     var other = ends[0] === best.e ? ends[1] : ends[0];
-    out.appendChild(el('div', { class: 'muted', text: 'Gegenrichtung Piste ' + other.id + ': Rückenwind ' + Math.round(best.c.head) + ' kt. Massgebend ist der im Flughandbuch nachgewiesene Seitenwind.' }));
+    out.appendChild(el('div', { class: 'muted', text: 'Gegenrichtung Piste ' + other.id + ': Rückenwind ' + Math.round(best.c.head) + ' kt.' }));
   }
   function calcSun() {
     var out = $('sun-out'), v = $('sun-date').value, m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); clear(out);
@@ -615,11 +617,10 @@
     $('wx-refresh').disabled = !S.live;
     $('wx-decode').addEventListener('click', decode);
     $('wx-raw').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); decode(); } });
-    $('wx-sources').textContent = 'METAR und TAF: MET Norway, als Ersatz VATSIM. Messwerte: MeteoSchweiz, alle zehn Minuten. Schätzung für Plätze ohne METAR und für die GAFOR-Routen: ' +
-      'Modelle ICON-CH1 von MeteoSchweiz und ICON über Open-Meteo. Regenradar: RainViewer. Alles ohne Gewähr, massgebend ist das amtliche Flugwetter auf skybriefing.';
     map.on('moveend', L.debounce(function () { renderStrip(); var t = $('sun-out'); if (t && t.parentNode && t.parentNode.open) calcSun(); }, 500));
     applyLayers();
     renderState(); renderStrip(); renderList();
+    L.on('mode', renderState);
     setInterval(function () { if (!document.hidden) { renderState(); renderList(); } }, 60000);
   }
   // Vor wx.js anmelden geht nicht (wx.js lädt zuerst): darum hier warten, bis die App steht; die Daten treffen danach als Ereignisse ein

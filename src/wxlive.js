@@ -19,6 +19,7 @@
   var res = null, list = [], sum = null, at = 0, timer = 0, shown = false;
 
   function usable() { return !!app && !app.artifact && !!T && !!W && W.state.live; }
+  function air() { return !app || !app.mode || app.mode() !== 'fuss'; }          // zu Fuss keine Turbulenz: dort steht die Wettervorhersage
   function before() { return map.getLayer('route-glow') ? 'route-glow' : undefined; }
 
   /* ---------- Höhen des ganzen Landes ---------- */
@@ -59,7 +60,7 @@
   }
   function run() {
     clearTimeout(timer); timer = 0;
-    if (!usable() || !prefs.turb) { compute(); draw(); return; }
+    if (!usable() || !prefs.turb || !air()) { compute(); draw(); return; }
     if (!terrain && terrainState !== 'error') { loadTerrain().then(function () { compute(); draw(); }); renderUi(); return; }
     compute(); draw();
   }
@@ -159,7 +160,7 @@
   function setVis(id, on) { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); }
   function draw() {
     if (!map) return;
-    var on = usable() && prefs.turb && !!sum;
+    var on = usable() && prefs.turb && air() && !!sum;
     try {
       if (on) {
         addSymbols();
@@ -178,13 +179,13 @@
     var rows = [['Lage', 'Leehang auf ' + app.elevBoth(z.alt) + ', ' + L.int(Math.round((z.crest - z.alt) / 10) * 10) + ' m unter dem Kamm'],
       ['Wind am Kamm', 'aus ' + T.compass(z.dir) + ' (' + L.pad3(z.dir) + '°) mit ' + z.kt + ' kt' + (z.gust >= z.kt + 5 ? ', Böen ' + z.gust + ' kt' : '')],
       ['Im Lee', NAMES[z.level] + ', Rotoren möglich', z.level >= 3 ? 'bad' : z.level === 2 ? 'warn' : '']];
-    app.openPopup([z.lon, z.lat], app.popNode('Turbulenz', 'Rotoren möglich', rows, 'Schätzung aus dem Wind der Bergstationen von ' + L.localClock(sourceTime()) + ' Uhr und der Geländeform. Schichtung der Luft und Leewellen sind nicht berücksichtigt.'), 14);
+    app.openPopup([z.lon, z.lat], app.popNode('Turbulenz', 'Rotoren möglich', rows, 'Schätzung, Stand ' + L.localClock(sourceTime()) + ' Uhr'), 14);
   }
   function openWind(w) {
     var rows = [['Höhe', app.elevBoth(w.alt)], ['Wind', w.kt < 3 ? 'windstill' : 'aus ' + T.compass(w.dir) + ' (' + L.pad3(Math.round(w.dir)) + '°) mit ' + Math.round(w.kt) + ' kt'], ['Böenspitze', Math.round(w.gust) + ' kt']];
     var lev = T.levelOf(T.eff(w.kt, w.gust));
     if (lev) rows.push(['Im Lee der Kämme', NAMES[lev] + ' möglich', lev >= 3 ? 'bad' : lev === 2 ? 'warn' : '']);
-    app.openPopup([w.lon, w.lat], app.popNode('Bergwind', w.name, rows, 'Mittel und Böenspitze der letzten zehn Minuten, Messung von ' + L.localClock(w.time) + ' Uhr. Quelle: MeteoSchweiz.'), 12);
+    app.openPopup([w.lon, w.lat], app.popNode('Bergwind', w.name, rows, 'MeteoSchweiz, Messung von ' + L.localClock(w.time) + ' Uhr, Mittel der letzten zehn Minuten'), 12);
   }
   function sourceTime() { var t = 0; list.forEach(function (w) { if (w.time > t) t = w.time; }); return t || at; }
   function stateOf() {
@@ -194,14 +195,14 @@
   function card() {
     var host = L.$('wx-now'); if (!host) return;
     if (!ui.card) { ui.card = el('div', { class: 'wn', id: 'wn-turb', hidden: '' }); host.appendChild(ui.card); }
-    var on = usable() && !!sum && sum.level >= 1;
+    var on = usable() && air() && !!sum && sum.level >= 1;
     ui.card.hidden = !on;
     if (on) {
       ui.card.className = 'wn lv' + sum.level;
       L.clear(ui.card);
       ui.card.appendChild(el('strong', { text: 'Turbulenz' }));
       ui.card.appendChild(el('span', { class: 'wn-row', text: sum.text }));
-      ui.card.appendChild(el('small', { text: 'Schätzung aus dem Wind von ' + list.length + ' Bergstationen, ' + L.localClock(sourceTime()) + ' Uhr' + (prefs.turb ? '.' : '. Auf der Karte ausgeschaltet.') }));
+      ui.card.appendChild(el('small', { text: 'Stand ' + L.localClock(sourceTime()) + ' Uhr' + (prefs.turb ? '. ' : '. Auf der Karte ausgeschaltet. ') }, [app.hintLink ? app.hintLink('turbulenz') : null]));
     }
     host.hidden = !host.querySelector('.wn:not([hidden])');
   }
@@ -210,21 +211,21 @@
     if (!ui.box) return;
     ui.on.checked = prefs.turb;
     ui.legend.hidden = !(prefs.turb && usable());
-    var tail = ' Eine Schätzung aus dem Wind der Bergstationen und der Geländeform, ohne Schichtung der Luft und ohne Leewellen. Massgebend ist das amtliche Flugwetter.';
     ui.note.className = 'small muted';
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Turbulenzschätzung.' :
-      !prefs.turb ? 'Wo im Lee der Kämme mit Turbulenz und Rotoren zu rechnen ist, geschätzt aus dem Wind der Bergstationen und der Geländeform.' :
+      !prefs.turb ? '' :
       terrainState === 'loading' ? 'Die Höhen des Geländes werden geladen …' :
       !W.state.obsAt ? (W.state.obsErr ? W.state.obsErr + ' Ohne Messwerte gibt es keine Turbulenzschätzung.' : 'Die Messwerte der Bergstationen werden geladen …') :
       !list.length ? 'Von den Bergstationen liegen keine frischen Windwerte vor.' :
       terrainState === 'error' ? sum.text + ' Ohne 3D-Gelände lässt sich das Lee nicht einzeichnen.' :
-      sum.text + ' Stand ' + L.localClock(sourceTime()) + ' Uhr, ' + list.length + ' Bergstationen.' + tail;
+      sum.text + ' Stand ' + L.localClock(sourceTime()) + ' Uhr.';
+    if (usable() && prefs.turb && app.hintLink) { ui.note.appendChild(document.createTextNode(' ')); ui.note.appendChild(app.hintLink('turbulenz')); }
   }
   function buildUi() {
     var host = L.$('wxlive-box'); if (!host) return;
     ui.box = host;
     ui.on = el('input', { type: 'checkbox', id: 'wxlive-turb' });
-    host.appendChild(el('div', { class: 'checks' }, [el('label', { class: 'check' }, [ui.on, el('span', { text: 'Turbulenz und Rotoren' }), el('small', { text: 'Schätzung' })])]));
+    host.appendChild(el('div', { class: 'checks' }, [el('label', { class: 'check' }, [ui.on, el('span', { text: 'Turbulenz und Rotoren' })])]));
     var sw = function (k, text) { return el('span', { class: 'tl' }, [el('i', { style: 'background:rgb(' + T.LEVELS[k].color.join(',') + ')' }), el('span', { text: text })]); };
     ui.legend = el('div', { class: 'turb-legend', id: 'turb-legend', 'aria-label': 'Legende der Turbulenz', hidden: '' },
       T ? [sw(0, 'mässig'), sw(1, 'stark'), sw(2, 'sehr stark'), el('span', { class: 'tl' }, [el('i', { class: 'rot' }), el('span', { text: 'Rotor möglich' })])] : []);
@@ -242,6 +243,7 @@
     buildUi();
     if (!usable()) { renderUi(); return; }
     L.on('wx-obs', later);
+    L.on('mode', function () { run(); renderUi(); });
     L.on('map-click', function (ev) {
       if (ev.handled || ev.feature || !shown) return;
       var x = ev.point.x, y = ev.point.y, f = map.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['turb-rotor', 'turb-wind'].filter(function (l) { return map.getLayer(l); }) });

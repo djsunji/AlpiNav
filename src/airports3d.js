@@ -348,6 +348,7 @@
   var saved = store.get('ap3d', {}) || {};
   var prefs = { on: saved.on !== false };
   var app = null, map = null, detail = {}, busy = 0, flipKey = null, pitchQ = -1, lastOrient = 0, nameAlign = 'map', signKey = null, shownSigns = 0, SIGNS_MAX = 14;
+  var mesh = false;          // die Gebäude zeichnet bld3d.js mit echten Fassaden; die Ebenen ap3d-bld und ap3d-top bleiben dann unsichtbar (für Abfragen)
 
   function usable() { return !!app && !app.artifact; }
   function air() { return !app || !app.mode || app.mode() === 'luft'; }
@@ -486,7 +487,20 @@
         'text-anchor': ['case', ['<', ['get', 'hb'], 0], 'center', 'bottom'], 'text-offset': poiOffset(),
         'text-transform': ['case', ['<', ['get', 'hb'], 0], 'uppercase', 'none'], 'text-letter-spacing': ['case', ['<', ['get', 'hb'], 0], 0.12, 0] },
       paint: halo }, top);
+    meshOn();
     return true;
+  }
+  /* Gebäude mit Fassaden aus bld3d.js: zwischen den Gebäuden und den Dächern der Karte, die dann nur noch für Abfragen da sind.
+   * Klappt das nicht (kein eigenes Zeichnen möglich), zeigt die Karte die Gebäude wieder selbst. */
+  var SOLID = 0.94;
+  function solid(on) {
+    ['ap3d-bld', 'ap3d-top'].forEach(function (id) { if (map.getLayer(id)) map.setPaintProperty(id, 'fill-extrusion-opacity', on ? SOLID : 0); });
+  }
+  function meshOn() {
+    var B = window.AlpiBld3D;
+    mesh = !!(B && B.attach(map, 'ap3d-top', { follow: 'ap3d-bld', minzoom: 12.5, onFail: function () { mesh = false; solid(true); } }));
+    solid(!mesh);
+    if (mesh) B.set(collect('bld'));
   }
   function visibility() {
     if (!map.getLayer('ap3d-apron')) return;
@@ -528,6 +542,7 @@
   function publish() {
     if (!map.getSource('ap3d-bld')) return;
     Object.keys(SOURCES).forEach(function (k) { map.getSource(SOURCES[k]).setData({ type: 'FeatureCollection', features: collect(k) }); });
+    if (mesh && window.AlpiBld3D) window.AlpiBld3D.set(collect('bld'));
     signKey = null;
     orient();
   }
@@ -605,7 +620,7 @@
       var h = +p.props.render_height, b = +p.props.render_min_height, kind = p.props.class === 'tower' ? 'tower' : '';
       h = isFinite(h) && h > 0 ? h : 8;
       named.some(function (n) { if (n.kind === 'apron' || !inRing([n.lon, n.lat], p.ring)) return false; kind = n.kind; n.h = Math.max(n.h, h); return true; });
-      return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [p.ring] }, properties: { icao: a.icao, class: p.props.class || 'building', kind: kind, h: h, b: isFinite(b) && b > 0 ? b : 0 } };
+      return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [p.ring] }, properties: { icao: a.icao, class: p.props.class || 'building', kind: kind, h: h, b: isFinite(b) && b > 0 ? b : 0, ax: a.lon, ay: a.lat } };
     });
     f.top = roofs(f.bld, a.icao);
     d.buildings = f.bld.length;
@@ -734,7 +749,7 @@
       d[k] = { state: x.state, runways: x.runways, buildings: x.buildings, names: x.names, rwyNames: x.rwyNames, osm: x.osmState, osmFrom: x.osmFrom, taxi: (f.taxi || []).length,
         signs: (f.signs || []).map(function (s) { return s.properties.ref; }), poi: (f.poi || []).map(function (s) { return s.properties.t; }), kinds: (f.bld || []).map(function (s) { return s.properties.kind; }).filter(Boolean).sort() };
     });
-    return { on: prefs.on, busy: busy, detail: d, shownSigns: shownSigns, layers: !!(map && map.getLayer('ap3d-apron')), textures: !!(map && map.hasImage('ap3d-asphalt') && map.hasImage('ap3d-wall')) };
+    return { on: prefs.on, busy: busy, detail: d, shownSigns: shownSigns, layers: !!(map && map.getLayer('ap3d-apron')), textures: !!(map && map.hasImage('ap3d-asphalt') && map.hasImage('ap3d-wall')), facades: mesh };
   };
   api.set = set;
   api.load = function (icao) { var a = (app && app.data && app.data.airports || []).filter(function (x) { return x.icao === icao; })[0]; return a ? loadDetail(a) : Promise.resolve(null); };

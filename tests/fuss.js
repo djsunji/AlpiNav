@@ -58,6 +58,40 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     let v = { airports: await vis(page, 'airports'), route: await vis(page, 'route-line-gafor'), hike: await vis(page, 'trails-vt-hiking'), huts: await vis(page, 'huts-sym') };
     check('Zu Fuss: keine Flugplätze und Flugrouten auf der Karte, dafür Wanderwege und Hütten', v.airports === 'none' && v.route === 'none' && v.hike === 'visible' && v.huts === 'visible', v);
 
+    // ---------- Wetter für die Wanderung: Vorhersage mit Gewitter statt Turbulenz ----------
+    await until(page, () => window.AlpiHikeWx && window.AlpiHikeWx.state().state === 'ready', null, 20000);
+    const hw = await page.evaluate(() => ({ st: window.AlpiHikeWx.state(), x: document.getElementById('w-wx-x').textContent, xCls: (document.querySelector('#w-wx-x .wx-flag') || {}).className,
+      box: document.getElementById('hikewx-box').innerText.replace(/\s+/g, ' ').trim(), cells: document.querySelectorAll('#hikewx-box .hw-h').length, days: document.querySelectorAll('#hikewx-box .hw-day').length,
+      warn: (document.querySelector('#hikewx-box a.hw-warn') || {}).href, hint: (document.querySelector('#hikewx-box .hint-link') || {}).textContent}));
+    console.log('        Wetter zu Fuss:', JSON.stringify(hw.st.head), hw.box.slice(0, 160));
+    // Die Tests öffnen alle Abschnitte; hier zuklappen und schauen, ob das Gewitter im Titel sichtbar bleibt
+    const pill = await page.evaluate(() => { const d = document.querySelector('details[data-sec="w-wx"]'), was = d.open; d.open = false; const r = document.getElementById('w-wx-x').getBoundingClientRect(); d.open = was; return r.width > 0 && r.height > 0; });
+    check('Im Reiter «Wandern»: die Vorhersage, im zugeklappten Titel das Gewitter von morgen', pill && hw.x === 'Gewitter morgen' && /warn/.test(hw.xCls) && hw.st.head.level === 2 && /^Morgen Gewitter 1\d bis 1\d Uhr$/.test(hw.st.head.text), hw);
+    check('Heute Stunde für Stunde, dazu drei Tage, der Weg zur Warnkarte von MeteoSchweiz und «Hinweise»', hw.cells >= 2 && hw.days === 3 && hw.warn === 'https://www.meteoschweiz.admin.ch/wetter/gefahren/warnkarte.html' && hw.hint === 'Hinweise' &&
+      /Morgen Gewitter ab 1\d Uhr/.test(hw.box) && /keine amtliche Warnung/.test(hw.box), hw);
+    check('Die Vorhersage kommt aus den Modellen von MeteoSchweiz, in einer einzigen Abfrage', log.requests.openmeteo >= 1 && (await page.evaluate(() => { const b = JSON.parse(localStorage.getItem('alpinav.hikewx') || 'null'); return !!(b && b.j && b.j.hourly && b.j.hourly.cape); })), log.requests);
+    await page.evaluate(() => window.AlpiNavApp.setTab('wetter'));
+    await page.waitForTimeout(300);
+    const wxf = await page.evaluate(() => ({ turb: getComputedStyle(document.getElementById('wxlive-box')).display, hike: getComputedStyle(document.querySelector('details[data-sec="wx-hike"]')).display,
+      x: document.getElementById('wx-hike-x').textContent, layer: window.AlpiNavApp.map.getLayer('turb-rotor') ? window.AlpiNavApp.map.getLayoutProperty('turb-rotor', 'visibility') : 'fehlt', card: !!document.querySelector('#wn-turb:not([hidden])') }));
+    check('Im Reiter «Wetter» zu Fuss: keine Turbulenz, dafür die Vorhersage für die Wanderung', wxf.turb === 'none' && wxf.hike !== 'none' && wxf.x === 'Gewitter morgen' && wxf.layer !== 'visible' && !wxf.card, wxf);
+    // Disclaimer: «Hinweise» öffnet ihn beim Thema
+    await page.evaluate(() => window.AlpiNavApp.setTab('wandern'));
+    await page.evaluate(() => { document.querySelector('details[data-sec="w-wx"]').open = true; });
+    await page.click('#hikewx-box .hint-link');
+    await page.waitForTimeout(400);
+    const disc = await page.evaluate(() => ({ open: document.getElementById('disc').open, hit: (document.querySelector('#disc .hit') || {}).id, seen: (() => { const b = document.querySelector('#disc .disc-body'), t = document.getElementById('disc-wetterwandern'); return t.offsetTop - b.scrollTop < 80; })(),
+      air: getComputedStyle(document.getElementById('disc-flugwetter')).display }));
+    check('«Hinweise» öffnet den Disclaimer beim Thema «Wetter beim Wandern»; zu Fuss ohne die Themen der Luftfahrt', disc.open && disc.hit === 'disc-wetterwandern' && disc.seen && disc.air === 'none', disc);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    check('Escape schliesst den Disclaimer', !(await page.evaluate(() => document.getElementById('disc').open)), null);
+    await page.click('#readout .disc-btn');
+    await page.waitForTimeout(300);
+    check('Ein Klick auf «Nicht für die Navigation» öffnet ihn von oben', await page.evaluate(() => document.getElementById('disc').open && document.querySelector('#disc .disc-body').scrollTop === 0 && !document.querySelector('#disc .hit')), null);
+    await page.click('#disc-close');
+    await page.waitForTimeout(200);
+
     await page.click('#mode-btn');
     await page.waitForTimeout(300);
     s = await st();
@@ -96,7 +130,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     let u = await ui();
     check('Zu Fuss sind Wanderwege, alle drei Kategorien und Klettersteige an', s.hike && s.ferrata && s.kinds.join() === 'hiking,mountain_hiking,alpine_hiking' && u.x === 'alle Wege' &&
       u.kinds === 'hiking:true,mountain_hiking:true,alpine_hiking:true', [s, u]);
-    check('Aus der Übersicht holt die Karte noch keine Vektorkacheln, der Hinweis sagt, ab wann es Wege gibt', !log.requests.vt && /erscheinen, sobald man näher heranzoomt/.test(u.note), [log.requests.vt, u.note]);
+    check('Aus der Übersicht holt die Karte noch keine Vektorkacheln, der Hinweis sagt, ab wann es Wege gibt', !log.requests.vt && /erscheinen beim Heranzoomen/.test(u.note), [log.requests.vt, u.note]);
     check('Der Planer erklärt, wie es geht', /^Wanderung planen Tippe auf der Karte einen Wanderweg an und wähle «Start hier»/.test(u.plan), u.plan);
 
     // ---------- das Wegnetz aus der Nähe ----------
@@ -108,7 +142,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Die Wanderwege kommen als Vektordaten: gelb, rot und blau je nach Kategorie, die Strasse nicht', log.requests.vt > 0 && ids['trails-vt-hiking'].join() === '101,103,105,106,107' &&
       ids['trails-vt-mountain'].join() === '102' && ids['trails-vt-alpine'].join() === '104' && !ids['trails-vt-casing'].includes(150), ids);
     s = await S(page); u = await ui();
-    check('Kein Kartenbild als Ersatz, der Hinweis sagt, was ein Tippen zeigt', !s.raster && (await vis(page, 'trails-hike')) !== 'visible' && /einen Weg antippen zeigt Länge, Höhenmeter und Wanderzeit/.test(u.note), [s.raster, u.note]);
+    check('Kein Kartenbild als Ersatz, der Hinweis sagt, was ein Tippen zeigt', !s.raster && (await vis(page, 'trails-hike')) !== 'visible' && /Einen Weg antippen zeigt Länge, Höhenmeter und Wanderzeit/.test(u.note), [s.raster, u.note]);
     await shot(page, 'f2-wegnetz');
 
     // ---------- Kategorien ----------
@@ -295,7 +329,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     await still(page);
     const h = await page.evaluate(() => window.AlpiHuts.state());
     const names = await page.evaluate(() => window.AlpiHuts.list().map(x => x.name).sort().join('|'));
-    check('Hütten aus OpenStreetMap: SAC-Hütte, Berghaus, Biwak, ohne Hotel', h.on && h.state === 'ready' && log.requests.huts === 1 && /Berghaus Bort/.test(names) && /Biwak am Grat/.test(names) && /Testhütte First/.test(names) && !/Hotel/.test(names), [h, names, log.requests.huts]);
+    check('Hütten aus der fest eingebauten Liste (OpenStreetMap), ohne Abfrage: SAC-Hütte, Berghaus, Biwak, ohne Hotel', h.on && h.state === 'ready' && !log.requests.huts && h.at === Date.parse('2026-12-01') && /Berghaus Bort/.test(names) && /Biwak am Grat/.test(names) && /Testhütte First/.test(names) && !/Hotel/.test(names), [h, names, log.requests.huts]);
     const list = await page.evaluate(() => ({ x: document.getElementById('w-huts-x').textContent, rows: Array.from(document.querySelectorAll('#huts-box .hut-row')).map(b => b.innerText.replace(/\s+/g, ' ').trim()) }));
     console.log('        Hütten in der Nähe:', JSON.stringify(list));
     check('Im Reiter: die Hütten in der Nähe mit Art, Höhe, Plätzen und Telefon', list.rows.some(r => /^Testhütte First SAC-Hütte · 2’167 m · 40 Plätze · Telefon [\d,]+ km$/.test(r)) && list.rows.some(r => /^Biwak am Grat Biwak · 2’380 m/.test(r)) && list.x === String(h.count), list);
@@ -308,8 +342,10 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     txt = await pop(page);
     console.log('        Hütte:', txt);
     const links = await page.evaluate(() => Array.from(document.querySelectorAll('.maplibregl-popup-content a')).map(a => a.textContent + ' ' + a.getAttribute('href') + (a.target ? ' ' + a.target : '') + (a.classList.contains('primary') ? ' *' : '')));
-    check('Ein Klick auf die Hütte zeigt sie und nicht den Weg: SAC-Hütte mit Höhe, Plätzen, Winterraum, Reservation und Kontakt',
-      /^SAC-Hütte Testhütte First/i.test(txt || '') && /Betreiber SAC Sektion Grindelwald/.test(txt) && /Schlafplätze 40/.test(txt) && /Winterraum ja/.test(txt) && /Reservation nötig/.test(txt) && /Telefon \+41 33 853 12 84/.test(txt) && /E-Mail huette@example\.ch/.test(txt), txt);
+    check('Ein Klick auf die Hütte zeigt sie und nicht den Weg: SAC-Hütte mit Höhe, Hüttenwart, Plätzen, Winterraum, Öffnungszeit, Verpflegung, Reservation und Kontakt',
+      /^SAC-Hütte Testhütte First/i.test(txt || '') && /Betreiber SAC Sektion Grindelwald/.test(txt) && /Hüttenwart Anna und Beat Muster/.test(txt) && /Schlafplätze 40/.test(txt) && /Winterraum ja/.test(txt) &&
+      /Offen Juni bis Okt\./.test(txt) && /Preis auf der Website der Hütte/.test(txt) && /Verpflegung Frühstück, Abendessen/.test(txt) && /Bezahlen Karte, Twint/.test(txt) &&
+      /Reservation nötig/.test(txt) && /Telefon \+41 33 853 12 84/.test(txt) && /E-Mail huette@example\.ch/.test(txt) && /OpenStreetMap, Stand 1\.12\./.test(txt), txt);
     check('Anrufen, E-Mail und Website als Knöpfe, Anrufen zuerst', links[0] === 'Anrufen tel:+41338531284 *' && links.includes('E-Mail mailto:huette@example.ch') && links.includes('Website https://example.ch/huette _blank'), links);
     const camNear = await page.evaluate(() => Array.from(document.querySelectorAll('.maplibregl-popup-content .cam-near')).map(b => b.textContent));
     check('Die Webcam auf der First steht als Knopf im Fenster der Hütte', camNear.length === 1 && camNear[0] === 'Webcam', camNear);
@@ -326,7 +362,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     await page.waitForTimeout(400);
     const bad = await page.evaluate(() => Array.from(document.querySelectorAll('.maplibregl-popup-content a')).map(a => a.getAttribute('href')));
     txt = await pop(page);
-    check('Falsche Angaben werden nicht zu Links', /Kontakt in OpenStreetMap nicht erfasst/.test(txt || '') && !bad.some(x => /^(tel|mailto|javascript):/i.test(x)), [txt, bad]);
+    check('Falsche Angaben werden nicht zu Links', /Kontakt nicht erfasst/.test(txt || '') && !bad.some(x => /^(tel|mailto|javascript):/i.test(x)), [txt, bad]);
     await page.evaluate(() => window.AlpiNavApp.closePopup());
 
     // ---------- die Auskunft schliessen; mittlere Breite ----------
@@ -524,6 +560,13 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Steil von der Seite steht der Name der Piste aufrecht', await page.evaluate(() => window.AlpiNavApp.map.getLayoutProperty('ap3d-names', 'text-pitch-alignment')) === 'viewport', null);
     const bld = await page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-bld'] }).map(f => f.properties.class + ':' + f.properties.h).sort());
     check('Gebäude stehen in 3D mit ihrer Höhe: Terminal, Hangar und Turm', bld.includes('building:14') && bld.includes('building:11') && bld.includes('tower:26'), bld);
+    await page.waitForTimeout(300);
+    const fac = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { s: window.AlpiBld3D.stats(), on: window.AlpiAirports3D.state().facades,
+      op: ['ap3d-bld', 'ap3d-top'].map(l => m.getPaintProperty(l, 'fill-extrusion-opacity')), order: m.getLayersOrder().filter(l => /^(ap3d-bld|ap3d-top|buildings-3d)$/.test(l)) }; });
+    console.log('        Fassaden:', JSON.stringify(fac.s));
+    check('Fassaden wie an echten Gebäuden in eigener 3D-Schicht (Fenster, Glas, Tore, Dächer); die Karte zeichnet die Gebäude dann nicht nochmals', fac.on && fac.s.attached && fac.s.enabled && !fac.s.error &&
+      fac.s.buildings === 3 && fac.s.pending === 0 && Object.keys(fac.s.kinds).sort().join() === 'hangar,terminal,tower' && fac.s.draws > 0 && fac.s.tris > 0 && fac.op.every(o => o === 0) &&
+      JSON.stringify(fac.order) === '["ap3d-bld","buildings-3d","ap3d-top"]', fac);
     const order = await page.evaluate(() => window.AlpiNavApp.map.getLayersOrder());
     const io = n => order.indexOf(n);
     // Flächen und Linien liegen im Stapel am Boden unter den Routen, Gebäude und Namen darüber (app.drapeBefore)
@@ -533,7 +576,8 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Weiter weg keine Schilder der Rollwege', await page.evaluate(() => window.AlpiAirports3D.state().shownSigns) === 0, null);
     await page.evaluate(() => window.AlpiAirports3D.set(false));
     await page.waitForTimeout(200);
-    check('Ausschalten nimmt Pisten, Gebäude, Schilder und Namen weg und wird gemerkt', (await vis(page, 'ap3d-runway')) === 'none' && (await vis(page, 'ap3d-bld')) === 'none' && (await vis(page, 'ap3d-signs')) === 'none' && (await vis(page, 'ap3d-poi')) === 'none' && (await vis(page, 'ap3d-names')) === 'none' && (await vis(page, 'ap3d-taxi-line')) === 'none' && (await stored(page, 'ap3d')).on === false, null);
+    check('Ausschalten nimmt Pisten, Gebäude, Schilder und Namen weg und wird gemerkt', (await vis(page, 'ap3d-runway')) === 'none' && (await vis(page, 'ap3d-bld')) === 'none' && (await vis(page, 'ap3d-signs')) === 'none' && (await vis(page, 'ap3d-poi')) === 'none' && (await vis(page, 'ap3d-names')) === 'none' && (await vis(page, 'ap3d-taxi-line')) === 'none' && (await stored(page, 'ap3d')).on === false &&
+      !(await page.evaluate(() => window.AlpiBld3D.stats().shown)), null);
     await page.evaluate(() => window.AlpiAirports3D.set(true));
     await page.evaluate(() => window.AlpiNavApp.setMode('fuss'));
     await page.waitForTimeout(300);
