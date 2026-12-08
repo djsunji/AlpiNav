@@ -1385,6 +1385,60 @@ body.sorting-wps { user-select: none; -webkit-user-select: none; }
 .hp-t { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .hp-t span:nth-child(2) { text-align: center; }
 .pop .hike-prof { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+/* Fenster eines angetippten Wanderwegs: Kästen für Sperrungen, Saison, Gefahren, Routen und Fotos */
+.pop .tinfo { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; }
+.pop .tinfo[hidden] { display: none; }
+.pop .tinfo p { margin: 2px 0 0; }
+.pop .tinfo .muted { color: var(--ink-3); }
+.pop .tinfo a { color: var(--accent); }
+.pop .tinfo.warn { margin-top: 9px; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--warn-bg); color: var(--ink); }
+.pop.pop-trail .tinfo.warn .kind { color: var(--warn); }          /* stärker als die Farbe der Kennzeile zu Fuss */
+.pop .tinfo.warn .muted { color: var(--ink-2); }
+.pop .tinfo.warn + .tinfo { border-top: 0; }
+.pop .tclose + .tclose { margin-top: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); }
+.pop .tsnow { color: var(--warn); font-weight: 600; }
+.pop .troute { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.pop .troute .linkbtn { flex: none; padding: 0; }
+.pop .tphotos { display: flex; gap: 6px; margin-top: 5px; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain; }
+.pop .tphotos a { flex: none; display: block; height: 78px; border-radius: 8px; overflow: hidden; background: var(--paper-2); }
+.pop .tphotos a[hidden] { display: none; }
+.pop .tphotos img { display: block; height: 78px; width: auto; min-width: 60px; max-width: 150px; object-fit: cover; }
+.pop .tprof:empty { display: none; }
+
+/* ---------- Karte am Rand: Auskunft zu einer Strecke (Wanderweg). --dock sagt dem Programm, wo sie steht: «side» neben, «low» unter der Strecke ---------- */
+.mapcard {
+  --dock: side;
+  position: absolute; z-index: 6; top: 66px; right: 52px; width: 348px; max-width: calc(100% - 68px); max-height: calc(100% - 216px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--paper); color: var(--ink); border-radius: 22px; box-shadow: var(--shadow); font: 13px/1.45 var(--f-start); animation: mm-in .16s ease-out;
+}
+.mapcard > .pop { display: flex; flex-direction: column; min-height: 0; }
+/* Name oben und Knöpfe unten stehen fest, dazwischen rollt die Auskunft */
+.mapcard .pop-head { flex: none; padding: 14px 52px 6px 16px; }
+.mapcard .pop-head h4 { margin-right: 0; }
+.mapcard .pop-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px 12px; scrollbar-width: thin; overscroll-behavior: contain; }
+.mapcard .pop-scroll > dl:first-child { margin-top: 0; }
+.mapcard .pop-actions { flex: none; margin: 0; padding: 9px 16px 12px; border-top: 1px solid var(--line); }
+.mapcard-x {
+  position: absolute; z-index: 1; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--paper-2); color: var(--ink-3); font: 18px/1 var(--f-start); cursor: pointer;
+}
+.mapcard-x:hover { color: var(--ink); }
+body.flying .mapcard { display: none; }
+/* ein Hinweis oben steht neben der Karte am Rand statt über ihr */
+@media (min-width: 761px) { .mapcard ~ .notice { left: calc(var(--left) + (100% - var(--left) - 400px) / 2); max-width: min(560px, calc(100% - var(--left) - 424px)); } }
+/* mittlere Breite mit offenem Bedienfeld: neben der Karte am Rand bliebe kaum Karte, darum steht sie unten links und die Strecke darüber */
+@media (min-width: 761px) and (max-width: 1280px) {
+  .panel:not(.closed) ~ .mapcard { --dock: low; top: auto; right: auto; bottom: 54px; left: calc(var(--left) + var(--gap)); max-height: min(42vh, calc(100% - 300px)); }
+  .panel:not(.closed) ~ .mapcard ~ .notice { left: calc(var(--left) + (100% - var(--left)) / 2); max-width: min(560px, calc(100% - var(--left) - 24px)); }
+}
+@media (max-width: 760px) {
+  .mapcard {
+    --dock: low; top: auto; right: var(--gap); bottom: calc(var(--bar-h) + 40px); left: var(--gap); width: auto; max-width: none; max-height: 38vh;
+    border-radius: 20px; animation-name: mm-up;
+  }
+}
+@media (prefers-reduced-motion: reduce) { .mapcard { animation: none; } }
 @media (max-width: 380px) { .hike-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ---------- Hütten in der Nähe ---------- */
@@ -6750,6 +6804,7 @@ window.ALPINAV_CONFIG = {
     },
     ease: function (o, ms) { map.easeTo(camOpts(o, ms === undefined ? 1100 : ms)); },
     fit: function (bounds, o, ms) { map.fitBounds(bounds, Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? 1900 : ms))); },
+    frame: function (pts, o, ms) { framePoints(pts, o, ms); }, framing: function () { return !!frameBusy && frameBusy === frameSeq; },
     ms: camMs, easing: easeInOut, pace: function () { return settings.cam; }
   };
   function applyPace() {
@@ -6833,7 +6888,10 @@ window.ALPINAV_CONFIG = {
 
   /* ---------- Popups ---------- */
   var fitTimer = 0, fitTries = 0, popupWatch = null, popupUser = false, popupSeen = false;          // ob die Karte seit dem Öffnen des Fensters von Hand oder anderswohin bewegt wurde; ob es schon im Bild stand
-  function closePopup() { if (popup) { popup.remove(); popup = null; } }
+  function closePopup() {
+    if (popup) { popup.remove(); popup = null; }
+    if (card) { var c = card; card = null; frameSeq++; if (c.box.parentNode) c.box.parentNode.removeChild(c.box); if (c.onClose) c.onClose(); }
+  }
   function popupInView() {          // steht die Spitze des Fensters im Bild?
     if (!popup || !map) return false;
     var q = map.project(popup.getLngLat()), c = map.getContainer();
@@ -6877,6 +6935,76 @@ window.ALPINAV_CONFIG = {
     rows.forEach(function (r) { if (r && r[1]) { dl.appendChild(el('dt', { text: r[0] })); dl.appendChild(el('dd', { text: r[1] })); } });
     return el('div', { class: 'pop' }, [el('div', { class: 'kind', text: kind }), el('h4', { text: title }), dl, src ? el('div', { class: 'src', text: src }) : null,
       el('div', { class: 'pop-extra' }), el('div', { class: 'row pop-actions' })]);
+  }
+  /* ---------- Karte am Rand: Auskunft zu einer Strecke ----------
+   * Ein Wanderweg ist kein Punkt: ein Fenster am Ort des Klicks würde ihn verdecken. Die Auskunft steht darum am Rand (wo, sagt das
+   * Stylesheet mit --dock: «side» neben der Karte, «low» unten), und die Strecke rückt in das freie Feld daneben oder darüber. */
+  var card = null;
+  function openCard(node, o) {
+    closePopup();
+    // Kennzeile und Titel stehen oben fest, die Knöpfe unten, dazwischen rollt die Auskunft
+    var kind = node.querySelector(':scope > .kind'), h4 = node.querySelector(':scope > h4'), acts = node.querySelector(':scope > .pop-actions');
+    var head = el('div', { class: 'pop-head' }, [kind, h4].filter(Boolean)), roll = el('div', { class: 'pop-scroll' });
+    while (node.firstChild && node.firstChild !== acts) roll.appendChild(node.firstChild);
+    node.insertBefore(roll, acts || null); node.insertBefore(head, roll);
+    var x = el('button', { type: 'button', class: 'mapcard-x', 'aria-label': 'Schliessen', text: '×' });
+    var box = el('section', { class: 'mapcard', 'aria-label': (o && o.label) || 'Auskunft' }, [x, node]);
+    x.addEventListener('click', closePopup);
+    var dock = $('dock'); dock.parentNode.insertBefore(box, dock);
+    card = { box: box, onClose: o && o.onClose };
+  }
+  /* Das freie Feld der Karte neben der Karte am Rand, in Bildpunkten der Karte. Die Karte am Rand wächst, während Auskünfte eintreffen:
+   * gerechnet wird mit ihrer grössten Höhe, damit die Strecke nicht ein zweites Mal rücken muss. */
+  function cardFree() {
+    var c = map.getContainer(), W = c.clientWidth, H = c.clientHeight, w = wide(), pad = panelPadding();
+    var R = { x0: (pad.left || 0) + (w ? 56 : 36), x1: W - (w ? 76 : 60), y0: w ? 96 : 112, y1: H - (w ? 76 : 150) };
+    if (card) {          // Lage ohne die Bewegung beim Einblenden: offsetLeft und offsetTop statt des gezeichneten Rechtecks
+      var b = card.box, cs = window.getComputedStyle(b), mh = parseFloat(cs.maxHeight), h = b.offsetHeight;
+      if (cs.getPropertyValue('--dock').trim() === 'low') R.y1 = Math.min(R.y1, b.offsetTop - c.offsetTop + h - (isFinite(mh) ? Math.max(mh, h) : h) - 28);
+      else R.x1 = Math.min(R.x1, b.offsetLeft - c.offsetLeft - 36);
+    }
+    // bleibt daneben kaum Platz (schmales Fenster), zählt das ganze Feld: lieber halb verdeckt als winzig
+    if (R.x1 - R.x0 < 120) { R.x0 = (pad.left || 0) + 24; R.x1 = W - 24; }
+    if (R.y1 - R.y0 < 120) { R.y0 = w ? 96 : 112; R.y1 = H - (w ? 76 : 150); }
+    return R;
+  }
+  /* Punkte in ein Feld des Bilds rücken, am Bild gemessen. fitBounds kennt die Höhe der Punkte nicht und rechnet ohne Perspektive: über
+   * Gelände und in geneigter Ansicht träfe es daneben. Darum: rechnen, fahren, nachmessen und höchstens zweimal nachbessern.
+   * o.rect(): das Feld {x0, y0, x1, y1}; o.maxZoom: so weit hinein höchstens (hinein geht es nur bei der ersten Fahrt). Blickrichtung
+   * und Neigung bleiben. Jede andere Fahrt der Kamera (von Hand oder vom Programm) bricht das Einpassen ab. */
+  var frameSeq = 0, frameBusy = 0;
+  function frameBox(pts) {
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var i = 0; i < pts.length; i++) {
+      var q = map.project(pts[i]); if (!isFinite(q.x) || !isFinite(q.y)) continue;
+      if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
+    }
+    return isFinite(x0) ? { x0: x0, y0: y0, x1: x1, y1: y1 } : null;
+  }
+  function framePoints(pts, o, ms) {
+    var my = ++frameSeq, moves = 0;
+    frameBusy = my;
+    var end = function () { if (frameBusy === my) frameBusy = 0; };
+    var later = function () { setTimeout(step, 200); };          // erst wenn auch die Höhe der Kartenmitte nachgeführt ist (siehe groundCenter)
+    var step = function () {
+      if (my !== frameSeq || !map) return end();
+      if (map.isMoving() || lifting) { map.once('moveend', later); return; }
+      var R = o.rect(), b = frameBox(pts); if (!R || !b) return end();
+      // die Kartenmitte steht in der Mitte der freien Fläche neben dem Bedienfeld (siehe panelPadding): um diesen Punkt streckt der Zoom das Bild
+      var c = map.getContainer(), pd = map.getPadding(), cx = ((pd.left || 0) + c.clientWidth - (pd.right || 0)) / 2, cy = ((pd.top || 0) + c.clientHeight - (pd.bottom || 0)) / 2;
+      var z = map.getZoom(), zt = z + Math.log(Math.min((R.x1 - R.x0) / Math.max(1, b.x1 - b.x0), (R.y1 - R.y0) / Math.max(1, b.y1 - b.y0))) / Math.LN2;
+      zt = clamp(Math.min(zt, moves ? z : (o.maxZoom === undefined ? 22 : o.maxZoom)), map.getMinZoom(), map.getMaxZoom());
+      if (Math.abs(zt - z) < 0.04) zt = z;
+      var s = Math.pow(2, zt - z), bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2, fx = (R.x0 + R.x1) / 2, fy = (R.y0 + R.y1) / 2;
+      var inside = b.x0 >= R.x0 - 2 && b.x1 <= R.x1 + 2 && b.y0 >= R.y0 - 2 && b.y1 <= R.y1 + 2;
+      if (zt === z && inside && Math.abs(bx - fx) < 28 && Math.abs(by - fy) < 28) return end();          // steht schon
+      if (moves >= 3) return end();
+      // der Punkt, der nach dem Strecken in der Mitte des Felds stehen soll, gibt die neue Kartenmitte
+      var center = map.unproject([bx - (fx - cx) / s, by - (fy - cy) / s]);
+      map.once('moveend', later);
+      map.easeTo(camOpts({ center: center, zoom: zt }, moves++ ? 520 : (ms === undefined ? 1300 : ms)), { alpiFrame: my });
+    };
+    step();
   }
   function openAirport(a) {
     var rows = [['Höhe', ftBoth(a.elev_ft)]];
@@ -7685,7 +7813,7 @@ window.ALPINAV_CONFIG = {
         if (closeMenus(true)) return;
         if (setStrip(false)) return;
         var esc = { handled: false }; L.emit('escape', esc); if (esc.handled) return;          // Suchfenster, Kartenauswahl, Routenplaner
-        if (popup) { closePopup(); return; }
+        if (popup || card) { closePopup(); return; }
         if (selectedRoute) selectRoute(null);
       }
     });
@@ -7902,6 +8030,7 @@ window.ALPINAV_CONFIG = {
      * Darum folgt es bei jedem Bild, solange die Karte still steht. */
     map.on('render', function () { if (popup && popup.isOpen() && !map.isMoving()) popup.setLngLat(popup.getLngLat()); });
     map.on('movestart', function (e) { if (e && e.originalEvent) popupUser = true; });
+    map.on('movestart', function (e) { if (!e || (!e.alpiLift && e.alpiFrame !== frameSeq)) frameSeq++; });          // eine andere Fahrt: das Einpassen einer Strecke endet
     // ist die Karte anderswohin gefahren (Suche, Sprung, Route einpassen), bleibt ein Fenster, das schon im Bild stand, zurück und holt
     // die Karte nicht wieder zu sich. Ein Fenster, das abseits aufgeht, rückt fitPopup erst ins Bild.
     map.on('moveend', function () { if (!popup || popupUser || lifting) return; if (popupInView()) popupSeen = true; else if (popupSeen) popupUser = true; });
@@ -8079,7 +8208,7 @@ window.ALPINAV_CONFIG = {
 
     window.AlpiNavApp = { map: map, data: DATA, artifact: ARTIFACT, settings: settings,
       selectRoute: selectRoute, setBasemap: setBasemap, setVeil: setVeil, setOverlay: setOverlay, setShow: setShow, setRoutes3d: setRoutes3d, setCamPace: setCamPace, setTab: setTab, setPanel: setPanel, setTheme: setTheme, applyBulletin: applyBulletin, notice: notice,
-      openPopup: openPopup, closePopup: closePopup, popNode: popNode, openAirport: openAirport, openPoi: openPoi, openPosition: openPosition,
+      openPopup: openPopup, closePopup: closePopup, popNode: popNode, openCard: openCard, cardFree: cardFree, openAirport: openAirport, openPoi: openPoi, openPosition: openPosition,
       flyToPoint: flyToPoint, goHome: goHome, terrainAt: terrainAt, wide: wide, isDark: isDark, panelPadding: panelPadding,
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
@@ -11161,6 +11290,7 @@ window.ALPINAV_CONFIG = {
     L.on('popup-airport', function (a2, node) { offer(a2.lon, a2.lat, node, 2.5); });
     L.on('popup-poi', function (o, node) { if (o && o.p && o.kind !== 'place') offer(o.p.lon, o.p.lat, node, 1.2); });
     L.on('popup-hut', function (h, node) { if (h) offer(h.lon, h.lat, node, 1.2); });
+    L.on('popup-trail', function (o, node) { if (o) offer(o.lon, o.lat, node, 2); });
     if (prefs.on) load(false); else renderUi();
   }
   L.onApp(init);
@@ -11679,7 +11809,191 @@ window.ALPINAV_CONFIG = {
   function kmText(km) { return km < 1 ? L.int(Math.round(km * 100) * 10) + ' m' : L.dec(km, km < 10 ? 1 : 0) + ' km'; }
   function kindText(id) { var k = KIND[id]; return k ? k.name + ' (' + k.marks + ')' : 'Wanderweg'; }
 
+  /* ---------- Was es zu einem Abschnitt sonst zu wissen gibt: Namen, Sperrungen, Saison, Gefahren, Fotos ----------
+   * Hier nur das Rechnen und Lesen der Antworten; die Abfragen selbst stehen weiter unten bei der Anzeige. */
+  /* Abstand eines Punktes von einer Linie in Metern (eben gerechnet: genau genug über einige Kilometer) */
+  function distToLine(p, pts) {
+    if (!pts || !pts.length) return Infinity;
+    if (pts.length === 1) return L.hav(p, pts[0]) * 1000;
+    var kx = 111320 * Math.cos(p[1] * RAD), ky = 110540, best = Infinity;
+    for (var i = 1; i < pts.length; i++) {
+      var ax = (pts[i - 1][0] - p[0]) * kx, ay = (pts[i - 1][1] - p[1]) * ky, dx = (pts[i][0] - pts[i - 1][0]) * kx, dy = (pts[i][1] - pts[i - 1][1]) * ky;
+      var l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, x = ax + dx * t, y = ay + dy * t, d = Math.sqrt(x * x + y * y);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  /* Eine Linie auf höchstens n Punkte ausdünnen; Anfang und Ende bleiben */
+  function thin(pts, n) {
+    if (pts.length <= n) return pts.slice();
+    var out = [], k = (pts.length - 1) / (n - 1);
+    for (var i = 0; i < n; i++) out.push(pts[Math.round(i * k)]);
+    return out;
+  }
+  /* Das Stück einer Linie zwischen zwei Entfernungen vom Anfang (km) */
+  function sliceLine(pts, a, b) {
+    var out = [], d = 0;
+    for (var i = 1; i < pts.length; i++) {
+      var s = L.hav(pts[i - 1], pts[i]), e = d + s;
+      if (s > 0 && e >= a && d <= b) {
+        if (!out.length) out.push(d >= a ? pts[i - 1] : L.mix(pts[i - 1], pts[i], (a - d) / s));
+        out.push(e <= b ? pts[i] : L.mix(pts[i - 1], pts[i], (b - d) / s));
+      }
+      d = e;
+    }
+    return out;
+  }
+  /* Eine Linie an beiden Enden kürzen: was an einer Verzweigung zum Nachbarweg gehört, soll bei einer Abfrage entlang der Linie nicht
+   * mitzählen. Ein sehr kurzer Abschnitt schrumpft auf seine Mitte. */
+  function trimLine(pts, cutKm) {
+    var len = lengthKm(pts);
+    if (len <= cutKm * 3) { var m = middle(pts); return [m, m]; }
+    var out = sliceLine(pts, cutKm, len - cutKm);
+    return out.length > 1 ? out : [middle(pts), middle(pts)];
+  }
+
+  /* Wann ein Weg auf einer Höhe in der Regel schneefrei ist. Eine grobe Faustregel für die Schweizer Alpen, kein Messwert: je nach Winter,
+   * Hanglage und Wetter verschiebt sich das um Wochen. Auf rund 2700 m beginnt der Schnee im Mittel erst im Juni zu schmelzen (SRF Meteo,
+   * Weissfluhjoch). Je Zeile: bis zu dieser Höhe, von und bis (Monat, mit Bruchteil), Text. */
+  var SEASONS = [
+    [1000, 1, 13, 'in der Regel das ganze Jahr begehbar, im Winter zeitweise mit Schnee und Eis'],
+    [1500, 4, 11.5, 'meist von April bis Mitte November schneefrei'],
+    [2000, 5.6, 10.9, 'meist von Ende Mai bis Ende Oktober schneefrei'],
+    [2500, 6.6, 10.4, 'meist von Ende Juni bis Anfang Oktober schneefrei'],
+    [3000, 7.2, 9.7, 'meist von Juli bis September schneefrei, Altschneefelder bleiben oft liegen'],
+    [Infinity, 0, 0, 'hochalpin: auch im Hochsommer ist mit Schnee und Eis zu rechnen']
+  ];
+  var MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  /* { text, open, always, month }: open sagt, ob der Tag in dieser Zeit liegt; always: unter 1000 m gilt die Regel das ganze Jahr */
+  function season(maxElev, when) {
+    if (maxElev === null || maxElev === undefined || !isFinite(maxElev)) return null;
+    var row = SEASONS.filter(function (r) { return maxElev < r[0]; })[0], d = new Date(when === undefined ? Date.now() : when), m = d.getMonth() + 1 + (d.getDate() - 1) / 31;
+    return { text: row[3], open: m >= row[1] && m < row[2], always: row[1] === 1 && row[2] === 13, month: MONTHS[d.getMonth()] };
+  }
+  /* Schneehöhe als Text: 0.42 m -> «rund 40 cm» */
+  function snowText(m) {
+    if (m === null || m === undefined || !isFinite(m) || m < 0) return '';
+    var cm = m * 100;
+    if (cm < 2) return 'kein Schnee';
+    return 'rund ' + (cm < 10 ? Math.round(cm) : cm < 100 ? Math.round(cm / 5) * 5 : Math.round(cm / 10) * 10) + ' cm Schnee';
+  }
+
+  /* Was die Kategorie eines Wegs verlangt und womit zu rechnen ist (Signalisation der Wanderwege, Norm SN 640 829a) */
+  var DEMANDS = {
+    hiking: 'Keine besonderen Anforderungen. Feste Schuhe mit griffiger Sohle sind empfohlen.',
+    mountain_hiking: 'Überwiegend steil, schmal und teilweise exponiert. Verlangt Trittsicherheit, Schwindelfreiheit und gute Verfassung. Zu rechnen ist mit Steinschlag, Rutsch- und Absturzgefahr und Wetterumsturz.',
+    alpine_hiking: 'Führt teilweise über Schneefelder, Gletscher oder Geröll und durch Fels mit kurzen Kletterstellen, zum Teil weglos. Verlangt sehr gute Verfassung und sehr gute Kenntnis der Gefahren im Gebirge; Kompass, Seil und Pickel können nötig sein.'
+  };
+
+  /* Wanderland Schweiz: Antwort von geo.admin.ch in { id, title, nr } je Route, ohne Doppelte, nach Nummer geordnet */
+  function routesOf(results) {
+    var out = [], seen = {};
+    (results || []).forEach(function (r) {
+      var a = r.attributes || {}, title = String(a.chmobil_title || a.label || '').replace(/\s+/g, ' ').trim();
+      var id = r.featureId !== undefined && r.featureId !== null ? String(r.featureId) : (r.id !== undefined && r.id !== null ? String(r.id) : '');
+      if (!title || !id || seen[id]) return;
+      seen[id] = true;
+      out.push({ id: id, title: title, nr: a.chmobil_route_number === undefined || a.chmobil_route_number === null ? '' : String(a.chmobil_route_number) });
+    });
+    out.sort(function (a, b) { return (+a.nr || 9999) - (+b.nr || 9999) || a.id.localeCompare(b.id, 'de', { numeric: true }); });
+    return out;
+  }
+  /* Sperrungen und Umleitungen der Wanderwege: Antwort von geo.admin.ch in { type, title, when, reason, text, by, url, closed } je Meldung.
+   * Sperrungen stehen vor Umleitungen. */
+  function tidyText(v, max) {
+    // Absätze und Zeilenumbrüche werden zu Leerzeichen, Auszeichnungen im Satz fallen ersatzlos weg
+    var t = String(v === undefined || v === null ? '' : v).replace(/<\/?(p|br|div|li|ul|ol|h\d|tr|td|th)\b[^>]*>/gi, ' ').replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+    return max && t.length > max ? t.slice(0, max - 1).replace(/\s+\S*$/, '') + ' …' : t;
+  }
+  function closuresOf(results) {
+    var out = [], seen = {};
+    (results || []).forEach(function (r) {
+      var a = r.attributes || {}, type = tidyText(a.sperrungen_type_de || a.sperrungen_type || '', 40), title = tidyText(a.title_de || a.title || a.label || '', 140);
+      var when = tidyText(a.duration_de || a.duration || '', 90), key = type + '|' + title + '|' + when;
+      if ((!type && !title) || seen[key]) return;
+      seen[key] = true;
+      var url = String(a.url1_link_de || a.url1_link || '').trim();
+      out.push({ type: type || 'Meldung', title: title, when: when, reason: tidyText(a.reason_de || a.reason || '', 120), text: tidyText(a.abstract_de || a.abstract || '', 260),
+        by: tidyText(a.content_provider_de || a.content_provider || '', 80), url: /^https:\/\//i.test(url) ? url : '', closed: /sperr/i.test(type) });
+    });
+    out.sort(function (a, b) { return (b.closed ? 1 : 0) - (a.closed ? 1 : 0); });
+    return out;
+  }
+
+  /* OpenStreetMap: was die Mitwirkenden zu den Wegen eines Abschnitts eingetragen haben. elements: Antwort von Overpass (Wege mit Verlauf,
+   * Wanderrouten), pts: der Abschnitt. Nur Wege, die dem Abschnitt folgen, zählen (nicht solche, die ihn kreuzen).
+   * Ergebnis: { name, sac: [tief, hoch] (Stufen 1 bis 6), sacText, marks: [...] (Sicherungen, Leitern, …), hazards: [...], seasonal, closed, routes: [...] } */
+  var SAC_OSM = ['hiking', 'mountain_hiking', 'demanding_mountain_hiking', 'alpine_hiking', 'demanding_alpine_hiking', 'difficult_alpine_hiking'];
+  var SAC_NAME = ['Wandern', 'Bergwandern', 'anspruchsvolles Bergwandern', 'Alpinwandern', 'anspruchsvolles Alpinwandern', 'schwieriges Alpinwandern'];
+  var VISIBILITY = { intermediate: 'Wegspur stellenweise undeutlich', bad: 'Wegspur schlecht sichtbar', horrible: 'Wegspur kaum sichtbar', no: 'ohne Wegspur' };
+  var VIS_RANK = { intermediate: 1, bad: 2, horrible: 3, no: 4 };
+  var HAZARDS = { falling_rocks: 'Steinschlag', rockfall: 'Steinschlag', rock_slide: 'Steinschlag', landslide: 'Rutschgebiet', avalanche: 'Lawinenzug', flooding: 'Überflutung möglich',
+    flash_flood: 'Sturzflut möglich', slippery: 'rutschig', ice: 'Eis', erosion: 'abgerutschter Weg', cliff: 'Absturzgefahr', unstable_cliff: 'Absturzgefahr', shooting_range: 'Schiessplatz' };
+  function yes(v) { return v === 'yes' || v === 'true' || v === '1'; }
+  function osmFacts(elements, pts) {
+    var out = { name: '', sac: null, sacText: '', marks: [], hazards: [], seasonal: '', closed: '', routes: [] }, names = {}, vis = 0, visKey = '', seenRoute = {};
+    var add = function (list, v) { if (v && list.indexOf(v) < 0) list.push(v); };
+    (elements || []).forEach(function (e) {
+      var t = e && e.tags; if (!t) return;
+      if (e.type === 'relation') {
+        var rn = tidyText(t.name || (t.from && t.to ? t.from + ' – ' + t.to : ''), 90);
+        if (!/^(hiking|foot)$/.test(t.route || '') || !rn || seenRoute[rn.toLowerCase()]) return;
+        seenRoute[rn.toLowerCase()] = true;
+        out.routes.push({ name: rn, ref: tidyText(t.ref || '', 12), net: { iwn: 'international', nwn: 'national', rwn: 'regional', lwn: 'lokal' }[t.network] || '' });
+        return;
+      }
+      if (e.type !== 'way' || !Array.isArray(e.geometry) || e.geometry.length < 2 || !t.highway) return;
+      var g = e.geometry.filter(function (q) { return q && isFinite(q.lon) && isFinite(q.lat); }), near = 0;
+      g.forEach(function (q) { if (distToLine([q.lon, q.lat], pts) <= 18) near++; });
+      if (!g.length || near / g.length < 0.6) return;                       // kreuzt nur oder läuft daneben
+      if (t.name) names[tidyText(t.name, 80)] = (names[tidyText(t.name, 80)] || 0) + lengthKm(g.map(function (q) { return [q.lon, q.lat]; }));
+      var s = SAC_OSM.indexOf(t.sac_scale);
+      if (s >= 0) out.sac = out.sac ? [Math.min(out.sac[0], s + 1), Math.max(out.sac[1], s + 1)] : [s + 1, s + 1];
+      if (VIS_RANK[t.trail_visibility] > vis) { vis = VIS_RANK[t.trail_visibility]; visKey = t.trail_visibility; }
+      if (yes(t.assisted_trail)) add(out.marks, 'Sicherungen (Ketten, Tritte)');
+      if (yes(t.safety_rope)) add(out.marks, 'Sicherungsseil');
+      if (yes(t.ladder)) add(out.marks, 'Leiter');
+      if (yes(t.rungs)) add(out.marks, 'Eisenbügel');
+      if (t.via_ferrata_scale !== undefined) add(out.marks, 'Klettersteig-Stelle');
+      if (t.ford && t.ford !== 'no') add(out.marks, 'Furt (Bach ohne Brücke)');
+      if (t['bridge:structure'] === 'simple-suspension') add(out.marks, 'Hängebrücke');
+      if (t.surface === 'scree') add(out.marks, 'Geröll');
+      String(t.hazard || '').split(';').forEach(function (h) { add(out.hazards, HAZARDS[h.trim()]); });
+      var cond = t['foot:conditional'] || t['access:conditional'] || '';
+      if (cond) out.seasonal = out.seasonal || tidyText(String(cond).replace(/^\s*no\s*@\s*\(?/i, 'gesperrt ').replace(/\)\s*$/, ''), 70);
+      else if (t.seasonal && t.seasonal !== 'no') out.seasonal = out.seasonal || ({ summer: 'nur im Sommer', winter: 'nur im Winter', spring: 'nur im Frühling', autumn: 'nur im Herbst' }[t.seasonal] || 'nur zeitweise im Jahr');
+      if (t.foot === 'no' || (t.access === 'no' && t.foot !== 'yes' && t.foot !== 'designated')) out.closed = 'für Fussgänger gesperrt';
+    });
+    var best = '', len = 0;
+    Object.keys(names).forEach(function (n) { if (names[n] > len) { len = names[n]; best = n; } });
+    out.name = best;
+    if (visKey) out.marks.push(VISIBILITY[visKey]);
+    if (out.sac) out.sacText = out.sac[0] === out.sac[1] ? 'T' + out.sac[0] + ', ' + SAC_NAME[out.sac[0] - 1] : 'T' + out.sac[0] + ' bis T' + out.sac[1];
+    return out;
+  }
+
+  /* Fotos aus Wikimedia Commons: pages aus der Antwort der Schnittstelle (Bilder mit Aufnahmeort), pts der Abschnitt. Es zählen Fotos (JPEG),
+   * die höchstens maxM vom Weg entfernt aufgenommen sind; die nächsten zuerst, höchstens n. Je Foto { title, thumb, page, by, license, m }. */
+  function photosOf(pages, pts, maxM, n) {
+    var out = [];
+    Object.keys(pages || {}).forEach(function (k) {
+      var pg = pages[k], ii = pg && pg.imageinfo && pg.imageinfo[0], co = pg && pg.coordinates && pg.coordinates[0];
+      if (!ii || !co || !isFinite(co.lat) || !isFinite(co.lon) || !/^https:\/\/upload\.wikimedia\.org\//.test(ii.thumburl || '') || !/^https:\/\/commons\.wikimedia\.org\//.test(ii.descriptionurl || '')) return;
+      if (ii.mime && ii.mime !== 'image/jpeg') return;                      // Karten, Pläne und Zeichnungen sind meist PNG oder SVG
+      if (ii.thumbwidth && ii.thumbheight && ii.thumbwidth < ii.thumbheight * 0.6) return;      // sehr schmale Hochformate
+      var d = distToLine([co.lon, co.lat], pts); if (d > maxM) return;
+      var x = ii.extmetadata || {}, by = tidyText(x.Artist && x.Artist.value, 40), lic = tidyText(x.LicenseShortName && x.LicenseShortName.value, 24);
+      out.push({ title: tidyText(String(pg.title || '').replace(/^File:/, '').replace(/\.[a-z]{3,4}$/i, '').replace(/_/g, ' '), 80), thumb: ii.thumburl, page: ii.descriptionurl,
+        by: by, license: lic, m: Math.round(d), w: ii.thumbwidth || 0, h: ii.thumbheight || 0 });
+    });
+    out.sort(function (a, b) { return a.m - b.m; });
+    return out.slice(0, n || 4);
+  }
+
   var api = { QUERY: QUERY, KINDS: KINDS, normalize: normalize, scaleOf: scaleOf, lengthKm: lengthKm, lineLength: lineLength, bboxOf: bboxOf,
+    distToLine: distToLine, thin: thin, sliceLine: sliceLine, trimLine: trimLine, season: season, snowText: snowText, DEMANDS: DEMANDS,
+    routesOf: routesOf, closuresOf: closuresOf, osmFacts: osmFacts, photosOf: photosOf,
     decodeMvt: decodeMvt, geomLines: geomLines, tileLines: tileLines, clipToTile: clipToTile, tilesFor: tilesFor,
     graph: graph, nearest: nearest, section: section, route: route,
     resample: resample, climb: climb, walkHours: walkHours, measure: measure, reverseMeasure: reverseMeasure, hoursText: hoursText, kmText: kmText };
@@ -11872,15 +12186,27 @@ window.ALPINAV_CONFIG = {
     return heights(s.pts).then(function (h) { return measure(s.dist, h); });
   }
 
-  /* ---------- Angetippter Abschnitt ---------- */
-  function nearName(lon, lat) {          // «bei Grindelwald»: nächster Ort, Gipfel, Pass oder nächste Hütte bis 3 km
-    var best = null, d0 = 3, D = app.data || {};
+  /* ---------- Angetippter Abschnitt ----------
+   * Das Fenster zeigt sofort, was die Karte selbst weiss (Kategorie, Länge, Lage), und füllt sich dann: Höhenmeter aus dem Gelände, der Name
+   * und die Wanderrouten (Wanderland Schweiz, OpenStreetMap), gemeldete Sperrungen und Umleitungen, die Saison nach der Höhe mit der Schneehöhe
+   * aus dem Wettermodell, Besonderheiten laut OpenStreetMap und Fotos aus Wikimedia Commons. Jede Quelle für sich: fällt eine aus, bleibt
+   * der Rest. Die Karte fährt dabei so, dass der ganze Abschnitt im Bild steht. */
+  var IDENTIFY = 'https://api3.geo.admin.ch/rest/services/all/MapServer/identify';
+  var COMMONS = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggsnamespace=6&ggslimit=40&prop=coordinates%7Cimageinfo&colimit=40' +
+    '&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=330&iiextmetadatafilter=Artist%7CLicenseShortName';
+  function nearName(lon, lat, maxKm) {          // «bei Grindelwald»: nächster Ort, Gipfel, Pass oder nächste Hütte bis 3 km
+    var best = null, d0 = maxKm || 3, D = app.data || {};
     ['places', 'peaks', 'passes'].forEach(function (k) {
       (D[k] || []).forEach(function (p) { var d = L.hav([lon, lat], [p.lon, p.lat]); if (d < d0) { d0 = d; best = p.name; } });
     });
     var H = root.AlpiHuts && root.AlpiHuts.list ? root.AlpiHuts.list() : [];
     H.forEach(function (h) { var d = L.hav([lon, lat], [h.lon, h.lat]); if (d < Math.min(d0, 1.5)) { d0 = d; best = h.name; } });
     return best || '';
+  }
+  /* «First – Bachalpsee»: was an den beiden Enden des Abschnitts liegt, wenn es zwei verschiedene Namen gibt */
+  function endNames(pts) {
+    var a = nearName(pts[0][0], pts[0][1], 1.2), b = nearName(pts[pts.length - 1][0], pts[pts.length - 1][1], 1.2);
+    return a && b && a !== b ? [a, b] : null;
   }
   function factRows(m, kind, extra) {
     var rows = [];
@@ -11913,35 +12239,207 @@ window.ALPINAV_CONFIG = {
       el('figcaption', { class: 'hp-t' }, [el('span', { text: L.int(m.start) + ' m' }), el('span', { text: 'höchster Punkt ' + L.int(m.max) + ' m' }), el('span', { text: L.int(m.end) + ' m' })])
     ]);
   }
+
+  /* Was liegt bei geo.admin.ch an einem Punkt (ein Punkt in pts) oder entlang einer Linie in einer Ebene? tolM: so viele Meter daneben zählen noch. */
+  function identify(layer, pts, tolM) {
+    var c = pts.length === 1 ? pts[0] : middle(pts), d = 0.013;          // Ausschnitt von 0,026° auf 1000 Bildpunkte: ein Bildpunkt sind rund 2 m
+    var px = Math.max(1, Math.round(tolM / (2 * d / 1000 * 111320 * Math.cos(c[1] * RAD))));
+    var geom = pts.length === 1 ? 'esriGeometryPoint&geometry=' + r5(c[0]) + ',' + r5(c[1]) :
+      'esriGeometryPolyline&geometry=' + encodeURIComponent(JSON.stringify({ paths: [pts.map(function (p) { return [r5(p[0]), r5(p[1])]; })] }));
+    return L.fetchJson(IDENTIFY + '?geometryType=' + geom + '&sr=4326&layers=all:' + layer + '&tolerance=' + px + '&mapExtent=' + [c[0] - d, c[1] - d, c[0] + d, c[1] + d].map(r5).join(',') +
+      '&imageDisplay=1000,1000,96&returnGeometry=false&lang=de', 15000).then(function (j) { return (j && j.results) || []; });
+  }
+  /* Die Wege von OpenStreetMap entlang einer Linie (bis 14 m daneben) mit ihren Angaben, dazu die Wanderrouten, zu denen sie gehören */
+  function osmAlong(pts) {
+    var line = thin(pts, 28).map(function (p) { return r5(p[1]) + ',' + r5(p[0]); }).join(',');
+    return overpass(0, '[out:json][timeout:25];way(around:14,' + line + ')["highway"];out tags geom 40;rel(bw)["route"~"^(hiking|foot)$"];out tags 25;', 30000);
+  }
+  /* Fotos mit Aufnahmeort aus Wikimedia Commons: im Umkreis der Mitte gesucht, dann nach dem Abstand vom Weg ausgewählt */
+  function photosNear(pts) {
+    var c = middle(pts), r = Math.round(Math.max(400, Math.min(2500, lengthKm(pts) * 500 + 300)));
+    return L.fetchJson(COMMONS + '&ggsradius=' + r + '&ggscoord=' + r5(c[1]) + '%7C' + r5(c[0]), 15000, { referrerPolicy: 'no-referrer' })
+      .then(function (j) { return photosOf(j && j.query && j.query.pages, pts, 250, 4); });
+  }
+  /* Schneehöhe jetzt an einem Ort in m, aus dem Wettermodell über Open-Meteo. Das Modell rechnet auf einem Raster von wenigen Kilometern. */
+  function snowAt(lon, lat) {
+    var W = root.AlpiWx;
+    if (!W || !W.openMeteo || !W.state || !W.state.live) return Promise.reject(new Error('ohne Wetter'));
+    return W.openMeteo([[lon, lat]], 'current=snow_depth').then(function (r) {
+      var v = r && r[0] && r[0].current ? r[0].current.snow_depth : null;
+      if (v === null || v === undefined || !isFinite(v)) throw new Error('kein Wert');
+      return +v;
+    });
+  }
+  /* Der Ort des höchsten Punkts eines gemessenen Abschnitts */
+  function topOf(pts, m) {
+    if (!m || !m.profile) return middle(pts);
+    var e = m.profile.elev, k = 0;
+    for (var i = 1; i < e.length; i++) if (e[i] > e[k]) k = i;
+    var p = sliceLine(pts, m.profile.dist[k], m.profile.dist[k]);
+    return p.length ? p[0] : middle(pts);
+  }
+
+  /* Titel des Fensters: der eigene Name des Wegs, sonst die Wanderroute, sonst wohin er führt */
+  function sectionTitle(I) {
+    var o = I.osm, r = I.routes;
+    if (o && o.name) return o.name;
+    if (r && r.length) return r[0].title;
+    if (o && o.routes.length) return o.routes[0].name;
+    if (I.ends) return I.ends[0] + ' – ' + I.ends[1];
+    return KIND[I.sec.kind].name + (I.near ? ' bei ' + I.near : '');
+  }
+  function sectionRows(I, extra) {
+    var o = I.osm, r = I.routes, rows = [], title = sectionTitle(I);
+    var named = !!((o && (o.name || o.routes.length)) || (r && r.length));
+    if (named) rows.push(I.ends ? ['Verlauf', I.ends[0] + ' – ' + I.ends[1]] : ['Lage', I.near ? 'bei ' + I.near : '']);
+    if (r && r.length) {
+      var first = r[0].title === title ? 'Wanderland Schweiz' + (r[0].nr ? ', Route ' + r[0].nr : '') : (r[0].nr ? r[0].nr + ' ' : '') + r[0].title;
+      rows.push(['Wanderroute', first + (r.length > 1 ? ' und ' + (r.length - 1) + ' weitere' : '')]);
+    } else if (o && o.routes.length && o.routes[0].name !== title) rows.push(['Wanderroute', o.routes[0].name + (o.routes.length > 1 ? ' und ' + (o.routes.length - 1) + ' weitere' : '')]);
+    rows.push(['Schwierigkeit', o && o.sacText ? 'SAC-Wanderskala ' + o.sacText + ' (laut OpenStreetMap)' : 'SAC-Wanderskala ' + KIND[I.sec.kind].sac]);
+    return rows.concat(factRows(I.m || { km: I.sec.km, up: null }, null, extra));
+  }
+  /* Ein Kasten im Fenster: Überschrift und Zeilen. cls 'warn': hervorgehoben */
+  function infoBox(id) { return el('div', { class: 'tinfo', 'data-box': id, hidden: '' }); }
+  function setBox(box, head, lines, cls) {
+    L.clear(box);
+    box.className = 'tinfo' + (cls ? ' ' + cls : '');
+    var kids = (lines || []).filter(Boolean);
+    box.hidden = !kids.length;
+    if (!kids.length) return;
+    if (head) box.appendChild(el('div', { class: 'kind', text: head }));
+    kids.forEach(function (k) { box.appendChild(typeof k === 'string' ? el('p', { text: k }) : k); });
+  }
+  function seasonLines(I) {
+    var m = I.m, out = [];
+    if (!m || m.max === null) return out;
+    var s = season(m.max, Date.now());
+    out.push('Höchster Punkt ' + L.int(m.max) + ' m: ' + s.text + '.' + (!s.always && !s.open ? ' Jetzt, im ' + s.month + ', ist dort mit Schnee zu rechnen.' : ''));
+    if (I.snow !== undefined && I.snow !== null) out.push(el('p', { class: I.snow >= 0.02 ? 'tsnow' : '', text: 'Laut Wettermodell liegt heute beim höchsten Punkt ' + snowText(I.snow) + ' (Rasterwert, vor Ort kann es anders sein).' }));
+    if (I.sec.kind !== 'hiking' || !s.always) out.push(el('p', { class: 'muted', text: 'Faustregel nach der Höhe. Im Winter werden Wanderwege nicht unterhalten.' }));
+    return out;
+  }
+  function hazardLines(I) {
+    var o = I.osm, out = [DEMANDS[I.sec.kind] || ''];
+    if (o) {
+      var bits = o.marks.concat(o.hazards);
+      if (bits.length) out.push('Laut OpenStreetMap auf diesem Abschnitt: ' + bits.join(', ') + '.');
+      if (o.seasonal) out.push('Laut OpenStreetMap ' + o.seasonal + '.');
+      if (o.closed) out.push(el('p', { class: 'tsnow', text: 'Laut OpenStreetMap ' + o.closed + '.' }));
+    }
+    return out;
+  }
+  function closureLines(list) {
+    return list.map(function (c) {
+      var kids = [el('p', {}, [el('b', { text: c.type + (c.title ? ': ' : '') }), c.title])];
+      var meta = [c.when, c.reason ? 'Grund: ' + c.reason : ''].filter(Boolean).join(' · ');
+      if (meta) kids.push(el('p', { text: meta }));
+      if (c.text && c.text !== c.title) kids.push(el('p', { class: 'muted', text: c.text }));
+      var foot = [];
+      if (c.by) foot.push('Gemeldet von ' + c.by + '. ');
+      if (c.url) foot.push(el('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer', text: 'Mehr dazu' }));
+      if (foot.length) kids.push(el('p', { class: 'muted' }, foot));
+      return el('div', { class: 'tclose' }, kids);
+    });
+  }
+  function routeLines(I) {
+    var r = I.routes || [], o = I.osm, out = [];
+    r.slice(0, 4).forEach(function (x) {
+      var b = el('button', { type: 'button', class: 'linkbtn', text: 'zeigen', title: 'Die ganze Route «' + x.title + '» auf der Karte zeigen' });
+      b.addEventListener('click', function () { app.closePopup(); showRoute(x.id, x.title, x.nr); });
+      out.push(el('p', { class: 'troute' }, [el('span', {}, [x.nr ? el('b', { text: x.nr + ' ' }) : null, x.title]), b]));
+    });
+    if (r.length > 4) out.push(el('p', { class: 'muted', text: 'und ' + (r.length - 4) + ' weitere' }));
+    var seen = r.map(function (x) { return x.title.toLowerCase(); }), more = !o ? [] : o.routes.filter(function (x) { return !seen.some(function (t) { return t.indexOf(x.name.toLowerCase()) >= 0 || x.name.toLowerCase().indexOf(t) >= 0; }); });
+    if (more.length) out.push(el('p', { class: 'muted', text: 'In OpenStreetMap' + (r.length ? ' ausserdem' : '') + ': ' + more.slice(0, 4).map(function (x) { return x.name + (x.net ? ' (' + x.net + ')' : ''); }).join('; ') + (more.length > 4 ? ' und weitere' : '') + '.' }));
+    return out;
+  }
+  function photoLines(list) {
+    if (!list || !list.length) return [];
+    var strip = el('div', { class: 'tphotos' }, list.map(function (p) {
+      var img = el('img', { alt: p.title, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', src: p.thumb });
+      var a = el('a', { href: p.page, target: '_blank', rel: 'noopener noreferrer', title: p.title + (p.by ? ' · Foto: ' + p.by : '') + (p.license ? ' · ' + p.license : '') + ' · auf Wikimedia Commons öffnen' }, [img]);
+      img.addEventListener('error', function () { a.hidden = true; });
+      return a;
+    }));
+    var who = [];
+    list.forEach(function (p) { var t = (p.by || 'unbekannt') + (p.license ? ' (' + p.license + ')' : ''); if (who.indexOf(t) < 0) who.push(t); });
+    return [strip, el('p', { class: 'muted', text: 'Aufgenommen am Weg oder nahe daran. Fotos: ' + who.join('; ') + ', über Wikimedia Commons. Ein Klick öffnet das Bild dort.' })];
+  }
+  /* Die Karte so stellen, dass der ganze Abschnitt im Bild steht, mit Platz für das Fenster; Blickrichtung und Neigung bleiben */
+  /* Die Karte rückt den Abschnitt in das freie Feld neben der Auskunft, am Bild gemessen (über Gelände und in geneigter Ansicht).
+   * Hinaus so weit wie nötig, hinein höchstens anderthalb Stufen: ein kurzes Wegstück soll die Karte nicht weit hineinziehen. */
+  function focusSection(pts) {
+    if (!app.cam || !app.cam.frame || pts.length < 2) return;
+    app.cam.frame(thin(pts, 90), { rect: app.cardFree, maxZoom: Math.min(15.5, Math.max(13.5, map.getZoom() + 1.5)) }, 1300);
+  }
   function openSection(lngLat) {
     if (!usable() || !map.getLayer('trails-vt-casing') || raster()) return false;
     var pieces = mapPieces(); if (!pieces.length) return false;
     var g = graph(pieces), hit = nearest(g, lngLat.lng, lngLat.lat, Math.max(8, 14 * metersPerPixel(lngLat.lat)), { kinds: kindsOn() });
     if (!hit) return false;
     var sec = section(g, hit, { kinds: kindsOn() }), my = ++selSeq, at = { lng: hit.c[0], lat: hit.c[1] };
-    sel = { sec: sec, at: at, m: null };
+    var I = { sec: sec, at: at, m: null, ends: endNames(sec.pts), near: nearName(at.lng, at.lat), routes: null, osm: null, closures: null, photos: null, snow: null, state: {} };
+    sel = { sec: sec, at: at, m: null, info: I };
     showSel(sec.pts);
-    var near = nearName(at.lng, at.lat);
-    var node = app.popNode('Wanderweg-Abschnitt', KIND[sec.kind].name + (near ? ' bei ' + near : ''), factRows({ km: sec.km, up: null }, sec.kind, 'werden berechnet …'),
+    var node = app.popNode(kindText(sec.kind), sectionTitle(I), sectionRows(I, 'werden berechnet …'),
       'Abschnitt bis zur nächsten Verzweigung. Wegnetz: swisstopo. Zeit nach DIN 33466, ohne Pausen.');
-    var dl = node.querySelector('dl'), extra = node.querySelector('.pop-extra'), acts = node.querySelector('.pop-actions');
+    node.classList.add('pop-trail');
+    var h4 = node.querySelector('h4'), dl = node.querySelector('dl'), extra = node.querySelector('.pop-extra'), acts = node.querySelector('.pop-actions');
+    var box = { closed: infoBox('closed'), season: infoBox('season'), hazard: infoBox('hazard'), routes: infoBox('routes'), photos: infoBox('photos') }, prof = el('div', { class: 'tprof' });
+    ['closed', 'season', 'hazard', 'routes', 'photos'].forEach(function (k) { extra.appendChild(box[k]); });
+    extra.appendChild(prof);
     var bA = el('button', { type: 'button', class: 'btn', text: 'Start hier' }), bB = el('button', { type: 'button', class: 'btn', text: 'Ziel hier' });
     bA.addEventListener('click', function () { planEnd('a', at); app.closePopup(); });
     bB.addEventListener('click', function () { planEnd('b', at); app.closePopup(); });
     acts.appendChild(bA); acts.appendChild(bB);
-    app.openPopup(at, node, 8);
+    var live = function () { return my === selSeq && node.isConnected; };
+    var done = function (what, ok) { I.state[what] = ok ? 'ok' : 'fail'; L.emit('trails', 'info-' + what, ok); };
+    var facts = function () { h4.textContent = sectionTitle(I); fillRows(dl, sectionRows(I, I.m ? (I.m.up === null ? 'Gelände nicht verfügbar' : '') : 'werden berechnet …')); };
+    setBox(box.hazard, 'Anforderungen und Gefahren', hazardLines(I));
+    setBox(box.closed, '', [el('p', { class: 'muted', text: 'Sperrungen werden abgefragt …' })]);
+    // die Auskunft steht am Rand statt am Ort des Klicks: so bleibt der Weg frei, und die Karte rückt ihn in die Mitte daneben
+    app.openCard(node, { label: 'Auskunft zum Wanderweg', onClose: function () { if (my === selSeq) clearSel(); } });
+    focusSection(sec.pts);
+    L.emit('popup-trail', { lon: at.lng, lat: at.lat }, node);
     L.emit('trails', 'section', true);
+
+    // Höhenmeter, danach Saison und Schnee am höchsten Punkt
     measureLine(sec.pts).then(function (m) {
       if (my !== selSeq) return;
-      if (m.start !== null && m.end !== null && m.start > m.end) { m = reverseMeasure(m); sec.pts.reverse(); }          // vom tieferen Ende aus gesehen
-      sel.m = m;
-      fillRows(dl, factRows(m, sec.kind, m.up === null ? 'Gelände nicht verfügbar' : ''));
-      if (m.up !== null) { var f = profileNode(m); if (f) extra.appendChild(f); }
+      if (m.start !== null && m.end !== null && m.start > m.end) { m = reverseMeasure(m); sec.pts.reverse(); if (I.ends) I.ends.reverse(); }          // vom tieferen Ende aus gesehen
+      sel.m = I.m = m;
+      facts();
+      if (m.up !== null) { var f = profileNode(m); if (f) prof.appendChild(f); }
+      setBox(box.season, 'Saison', seasonLines(I));
       L.emit('trails', 'measured', true);
+      if (m.max === null) return;
+      var top = topOf(sec.pts, m);
+      snowAt(top[0], top[1]).then(function (v) { if (!live()) return; I.snow = v; setBox(box.season, 'Saison', seasonLines(I)); done('snow', true); }, function () { if (live()) done('snow', false); });
     });
+    var pRoutes = Promise.resolve();
+    if (!app.swisstopo || app.swisstopo()) {
+      // Name und Wanderrouten: Wanderland Schweiz in der Mitte des Abschnitts, eine Route folgt ihm ganz oder gar nicht
+      var mid = middle(sec.pts);
+      pRoutes = identify('ch.astra.wanderland', [mid], 22).then(function (res) { if (!live()) return; I.routes = routesOf(res).slice(0, 12); done('routes', true); }, function () { if (live()) done('routes', false); });
+      // Sperrungen und Umleitungen entlang des Abschnitts, ohne die Enden: dort beginnen die Nachbarwege
+      identify('ch.astra.wanderland-sperrungen_umleitungen', thin(trimLine(sec.pts, 0.04), 40), 22).then(function (res) {
+        if (!live()) return;
+        I.closures = closuresOf(res);
+        if (I.closures.length) setBox(box.closed, I.closures.some(function (c) { return c.closed; }) ? 'Sperrung gemeldet' : 'Umleitung gemeldet', closureLines(I.closures), 'warn');
+        else setBox(box.closed, '', [el('p', { class: 'muted', text: 'Keine Sperrung oder Umleitung gemeldet (SchweizMobil und Kantone, Stand ' + L.localClock(Date.now()) + ' Uhr).' })]);
+        done('closed', true);
+      }, function () { if (!live()) return; setBox(box.closed, '', [el('p', { class: 'muted', text: 'Ob eine Sperrung gemeldet ist, lässt sich im Moment nicht abfragen.' })]); done('closed', false); });
+    } else setBox(box.closed, '', []);
+    // OpenStreetMap: Name, genaue Schwierigkeit, Sicherungen, Gefahrenstellen, Routen
+    var pOsm = osmAlong(trimLine(sec.pts, 0.03)).then(function (els) { if (!live()) return; I.osm = osmFacts(els, sec.pts); done('osm', true); }, function () { if (live()) done('osm', false); });
+    // Titel und Zeilen erst setzen, wenn beide Quellen für den Namen geantwortet haben: so wechselt der Titel nur einmal
+    var named = function () { if (!live()) return; facts(); setBox(box.hazard, 'Anforderungen und Gefahren', hazardLines(I)); setBox(box.routes, 'Wanderrouten über diesen Abschnitt', routeLines(I)); L.emit('trails', 'named', true); };
+    pRoutes.then(function () { return pOsm; }).then(named, named);
+    photosNear(sec.pts).then(function (list) { if (!live()) return; I.photos = list; setBox(box.photos, 'Fotos', photoLines(list)); done('photos', true); }, function () { if (live()) done('photos', false); });
     return true;
   }
-  function clearSel() { selSeq++; sel = null; showSel(null); }
+  function clearSel() { var had = !!sel; selSeq++; sel = null; showSel(null); if (had && app.closePopup) app.closePopup(); }          // mit der Auswahl geht auch ihre Auskunft
 
   /* ---------- Geplante Wanderung ---------- */
   function savePlan() { store.set('hike-plan', { a: plan.a, b: plan.b }); }
@@ -12084,12 +12582,12 @@ window.ALPINAV_CONFIG = {
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (j) { clearTimeout(timer); return j; }, function (e) { clearTimeout(timer); throw e; });
   }
-  function overpass(k) {                   // die Dienste der Reihe nach, bis einer antwortet
+  function overpass(k, query, ms) {                   // die Dienste der Reihe nach, bis einer antwortet; ohne query: alle Klettersteige
     k = k || 0;
-    return post(ENDPOINTS[k], 'data=' + encodeURIComponent(QUERY), 70000).then(function (j) {
+    return post(ENDPOINTS[k], 'data=' + encodeURIComponent(query || QUERY), ms || 70000).then(function (j) {
       if (!j || !Array.isArray(j.elements)) throw new Error('unerwartete Antwort');
       return j.elements;
-    }).catch(function (e) { if (k + 1 < ENDPOINTS.length) return overpass(k + 1); throw e; });
+    }).catch(function (e) { if (k + 1 < ENDPOINTS.length) return overpass(k + 1, query, ms); throw e; });
   }
   function load(force) {
     if (!usable()) return Promise.resolve(false);
@@ -12184,18 +12682,7 @@ window.ALPINAV_CONFIG = {
     if (!usable() || !app.swisstopo() || q.length < 3) return Promise.resolve([]);
     return fetch(FIND + encodeURIComponent(q), { credentials: 'omit', signal: signal })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        var out = [], seen = {};
-        ((j && j.results) || []).forEach(function (r) {
-          var a = r.attributes || {}, title = String(a.chmobil_title || a.label || '').replace(/\s+/g, ' ').trim();
-          var id = r.featureId !== undefined && r.featureId !== null ? String(r.featureId) : (r.id !== undefined && r.id !== null ? String(r.id) : '');
-          if (!title || !id || seen[id]) return;
-          seen[id] = true;
-          out.push({ id: id, title: title, nr: a.chmobil_route_number === undefined || a.chmobil_route_number === null ? '' : String(a.chmobil_route_number) });
-        });
-        out.sort(function (a, b) { return (+a.nr || 9999) - (+b.nr || 9999) || a.id.localeCompare(b.id, 'de', { numeric: true }); });
-        return out.slice(0, 40);
-      });
+      .then(function (j) { return routesOf(j && j.results).slice(0, 40); });
   }
   function addRouteLayers() {
     if (map.getSource('trails-route')) return;
@@ -12390,10 +12877,18 @@ window.ALPINAV_CONFIG = {
   }
   L.onApp(init);
 
+  /* Was das Fenster des angetippten Abschnitts zusätzlich weiss, für Prüfungen: je Quelle 'ok' oder 'fail', solange sie lädt, fehlt der Eintrag */
+  function infoState(I) {
+    if (!I) return null;
+    return { title: sectionTitle(I), ends: I.ends, near: I.near, state: I.state, snow: I.snow, routes: I.routes ? I.routes.map(function (r) { return { id: r.id, nr: r.nr, title: r.title }; }) : null,
+      closures: I.closures ? I.closures.map(function (c) { return { type: c.type, title: c.title, closed: c.closed, url: c.url }; }) : null,
+      osm: I.osm ? { name: I.osm.name, sac: I.osm.sac, marks: I.osm.marks, hazards: I.osm.hazards, seasonal: I.osm.seasonal, closed: I.osm.closed, routes: I.osm.routes.map(function (r) { return r.name; }) } : null,
+      photos: I.photos ? I.photos.map(function (f) { return { title: f.title, by: f.by, license: f.license, m: Math.round(f.m) }; }) : null };
+  }
   api.state = function () {
     return { hike: prefs.hike, ferrata: prefs.ferrata, kinds: kindsOn(), raster: !!(app && usable() && raster()), state: state, error: error, count: list.length, at: loadedAt, wms: hike.wms,
       route: route0 ? { id: route0.id, title: route0.title, nr: route0.nr, km: route0.km, m: route0.m ? { up: route0.m.up, down: route0.m.down, hours: route0.m.hours } : null } : null,
-      section: sel ? { kind: sel.sec.kind, km: sel.sec.km, at: sel.at, m: sel.m ? { up: sel.m.up, down: sel.m.down, max: sel.m.max, min: sel.m.min, hours: sel.m.hours, back: sel.m.back } : null } : null,
+      section: sel ? { kind: sel.sec.kind, km: sel.sec.km, at: sel.at, m: sel.m ? { up: sel.m.up, down: sel.m.down, max: sel.m.max, min: sel.m.min, hours: sel.m.hours, back: sel.m.back } : null, info: infoState(sel.info) } : null,
       plan: { a: plan.a, b: plan.b, busy: plan.busy, err: plan.err, res: plan.res ? { km: plan.res.km, parts: plan.res.parts, n: plan.res.pts.length, m: { up: plan.res.m.up, down: plan.res.m.down, max: plan.res.m.max, min: plan.res.m.min, hours: plan.res.m.hours, back: plan.res.m.back } } : null } };
   };
   api.set = setOn; api.setKind = setKind;

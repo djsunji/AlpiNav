@@ -343,6 +343,7 @@
     L.on('popup-airport', function (a2, node) { offer(a2.lon, a2.lat, node, 2.5); });
     L.on('popup-poi', function (o, node) { if (o && o.p && o.kind !== 'place') offer(o.p.lon, o.p.lat, node, 1.2); });
     L.on('popup-hut', function (h, node) { if (h) offer(h.lon, h.lat, node, 1.2); });
+    L.on('popup-trail', function (o, node) { if (o) offer(o.lon, o.lat, node, 2); });
     if (prefs.on) load(false); else renderUi();
   }
   L.onApp(init);

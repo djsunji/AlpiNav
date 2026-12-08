@@ -1346,6 +1346,60 @@ body.sorting-wps { user-select: none; -webkit-user-select: none; }
 .hp-t { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .hp-t span:nth-child(2) { text-align: center; }
 .pop .hike-prof { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+/* Fenster eines angetippten Wanderwegs: Kästen für Sperrungen, Saison, Gefahren, Routen und Fotos */
+.pop .tinfo { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; }
+.pop .tinfo[hidden] { display: none; }
+.pop .tinfo p { margin: 2px 0 0; }
+.pop .tinfo .muted { color: var(--ink-3); }
+.pop .tinfo a { color: var(--accent); }
+.pop .tinfo.warn { margin-top: 9px; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--warn-bg); color: var(--ink); }
+.pop.pop-trail .tinfo.warn .kind { color: var(--warn); }          /* stärker als die Farbe der Kennzeile zu Fuss */
+.pop .tinfo.warn .muted { color: var(--ink-2); }
+.pop .tinfo.warn + .tinfo { border-top: 0; }
+.pop .tclose + .tclose { margin-top: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); }
+.pop .tsnow { color: var(--warn); font-weight: 600; }
+.pop .troute { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.pop .troute .linkbtn { flex: none; padding: 0; }
+.pop .tphotos { display: flex; gap: 6px; margin-top: 5px; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain; }
+.pop .tphotos a { flex: none; display: block; height: 78px; border-radius: 8px; overflow: hidden; background: var(--paper-2); }
+.pop .tphotos a[hidden] { display: none; }
+.pop .tphotos img { display: block; height: 78px; width: auto; min-width: 60px; max-width: 150px; object-fit: cover; }
+.pop .tprof:empty { display: none; }
+
+/* ---------- Karte am Rand: Auskunft zu einer Strecke (Wanderweg). --dock sagt dem Programm, wo sie steht: «side» neben, «low» unter der Strecke ---------- */
+.mapcard {
+  --dock: side;
+  position: absolute; z-index: 6; top: 66px; right: 52px; width: 348px; max-width: calc(100% - 68px); max-height: calc(100% - 216px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--paper); color: var(--ink); border-radius: 22px; box-shadow: var(--shadow); font: 13px/1.45 var(--f-start); animation: mm-in .16s ease-out;
+}
+.mapcard > .pop { display: flex; flex-direction: column; min-height: 0; }
+/* Name oben und Knöpfe unten stehen fest, dazwischen rollt die Auskunft */
+.mapcard .pop-head { flex: none; padding: 14px 52px 6px 16px; }
+.mapcard .pop-head h4 { margin-right: 0; }
+.mapcard .pop-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px 12px; scrollbar-width: thin; overscroll-behavior: contain; }
+.mapcard .pop-scroll > dl:first-child { margin-top: 0; }
+.mapcard .pop-actions { flex: none; margin: 0; padding: 9px 16px 12px; border-top: 1px solid var(--line); }
+.mapcard-x {
+  position: absolute; z-index: 1; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--paper-2); color: var(--ink-3); font: 18px/1 var(--f-start); cursor: pointer;
+}
+.mapcard-x:hover { color: var(--ink); }
+body.flying .mapcard { display: none; }
+/* ein Hinweis oben steht neben der Karte am Rand statt über ihr */
+@media (min-width: 761px) { .mapcard ~ .notice { left: calc(var(--left) + (100% - var(--left) - 400px) / 2); max-width: min(560px, calc(100% - var(--left) - 424px)); } }
+/* mittlere Breite mit offenem Bedienfeld: neben der Karte am Rand bliebe kaum Karte, darum steht sie unten links und die Strecke darüber */
+@media (min-width: 761px) and (max-width: 1280px) {
+  .panel:not(.closed) ~ .mapcard { --dock: low; top: auto; right: auto; bottom: 54px; left: calc(var(--left) + var(--gap)); max-height: min(42vh, calc(100% - 300px)); }
+  .panel:not(.closed) ~ .mapcard ~ .notice { left: calc(var(--left) + (100% - var(--left)) / 2); max-width: min(560px, calc(100% - var(--left) - 24px)); }
+}
+@media (max-width: 760px) {
+  .mapcard {
+    --dock: low; top: auto; right: var(--gap); bottom: calc(var(--bar-h) + 40px); left: var(--gap); width: auto; max-width: none; max-height: 38vh;
+    border-radius: 20px; animation-name: mm-up;
+  }
+}
+@media (prefers-reduced-motion: reduce) { .mapcard { animation: none; } }
 @media (max-width: 380px) { .hike-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ---------- Hütten in der Nähe ---------- */

@@ -25,7 +25,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const jump = async (page, cam) => { await page.evaluate(c => window.AlpiNavApp.map.jumpTo(c), cam); await still(page); };
   const click = (page, sel) => page.evaluate(s => document.querySelector(s).click(), sel);
   const stored = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem('alpinav.' + k) || 'null'), key);
-  const pop = page => page.evaluate(() => { const p = document.querySelector('.maplibregl-popup-content'); return p ? p.innerText.replace(/\s+/g, ' ').trim() : null; });
+  const pop = page => page.evaluate(() => { const p = document.querySelector('.maplibregl-popup-content, .mapcard > .pop'); return p ? p.innerText.replace(/\s+/g, ' ').trim() : null; });
   const until = (page, fn, arg, ms) => page.waitForFunction(fn, arg, { timeout: ms || 20000 }).then(() => true, () => false);
   const vis = (page, id) => page.evaluate(i => { const m = window.AlpiNavApp.map; return m.getLayer(i) ? (m.getLayoutProperty(i, 'visibility') || 'visible') : 'fehlt'; }, id);
   const tabs = page => page.evaluate(() => Array.from(document.querySelectorAll('.tabs [data-tab]')).filter(b => !b.hidden).map(b => b.getAttribute('data-tab')).join(','));
@@ -126,36 +126,127 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     // ---------- ein Abschnitt ----------
     await jump(page, { center: [8.0565, 46.655], zoom: 13, pitch: 0, bearing: 0 });
     const mB = mid(P.b1, P.b2), kmB = T.lengthKm([P.j1, P.b1, P.b2, P.first]);
+    // alle Auskünfte zum angetippten Weg sind da (oder ausgefallen): Höhenmeter, Routen, Sperrungen, OpenStreetMap, Fotos, Schnee
+    const infoDone = (keys, ms) => until(page, ks => { const s = window.AlpiTrails.state().section, i = s && s.info; return !!(s && s.m && i && ks.every(k => i.state[k])); }, keys || ['routes', 'closed', 'osm', 'photos', 'snow'], ms || 30000);
+    const boxes = page => page.evaluate(() => { const o = {}; document.querySelectorAll('.mapcard .tinfo').forEach(b => { o[b.getAttribute('data-box')] = b.hidden ? null : { warn: b.classList.contains('warn'), text: b.innerText.replace(/\s+/g, ' ').trim() }; }); return o; });
+    // wo die Enden eines Wegs im Bild stehen, der freie Teil der Karte neben dem Bedienfeld und die Karte am Rand mit der Auskunft
+    const frame = (page, pts) => page.evaluate(ps => { const A = window.AlpiNavApp, m = A.map, c = m.getContainer(), q = ps.map(p => m.project(p)), xs = q.map(v => v.x), ys = q.map(v => v.y), pad = A.panelPadding();
+      const n = document.querySelector('.mapcard'), r = n && n.getBoundingClientRect(), b = n && n.querySelector('.pop-scroll'), box = c.getBoundingClientRect();
+      return { x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: Math.min.apply(null, ys), y1: Math.max.apply(null, ys), left: pad.left || 0, w: c.clientWidth, h: c.clientHeight, zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch(),
+        card: n ? { l: r.left - box.left, t: r.top - box.top, r: r.right - box.left, b: r.bottom - box.top, dock: getComputedStyle(n).getPropertyValue('--dock').trim(), scroll: b.scrollHeight - b.clientHeight, label: n.getAttribute('aria-label') } : null,
+        free: A.cardFree(), framing: A.cam.framing() }; }, pts);
+    // die Karte hat den Abschnitt eingepasst (rechnen, fahren, nachmessen) und steht
+    const framed = async page => { await until(page, () => !window.AlpiNavApp.cam.framing(), null, 25000); await still(page); await until(page, () => !window.AlpiNavApp.cam.framing(), null, 25000); await still(page); };
+    const secB = [P.j1, P.b1, P.b2, P.first], secD = [P.first, P.d1, P.grat];
+    const before = await frame(page, secB);
     let p = await clickAt(page, mB);
     check('Der Punkt auf dem Bergwanderweg liegt rechts vom Bedienfeld', p.x > 470 && p.y > 60 && p.y < 860, p);
     await until(page, () => window.AlpiTrails.state().section && window.AlpiTrails.state().section.m, null, 25000);
+    check('Die Auskünfte zum Weg kommen alle an: Routen, Sperrungen, OpenStreetMap, Fotos und Schneehöhe', await infoDone(), (await S(page)).section);
+    await framed(page);
     s = await S(page);
     let txt = await pop(page);
     console.log('        Abschnitt:', txt);
     console.log('        gemessen:', JSON.stringify(s.section));
     check('Antippen zeigt den Abschnitt bis zur nächsten Verzweigung: Bergwanderweg, Länge wie nachgerechnet', s.section && s.section.kind === 'mountain_hiking' && Math.abs(s.section.km - kmB) < 0.02 &&
-      /^Wanderweg-Abschnitt Bergwanderweg/i.test(txt || '') && /Schwierigkeit SAC-Wanderskala T2 bis T3/.test(txt) && txt.indexOf('Länge ' + T.kmText(s.section.km)) >= 0, [s.section, kmB, txt]);
-    const m = s.section.m;
+      /^Bergwanderweg \(weiss-rot-weiss\) /.test(txt || '') && txt.indexOf('Länge ' + T.kmText(s.section.km)) >= 0, [s.section, kmB, txt]);
+    const I = s.section.info;
+    check('Der Titel ist der Name des Wegs aus OpenStreetMap, darunter der Verlauf und die Wanderroute von Wanderland Schweiz', I.title === 'Firstweg' && /^Bergwanderweg \(weiss-rot-weiss\) Firstweg Verlauf Berghaus Bort – Testhütte First Wanderroute 1 Via Alpina und 1 weitere Schwierigkeit SAC-Wanderskala T3, anspruchsvolles Bergwandern \(laut OpenStreetMap\) Länge /.test(txt),
+      [I.title, I.ends, txt.slice(0, 260)]);
+    check('Die Abfragen gehen an den richtigen Ort: Routen in der Mitte des Abschnitts, Sperrungen und OpenStreetMap entlang des Wegs ohne die Enden', log.trail && log.trail.routes && log.trail.routes.n === 1 &&
+      T.distToLine(log.trail.routes.mid, secB) < 3 && log.trail.closed.n >= 3 && T.distToLine(log.trail.closed.mid, secB) < 3 && /esriGeometryPolyline/.test(log.trail.closed.url) && /returnGeometry=false/.test(log.trail.closed.url) &&
+      /way\(around:14,46\.6\d+,8\.05\d+/.test(log.trail.osm.query) && /rel\(bw\)\["route"~"\^\(hiking\|foot\)\$"\]/.test(log.trail.osm.query) && log.trail.commons.radius >= 400 && log.trail.commons.radius <= 2500 &&
+      Math.abs(log.trail.commons.lat - 46.649) < 0.004 && /origin=\*/.test(log.trail.commons.url), log.trail);
+    let bx = await boxes(page);
+    console.log('        Kästen:', JSON.stringify(bx));
+    check('Wanderrouten über den Abschnitt: beide Routen von Wanderland mit Nummer, dazu die regionale Route aus OpenStreetMap, die doppelte nur einmal', bx.routes && !bx.routes.warn &&
+      /^Wanderrouten über diesen Abschnitt 1 Via Alpina zeigen 38 ViaBerna \(Schynige Platte - Grindelwald, First\) zeigen In OpenStreetMap ausserdem: Bärentrek \(regional\)\.$/.test(bx.routes.text) &&
+      I.routes.map(r => r.id).join() === '1.01,38.15' && I.osm.routes.join() === 'Bärentrek,Via Alpina', [bx.routes, I.routes, I.osm]);
+    check('Keine Sperrung gemeldet: das steht da, mit Quelle und Uhrzeit, ohne Warnfarbe', bx.closed && !bx.closed.warn && /^Keine Sperrung oder Umleitung gemeldet \(SchweizMobil und Kantone, Stand \d\d:\d\d Uhr\)\.$/.test(bx.closed.text) &&
+      I.closures.length === 0, [bx.closed, I.closures]);
+    const m = s.section.m, sea = T.season(m.max, Date.now());
+    check('Saison nach der Höhe des höchsten Punkts, mit der Schneehöhe aus dem Wettermodell und dem Hinweis auf die Faustregel', bx.season && bx.season.text.indexOf('Saison Höchster Punkt ' + m.max.toLocaleString('de-CH').replace(/[’\u2019']/g, '’')) === 0 &&
+      bx.season.text.indexOf(sea.text) > 0 && (sea.open || /Jetzt, im [A-Zä][a-zä]+, ist dort mit Schnee zu rechnen\./.test(bx.season.text)) && /Ende Juni bis Anfang Oktober/.test(sea.text) &&
+      /Laut Wettermodell liegt heute beim höchsten Punkt rund 40 cm Schnee \(Rasterwert, vor Ort kann es anders sein\)\./.test(bx.season.text) && /Faustregel nach der Höhe\. Im Winter werden Wanderwege nicht unterhalten\.$/.test(bx.season.text) &&
+      I.snow === 0.42 && log.requests.openmeteo >= 1, [bx.season, sea, I.snow, m.max]);
+    check('Anforderungen der Kategorie und was OpenStreetMap am Weg kennt: Sicherungen, Leiter, undeutliche Wegspur, Steinschlag; der kreuzende Weg zählt nicht', bx.hazard &&
+      bx.hazard.text.indexOf('Anforderungen und Gefahren ' + T.DEMANDS.mountain_hiking) === 0 &&
+      /Laut OpenStreetMap auf diesem Abschnitt: Sicherungen \(Ketten, Tritte\), Leiter, Wegspur stellenweise undeutlich, Steinschlag\.$/.test(bx.hazard.text) && !/Lawinenzug|gesperrt/.test(bx.hazard.text) &&
+      I.osm.name === 'Firstweg' && I.osm.sac.join() === '3,3', [bx.hazard, I.osm]);
+    let fr = await frame(page, secB);          // gemessen, bevor die Auskunft für die Fotos gerollt wird
+    const lazy = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tphotos img')).map(i => i.loading + ':' + (i.complete && i.naturalWidth > 0)).join());
+    await page.evaluate(() => document.querySelector('.mapcard .tphotos').scrollIntoView({ block: 'center' }));
+    await until(page, () => Array.from(document.querySelectorAll('.mapcard .tphotos img')).every(i => i.complete && i.naturalWidth > 0), null, 15000);
+    const ph = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tphotos a')).map(a => { const i = a.querySelector('img'); return { href: a.href, title: a.title, alt: i.alt, src: i.src, ok: i.complete && i.naturalWidth > 0,
+      ref: i.referrerPolicy, h: Math.round(i.getBoundingClientRect().height), hidden: a.hidden, rel: a.rel, target: a.target }; }));
+    check('Fotos vom Weg aus Wikimedia Commons: die zwei nahen, das nächste zuerst, mit Urheber und Lizenz und Verweis auf die Seite des Bilds', ph.length === 2 && ph[0].alt === 'Weg zur First' && ph[1].alt === 'Bort Blick zum Eiger' &&
+      ph.every(x => x.ok && !x.hidden && x.h === 78 && x.ref === 'no-referrer' && x.target === '_blank' && /noopener/.test(x.rel) && /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(x.href) && /^https:\/\/upload\.wikimedia\.org\//.test(x.src)) &&
+      /Foto: A\. Muster · CC BY-SA 4\.0 · auf Wikimedia Commons öffnen$/.test(ph[0].title) && bx.photos && /Fotos: A\. Muster \(CC BY-SA 4\.0\); B\. Beispiel \(CC BY 2\.0\), über Wikimedia Commons\./.test(bx.photos.text) &&
+      I.photos.length === 2 && I.photos[0].m < 45 && I.photos[1].m > 120 && I.photos[1].m < 190 && log.requests['commons-img'] === 2, [ph, bx.photos, I.photos, log.requests['commons-img'], lazy]);
+    const stick = await page.evaluate(() => { const c = document.querySelector('.mapcard'), r = c.getBoundingClientRect(), h = c.querySelector('h4').getBoundingClientRect(), a = c.querySelector('.pop-actions').getBoundingClientRect(),
+      b = c.querySelector('.pop-scroll'), x = c.querySelector('.mapcard-x').getBoundingClientRect();
+      return { top: b.scrollTop, h: [h.top - r.top, h.bottom - r.top, h.right], a: [r.bottom - a.bottom, a.top - r.top], x: [x.left, x.top - r.top], title: c.querySelector('.pop-head h4').textContent }; });
+    check('Beim Rollen bleiben der Name oben und die Knöpfe unten stehen, das Kreuz liegt neben dem Namen', stick.top > 100 && stick.title === 'Firstweg' && stick.h[0] >= 10 && stick.h[1] < 70 && stick.h[2] <= stick.x[0] &&
+      Math.abs(stick.a[0]) < 14 && stick.a[1] > 200, stick);
+    console.log('        Bild vorher und nachher:', JSON.stringify(before), JSON.stringify(fr));
+    const cF = fr.card || {}, midX = (fr.left + 56 + cF.l - 36) / 2, midY = (96 + fr.h - 76) / 2;
+    check('Die Auskunft steht als Karte am rechten Rand: ganz im Bild, unter der Leiste oben, neben den Knöpfen der Karte, und sie rollt, wenn sie zu lang ist', fr.card && cF.dock === 'side' && cF.l > fr.left + 300 && cF.r <= fr.w - 50 &&
+      cF.t >= 60 && cF.b <= fr.h - 140 && Math.round(cF.r - cF.l) === 348 && cF.label === 'Auskunft zum Wanderweg' && !(await page.evaluate(() => !!document.querySelector('.maplibregl-popup'))), fr.card);
+    check('Die Karte fährt auf den Weg: der ganze Abschnitt steht frei zwischen Bedienfeld und Auskunft, in der Mitte, Blickrichtung und Neigung bleiben', !fr.framing && fr.x0 > fr.left + 30 && fr.x1 < cF.l - 20 && fr.y0 > 70 && fr.y1 < fr.h - 60 &&
+      Math.abs((fr.x0 + fr.x1) / 2 - midX) < 45 && Math.abs((fr.y0 + fr.y1) / 2 - midY) < 45 && Math.abs(fr.bearing) < 0.01 && Math.abs(fr.pitch) < 0.01 && fr.zoom > before.zoom - 0.01 && fr.zoom <= before.zoom + 1.5 + 0.25, [before, fr, midX, midY]);
+    const cams = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .pop-actions .btn')).map(b => b.textContent.trim()));
+    console.log('        Knöpfe:', cams.join(' | '));
+    check('Unten im Fenster: Start und Ziel für die Planung', cams.includes('Start hier') && cams.includes('Ziel hier'), cams);
     check('Höhenmeter aus dem Gelände: es geht von Bort hinauf zur First, vom tieferen Ende aus gesehen', m && m.up > 300 && m.up < 900 && m.down < m.up && m.max > 1900 && m.max < 2400 && m.min > 1300 && m.min < 1800, m);
     check('Wanderzeit nach DIN 33466 aus Länge und Höhenmetern, mit der Gegenrichtung', m && Math.abs(m.hours - T.walkHours(s.section.km, m.up, m.down)) < 1e-9 && Math.abs(m.back - T.walkHours(s.section.km, m.down, m.up)) < 1e-9 &&
       /Aufstieg \/ Abstieg [\d’]+ m \/ [\d’]+ m/.test(txt) && txt.indexOf('Wanderzeit ' + T.hoursText(m.hours)) >= 0, [m, txt]);
-    const prof = await page.evaluate(() => { const f = document.querySelector('.maplibregl-popup-content figure.hike-prof'); return f ? { label: f.getAttribute('aria-label'), d: f.querySelector('.hp-line').getAttribute('d').split('L').length, cap: f.querySelector('figcaption').textContent } : null; });
+    const prof = await page.evaluate(() => { const f = document.querySelector('.mapcard figure.hike-prof'); return f ? { label: f.getAttribute('aria-label'), d: f.querySelector('.hp-line').getAttribute('d').split('L').length, cap: f.querySelector('figcaption').textContent } : null; });
     check('Im Fenster ein kleines Höhenprofil', prof && /^Höhenprofil: von /.test(prof.label) && prof.d > 20, prof);
     const halo = await page.evaluate(() => window.AlpiNavApp.map.getSource('trails-sel').serialize().data.features.length);
     check('Der Abschnitt ist auf der Karte hervorgehoben', halo === 1, halo);
     await shot(page, 'f3-abschnitt');
 
     // ---------- Planer: Start auf dem Bergwanderweg, Ziel auf dem Alpinwanderweg ----------
-    await page.click('.maplibregl-popup-content .btn:text-is("Start hier")');
+    await page.click('.mapcard .btn:text-is("Start hier")');
     await page.waitForTimeout(300);
     s = await S(page);
     check('«Start hier» setzt den Start, das Fenster geht zu, der Planer sagt, was noch fehlt', s.plan.a && !s.plan.b && !(await pop(page)) && /Jetzt einen Wanderweg beim Ziel antippen/.test((await ui()).plan), [s.plan, (await ui()).plan]);
     const mD = mid(P.d1, P.grat);
+    // der Alpinwanderweg First – Grat: schräg von oben und gedreht angetippt, mit einer gemeldeten Sperrung
+    await jump(page, { center: [8.0565, 46.660], zoom: 13.2, pitch: 40, bearing: 30 });
+    const beforeD = await frame(page, secD);
     await clickAt(page, mD);
     await until(page, () => window.AlpiTrails.state().section, null, 15000);
+    check('Auch zum Alpinwanderweg kommen alle Auskünfte an', await infoDone(), (await S(page)).section);
+    await framed(page);
     txt = await pop(page);
-    check('Antippen des Alpinwanderwegs: T4 bis T6', /Alpinwanderweg/.test(txt || '') && /T4 bis T6/.test(txt), txt);
-    await page.click('.maplibregl-popup-content .btn:text-is("Ziel hier")');
+    s = await S(page);
+    const ID = s.section.info;
+    console.log('        Alpinwanderweg:', txt);
+    check('Antippen des Alpinwanderwegs: ohne eigenen Namen heisst er nach seinen Enden, die Schwierigkeit kommt aus OpenStreetMap', s.section.kind === 'alpine_hiking' &&
+      /^Alpinwanderweg \(weiss-blau-weiss\) Testhütte First – Biwak am Grat Schwierigkeit SAC-Wanderskala T4, Alpinwandern \(laut OpenStreetMap\) Länge /.test(txt || '') && ID.title === 'Testhütte First – Biwak am Grat' &&
+      ID.routes.length === 0 && ID.osm.name === '', [txt, ID]);
+    bx = await boxes(page);
+    console.log('        Kästen:', JSON.stringify(bx));
+    check('Die gemeldete Sperrung steht zuoberst und hervorgehoben: Art, Titel, Dauer, Grund, Text ohne HTML, wer sie meldet', bx.closed && bx.closed.warn &&
+      /^Sperrung gemeldet Sperrung: First – Grat: im Winter gesperrt 01\.11\.2026 – 31\.05\.2027 · Grund: Lawinengefahr Der Alpinwanderweg ist im Winter gesperrt\. Bitte die Signalisation vor Ort beachten\. Gemeldet von Berner Wanderwege\. Mehr dazu Umleitung: Umleitung über die Alp bis auf Weiteres · Grund: Felssturz Die Umleitung ist signalisiert\. Gemeldet von Berner Wanderwege\.$/.test(bx.closed.text) &&
+      ID.closures.map(c => c.type + ':' + c.closed).join() === 'Sperrung:true,Umleitung:false', [bx.closed, ID.closures]);
+    const cLinks = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tinfo[data-box="closed"] a')).map(a => a.getAttribute('href') + '|' + a.target + '|' + a.rel));
+    const order = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tinfo')).filter(b => !b.hidden).map(b => b.getAttribute('data-box')).join());
+    check('Nur der sichere Verweis ist ein Link, der andere fällt weg; die Sperrung steht vor Saison und Gefahren', cLinks.join() === 'https://example.org/sperrung-first-grat|_blank|noopener noreferrer' && order === 'closed,season,hazard', [cLinks, order]);
+    check('Gefahren am Alpinwanderweg: Anforderungen der Kategorie, schlecht sichtbare Wegspur, laut OpenStreetMap nur im Sommer', bx.hazard && bx.hazard.text.indexOf('Anforderungen und Gefahren ' + T.DEMANDS.alpine_hiking) === 0 &&
+      /Laut OpenStreetMap auf diesem Abschnitt: Wegspur schlecht sichtbar\. Laut OpenStreetMap nur im Sommer\.$/.test(bx.hazard.text) && ID.osm.seasonal === 'nur im Sommer', [bx.hazard, ID.osm]);
+    check('Ohne Route und ohne Foto bleiben diese Kästen weg', bx.routes === null && bx.photos === null && ID.photos.length === 0, [bx.routes, bx.photos, ID.photos]);
+    fr = await frame(page, secD);
+    console.log('        Bild vorher und nachher:', JSON.stringify(beforeD), JSON.stringify(fr));
+    const cD = fr.card || {}, midDX = (fr.left + 56 + cD.l - 36) / 2, midDY = (96 + fr.h - 76) / 2;
+    check('Schräg und gedreht über dem Gelände: der Abschnitt steht frei neben der Auskunft und in der Mitte, die Karte bleibt gedreht und geneigt und zoomt höchstens anderthalb Stufen hinein', !fr.framing && fr.card &&
+      fr.x0 > fr.left + 30 && fr.x1 < cD.l - 20 && fr.y0 > 70 && fr.y1 < fr.h - 60 && Math.abs((fr.x0 + fr.x1) / 2 - midDX) < 45 && Math.abs((fr.y0 + fr.y1) / 2 - midDY) < 45 &&
+      Math.abs(fr.bearing - 30) < 0.01 && Math.abs(fr.pitch - 40) < 0.01 && fr.zoom > beforeD.zoom && fr.zoom <= beforeD.zoom + 1.5 + 0.25, [beforeD, fr, midDX, midDY]);
+    const nt = await page.evaluate(() => { const n = document.getElementById('notice'), r = n.getBoundingClientRect(); return { hidden: n.hidden, l: r.left, r: r.right, text: n.textContent }; });
+    check('Der Hinweis zum Planen steht neben der Auskunft, nicht über ihr', !nt.hidden && /Start gesetzt/.test(nt.text) && nt.l > fr.left && nt.r < cD.l - 4, [nt, cD]);
+    await shot(page, 'f3-alpinweg-sperrung');
+    await page.click('.mapcard .btn:text-is("Ziel hier")');
     await until(page, () => { const p = window.AlpiTrails.state().plan; return p.res || p.err; }, null, 30000);
     await still(page);
     s = await S(page);
@@ -238,6 +329,48 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Falsche Angaben werden nicht zu Links', /Kontakt in OpenStreetMap nicht erfasst/.test(txt || '') && !bad.some(x => /^(tel|mailto|javascript):/i.test(x)), [txt, bad]);
     await page.evaluate(() => window.AlpiNavApp.closePopup());
 
+    // ---------- die Auskunft schliessen; mittlere Breite ----------
+    await jump(page, { center: [8.0565, 46.655], zoom: 13, pitch: 0, bearing: 0 });
+    await clickAt(page, mB);
+    await until(page, () => !!document.querySelector('.mapcard'), null, 15000);
+    await framed(page);
+    const selN = () => page.evaluate(() => ({ card: !!document.querySelector('.mapcard'), sel: window.AlpiNavApp.map.getSource('trails-sel').serialize().data.features.length, section: !!window.AlpiTrails.state().section }));
+    const open1 = await selN();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+    let gone = await selN();
+    check('Esc schliesst die Auskunft, und die Hervorhebung des Wegs geht mit', open1.card && open1.sel === 1 && open1.section && !gone.card && gone.sel === 0 && !gone.section, [open1, gone]);
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await still(page);
+    await jump(page, { center: [8.0565, 46.655], zoom: 13, pitch: 0, bearing: 0 });
+    await clickAt(page, mB);
+    await infoDone();
+    await framed(page);
+    fr = await frame(page, secB);
+    console.log('        mittlere Breite:', JSON.stringify(fr));
+    check('Mittlere Breite mit offenem Bedienfeld: die Auskunft steht unten links neben dem Bedienfeld, der Weg frei darüber und in der Mitte', fr.card && fr.card.dock === 'low' && fr.card.l >= fr.left && fr.card.l < fr.left + 30 &&
+      fr.card.b <= fr.h - 50 && fr.card.b - fr.card.t <= 0.42 * fr.h + 1 && fr.card.scroll > 0 && fr.y1 < fr.card.t - 15 && fr.y0 > 70 && fr.x0 > fr.left + 30 && fr.x1 < fr.w - 60 &&
+      Math.abs((fr.x0 + fr.x1) / 2 - (fr.free.x0 + fr.free.x1) / 2) < 45 && Math.abs((fr.y0 + fr.y1) / 2 - (fr.free.y0 + fr.free.y1) / 2) < 45, fr);
+    await shot(page, 'f3-abschnitt-mittel');
+    await page.click('.mapcard-x');
+    await page.waitForTimeout(250);
+    gone = await selN();
+    check('Das Kreuz schliesst die Auskunft samt Hervorhebung', !gone.card && gone.sel === 0 && !gone.section, gone);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await still(page);
+
+    // ---------- vom Weg zur ganzen Wanderroute ----------
+    await jump(page, { center: [8.0565, 46.655], zoom: 13, pitch: 0, bearing: 0 });
+    await clickAt(page, mB);
+    await until(page, () => !!document.querySelector('.mapcard .troute .linkbtn'), null, 20000);
+    await page.click('.mapcard .troute:has-text("Via Alpina") .linkbtn');
+    await until(page, () => { const r = window.AlpiTrails.state().route; return !!(r && r.id === '1.01'); }, null, 20000);
+    await still(page);
+    s = await S(page);
+    check('«zeigen» bei einer Route im Fenster: das Fenster geht zu, die ganze Via Alpina steht auf der Karte', s.route && s.route.id === '1.01' && s.route.title === 'Via Alpina' && s.route.nr === '1' && !(await pop(page)) &&
+      log.requests['wanderland-route'] >= 1, [s.route, await pop(page), log.requests['wanderland-route']]);
+    await page.evaluate(() => window.AlpiTrails.hideRoute());
+
     // ---------- in der Luft ----------
     await page.evaluate(() => window.AlpiNavApp.setMode('luft'));
     await still(page);
@@ -247,6 +380,65 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     await still(page);
     check('Wieder zu Fuss: alles wieder da', (await vis(page, 'trails-vt-hiking')) === 'visible' && (await vis(page, 'huts-sym')) === 'visible', null);
     noErrors(log, 'Keine Fehler in der Konsole');
+    await browser.close();
+  }
+
+  /* ================= Die Auskünfte zum Weg fallen aus: das Fenster zeigt, was die Karte selbst weiss ================= */
+  if (want('wege')) {
+    const { browser, page, log } = await open({ mapterhorn: 'aws', store: FUSS, trailInfo: false, model: false });
+    await still(page);
+    await jump(page, { center: [8.0565, 46.655], zoom: 13, pitch: 0, bearing: 0 });
+    await until(page, () => window.AlpiNavApp.vtState().ok, null, 20000);
+    await until(page, () => window.AlpiHuts.state().state === 'ready', null, 20000);
+    await still(page);
+    await clickAt(page, mid(P.b1, P.b2));
+    const done = await until(page, () => { const s = window.AlpiTrails.state().section, i = s && s.info; return !!(s && s.m && i && ['routes', 'closed', 'osm', 'photos', 'snow'].every(k => i.state[k])); }, null, 60000);
+    await still(page);
+    const s = await S(page), txt = await pop(page), I = s.section && s.section.info;
+    console.log('        ohne Auskünfte:', txt);
+    check('Fallen alle Dienste aus, melden sie es einzeln', done && I && ['routes', 'closed', 'osm', 'photos', 'snow'].every(k => I.state[k] === 'fail') && log.requests['trail-routes'] >= 1 && log.requests['trail-closed'] >= 1 &&
+      log.requests['trail-osm'] >= 1 && log.requests.commons >= 1, [I && I.state, log.requests]);
+    check('Das Fenster bleibt brauchbar: der Weg heisst nach seinen Enden, Kategorie, Länge, Höhenmeter und Wanderzeit stehen da', I && I.title === 'Berghaus Bort – Testhütte First' &&
+      /^Bergwanderweg \(weiss-rot-weiss\) Berghaus Bort – Testhütte First Schwierigkeit SAC-Wanderskala T2 bis T3 Länge [\d,]+ km Aufstieg \/ Abstieg [\d’]+ m \/ [\d’]+ m Höchster Punkt /.test(txt || '') && /Wanderzeit /.test(txt), [I && I.title, txt]);
+    const bx = await page.evaluate(() => { const o = {}; document.querySelectorAll('.mapcard .tinfo').forEach(b => { o[b.getAttribute('data-box')] = b.hidden ? null : b.innerText.replace(/\s+/g, ' ').trim(); }); return o; });
+    check('Es steht da, dass die Sperrungen nicht abgefragt werden können, statt «keine gemeldet»', bx.closed === 'Ob eine Sperrung gemeldet ist, lässt sich im Moment nicht abfragen.', bx.closed);
+    check('Saison nach der Höhe und die Anforderungen der Kategorie bleiben, ohne Schneehöhe, Routen und Fotos', /^Saison Höchster Punkt /.test(bx.season || '') && !/Wettermodell/.test(bx.season) &&
+      bx.hazard === 'Anforderungen und Gefahren ' + T.DEMANDS.mountain_hiking && bx.routes === null && bx.photos === null, bx);
+    check('Der Abschnitt ist trotzdem hervorgehoben und Start und Ziel lassen sich setzen', (await page.evaluate(() => window.AlpiNavApp.map.getSource('trails-sel').serialize().data.features.length)) === 1 &&
+      (await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .pop-actions .btn')).map(b => b.textContent.trim()).join())).indexOf('Start hier,Ziel hier') === 0, null);
+    await shot(page, 'f3-abschnitt-ohne-auskunft');
+    noErrors(log, 'Keine Fehler in der Konsole, wenn die Auskünfte ausfallen');
+    await browser.close();
+  }
+
+  /* ================= Wanderweg am Handy: die Auskunft steht unten, der Weg frei darüber ================= */
+  if (want('wege')) {
+    const { browser, page, log } = await open({ mapterhorn: 'aws', store: FUSS, viewport: { width: 390, height: 844 }, touch: true, mobile: true, dpr: 2 });
+    await still(page);
+    await jump(page, { center: [8.0565, 46.655], zoom: 12.6, pitch: 0, bearing: 0 });
+    await until(page, () => window.AlpiNavApp.vtState().ok, null, 20000);
+    await until(page, () => window.AlpiHuts.state().state === 'ready', null, 20000);
+    await still(page);
+    const secB = [P.j1, P.b1, P.b2, P.first];
+    const p = await at(page, mid(P.b1, P.b2));
+    await page.touchscreen.tap(p.x, p.y);
+    const done = await until(page, () => { const s = window.AlpiTrails.state().section, i = s && s.info; return !!(s && s.m && i && ['routes', 'closed', 'osm', 'photos', 'snow'].every(k => i.state[k])); }, null, 60000);
+    await until(page, () => !window.AlpiNavApp.cam.framing(), null, 25000); await still(page); await until(page, () => !window.AlpiNavApp.cam.framing(), null, 25000); await still(page);
+    const f = await page.evaluate(ps => { const A = window.AlpiNavApp, m = A.map, c = m.getContainer(), q = ps.map(v => m.project(v)), xs = q.map(v => v.x), ys = q.map(v => v.y);
+      const n = document.querySelector('.mapcard'), r = n && n.getBoundingClientRect(), b = n && n.querySelector('.pop-scroll'), bar = document.querySelector('.rail').getBoundingClientRect(), top = document.querySelector('.topbar').getBoundingClientRect();
+      return { x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: Math.min.apply(null, ys), y1: Math.max.apply(null, ys), w: c.clientWidth, h: c.clientHeight, zoom: m.getZoom(), bar: bar.top, top: top.bottom, free: A.cardFree(),
+        card: n ? { l: r.left, t: r.top, r: r.right, b: r.bottom, dock: getComputedStyle(n).getPropertyValue('--dock').trim(), scroll: b.scrollHeight - b.clientHeight } : null, title: n ? n.querySelector('h4').textContent : '' }; }, secB);
+    console.log('        Handy:', JSON.stringify(f));
+    check('Am Handy kommen die Auskünfte an, die Karte am Rand steht unten über der Leiste, so breit wie das Bild, höchstens 38 % hoch, und sie rollt', done && f.card && f.card.dock === 'low' && f.title === 'Firstweg' &&
+      f.card.l >= 6 && f.card.l <= 12 && f.card.r >= f.w - 12 && f.card.r <= f.w - 6 && f.card.b <= f.bar - 30 && f.card.b - f.card.t <= 0.38 * f.h + 1 && f.card.scroll > 0, f);
+    check('Der ganze Abschnitt steht frei zwischen der Leiste oben und der Auskunft unten, in der Mitte', f.card && f.y1 < f.card.t - 15 && f.y0 > f.top + 10 && f.x0 > 20 && f.x1 < f.w - 40 &&
+      Math.abs((f.x0 + f.x1) / 2 - (f.free.x0 + f.free.x1) / 2) < 45 && Math.abs((f.y0 + f.y1) / 2 - (f.free.y0 + f.free.y1) / 2) < 45, f);
+    await shot(page, 'f3-abschnitt-handy');
+    await page.tap('.mapcard .btn:text-is("Start hier")');
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(() => ({ card: !!document.querySelector('.mapcard'), a: !!window.AlpiTrails.state().plan.a }));
+    check('«Start hier» geht auch am Handy: der Start ist gesetzt, die Auskunft zu', after.a && !after.card, after);
+    noErrors(log, 'Keine Fehler in der Konsole am Handy');
     await browser.close();
   }
 

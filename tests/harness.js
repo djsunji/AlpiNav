@@ -92,6 +92,21 @@ async function open(opts = {}) {
         body: JSON.stringify({ feature: { type: 'Feature', id, layerBodId: 'ch.astra.wanderland', geometry: { type: 'MultiLineString', coordinates: hit.line }, properties: hit.attributes } }) });
     }
     if (url.includes('/height')) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ height: '1234.5' }) });
+    if (url.includes('/MapServer/identify') && url.includes('layers=all:ch.astra.wanderland')) {
+      // Fenster eines Wanderwegs: Wanderrouten an einem Punkt, Sperrungen und Umleitungen entlang einer Linie (Testwelt oberhalb von Grindelwald).
+      // opts.trailInfo === false: alle Auskünfte zum Weg fallen aus; opts.trailClosed === false: nur die Sperrungen.
+      const closed = url.includes('sperrungen_umleitungen'), g = new URL(url).searchParams.get('geometry') || '';
+      count(closed ? 'trail-closed' : 'trail-routes');
+      if (opts.trailInfo === false || (closed && opts.trailClosed === false)) return route.abort('failed');
+      let pts = [];
+      try { pts = g[0] === '{' ? JSON.parse(g).paths[0] : [g.split(',').map(Number)]; } catch (e) { pts = []; }
+      const c = pts[Math.floor(pts.length / 2)] || [0, 0];
+      log.trail = log.trail || {}; log.trail[closed ? 'closed' : 'routes'] = { n: pts.length, mid: c, url };
+      let rows = [];
+      if (closed) { if (c[1] > 46.660 && c[1] < 46.672 && opts.trailClosed !== 'none') rows = trailClosures(); }          // der Alpinwanderweg First – Grat ist gesperrt
+      else if (c[1] > 46.640 && c[1] < 46.658 && Math.abs(c[0] - 8.056) < 0.004) rows = trailRoutes();          // über den Bergwanderweg Bort – First laufen zwei Routen
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: rows }) });
+    }
     if (url.includes('/MapServer/identify') && url.includes('esriGeometryEnvelope') && /returnGeometry=true/.test(url)) {
       // Lufträume in 3D: alle Lufträume einer Ebene samt Umriss
       count('airspace3d');
@@ -131,7 +146,7 @@ async function open(opts = {}) {
     return route.abort('failed');
   });
   if (opts.aws === false) await context.route(/https:\/\/s3\.amazonaws\.com\/.*/, route => { count('aws'); return route.abort('failed'); });
-  await mockWeather(context, opts, count);
+  await mockWeather(context, opts, count, log);
   log.firebase = await mockFirebase(context, opts, count);
 
   // ALPINAV_FILE=dist/AlpiNav.html prüft die gebaute Einzeldatei statt der Entwicklungsseite
@@ -150,6 +165,56 @@ function wanderland() {
     { featureId: '56.02', id: '56.02', layerBodId: 'ch.astra.wanderland', attributes: { chmobil_title: 'Via Gottardo', chmobil_route_number: 7 }, line: [[[8.59, 46.69], [8.57, 46.56]]] },
     { featureId: '1.01', id: 'doppelt', layerBodId: 'ch.astra.wanderland', attributes: { chmobil_title: 'Via Alpina', chmobil_route_number: 1 }, line: [] }          // dieselbe Route zweimal
   ];
+}
+/* Wanderland Schweiz an einem Punkt (identify): zwei Routen über den Bergwanderweg der Testwelt, eine davon doppelt gemeldet */
+function trailRoutes() {
+  return [
+    { layerBodId: 'ch.astra.wanderland', layerName: 'Wanderland', featureId: '38.15', id: '38.15', attributes: { chmobil_title: 'ViaBerna (Schynige Platte - Grindelwald, First)', chmobil_route_number: 38, chmobil_has_segment: true, label: 'ViaBerna (Schynige Platte - Grindelwald, First)' } },
+    { layerBodId: 'ch.astra.wanderland', layerName: 'Wanderland', featureId: '1.01', id: '1.01', attributes: { chmobil_title: 'Via Alpina', chmobil_route_number: 1, chmobil_has_segment: true, label: 'Via Alpina' } },
+    { layerBodId: 'ch.astra.wanderland', layerName: 'Wanderland', featureId: '38.15', id: '38.15', attributes: { chmobil_title: 'ViaBerna (Schynige Platte - Grindelwald, First)', chmobil_route_number: 38 } }
+  ];
+}
+/* Sperrungen und Umleitungen der Wanderwege (identify): eine Wintersperre und eine Umleitung, deren Verweis keine Webadresse ist */
+function trailClosures() {
+  return [
+    { layerBodId: 'ch.astra.wanderland-sperrungen_umleitungen', featureId: 9002, id: 9002, attributes: { sperrungen_type_de: 'Umleitung', title_de: 'Umleitung über die Alp', duration_de: 'bis auf Weiteres', reason_de: 'Felssturz',
+      abstract_de: 'Die Umleitung ist signalisiert.', state_validate_de: 'gültig', content_provider_de: 'Berner Wanderwege', url1_link_de: 'javascript:alert(1)' } },
+    { layerBodId: 'ch.astra.wanderland-sperrungen_umleitungen', featureId: 9001, id: 9001, attributes: { sperrungen_type_de: 'Sperrung', title_de: 'First – Grat: im Winter gesperrt', duration_de: '01.11.2026 – 31.05.2027', reason_de: 'Lawinengefahr',
+      abstract_de: '<p>Der Alpinwanderweg ist im Winter gesperrt.&nbsp;Bitte die Signalisation vor Ort beachten.</p>', state_validate_de: 'gültig', content_provider_de: 'Berner Wanderwege', url1_link_de: 'https://example.org/sperrung-first-grat' } }
+  ];
+}
+/* OpenStreetMap entlang eines Wegs (Overpass, around): am Bergwanderweg zwei Wege mit Namen, Schwierigkeit und Sicherungen, ein Weg, der nur
+ * kreuzt, und drei Routen (eine doppelt zu Wanderland, eine für Velos); am Alpinwanderweg ein Weg ohne Namen, nur im Sommer */
+function trailOsm(lat) {
+  const P = VTW.P, geo = pts => pts.map(p => ({ lat: p[1], lon: p[0] }));
+  if (lat > 46.640 && lat < 46.658) return [
+    { type: 'way', id: 9101, tags: { highway: 'path', name: 'Firstweg', sac_scale: 'demanding_mountain_hiking', trail_visibility: 'intermediate', assisted_trail: 'yes', hazard: 'falling_rocks', surface: 'ground' }, geometry: geo([P.j1, P.b1, P.b2]) },
+    { type: 'way', id: 9102, tags: { highway: 'path', sac_scale: 'demanding_mountain_hiking', ladder: 'yes' }, geometry: geo([P.b2, P.first]) },
+    { type: 'way', id: 9103, tags: { highway: 'track', name: 'Alpstrasse', sac_scale: 'difficult_alpine_hiking', hazard: 'avalanche' }, geometry: geo([[8.0500, 46.6460], [8.0570, 46.6460], [8.0640, 46.6460]]) },
+    { type: 'relation', id: 9201, tags: { type: 'route', route: 'hiking', name: 'Bärentrek', network: 'rwn', ref: 'BT' } },
+    { type: 'relation', id: 9202, tags: { type: 'route', route: 'hiking', name: 'Via Alpina', network: 'iwn' } },
+    { type: 'relation', id: 9203, tags: { type: 'route', route: 'bicycle', name: 'Velotour' } }
+  ];
+  if (lat > 46.660 && lat < 46.672) return [
+    { type: 'way', id: 9111, tags: { highway: 'path', sac_scale: 'alpine_hiking', trail_visibility: 'bad', seasonal: 'summer' }, geometry: geo([P.first, P.d1, P.grat]) }
+  ];
+  return [];
+}
+/* Wikimedia Commons, Bilder mit Aufnahmeort im Umkreis: zwei Fotos am Bergwanderweg, eines zu weit weg, eine Karte (PNG) und ein Bild ohne Ort */
+function commonsPages(lat) {
+  if (!(lat > 46.640 && lat < 46.658)) return { batchcomplete: '' };
+  const P = VTW.P, page = (id, title, lon, la, mime, by, lic, w, h) => ({ pageid: id, ns: 6, title: 'File:' + title, index: id,
+    coordinates: lon === null ? undefined : [{ lat: la, lon, primary: '', globe: 'earth' }],
+    imageinfo: [{ thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/' + encodeURIComponent(title) + '/330px-' + encodeURIComponent(title), thumbwidth: w || 330, thumbheight: h || 220,
+      url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/' + encodeURIComponent(title), descriptionurl: 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(title), mime,
+      extmetadata: { Artist: { value: by, source: 'commons-desc-page' }, LicenseShortName: { value: lic, source: 'commons-desc-page', hidden: '' } } }] });
+  return { batchcomplete: '', query: { pages: {
+    11: page(11, 'Bort Blick zum Eiger.jpg', P.b1[0] + 0.0020, P.b1[1], 'image/jpeg', 'B. Beispiel', 'CC BY 2.0'),          // rund 150 m neben dem Weg
+    12: page(12, 'Weg_zur_First.jpg', P.b2[0] + 0.0004, P.b2[1], 'image/jpeg', '<a href="//commons.wikimedia.org/wiki/User:Muster" title="User:Muster">A. Muster</a>', 'CC BY-SA 4.0'),          // rund 30 m
+    13: page(13, 'Weit weg.jpg', P.b1[0] + 0.0090, P.b1[1], 'image/jpeg', 'C. Fern', 'CC0'),          // rund 690 m
+    14: page(14, 'Karte First.png', P.b1[0], P.b1[1], 'image/png', 'D. Karte', 'CC BY-SA 3.0'),
+    15: page(15, 'Ohne Ort.jpg', null, null, 'image/jpeg', 'E. Ohne', 'CC BY 4.0')
+  } } };
 }
 /* Klettersteige, wie Overpass sie liefert: Wege mit ihrem Verlauf */
 /* Hütten aus OpenStreetMap, wie Overpass sie liefert (out tags center): zwei Hütten und ein Biwak beim Wanderwegnetz der Testwelt,
@@ -279,6 +344,12 @@ function openMeteo(url, now = Date.now(), opts = {}) {
       else val = null;
       hourly[v] = time.map((t, h) => (v === 'precipitation' && h >= 3 ? 0 : val));          // ab der vierten Stunde ist es trocken
     }
+    const cur = (u.searchParams.get('current') || '').split(',').filter(Boolean);
+    if (cur.length) {          // aktuelle Werte: die Schneehöhe in m für das Fenster eines Wanderwegs (opts.snow, sonst 42 cm)
+      const current = { time: new Date(now).toISOString().slice(0, 16), interval: 900 };
+      cur.forEach(v => { current[v] = v === 'snow_depth' ? (opts.snow === undefined ? 0.42 : opts.snow) : null; });
+      return { latitude: la, longitude: lon[i], elevation: 2100, current };
+    }
     return { latitude: la, longitude: lon[i], hourly };
   });
   return JSON.stringify(out.length === 1 ? out[0] : out);
@@ -358,7 +429,7 @@ function fakeSerial(cfg) {
     requestPort: () => { st.requested++; if (!ports.length) ports.push(make()); return Promise.resolve(ports[0]); },
     addEventListener() {} } });
 }
-async function mockWeather(context, opts, count) {
+async function mockWeather(context, opts, count, log) {
   const head = { 'access-control-allow-origin': '*' };
   const off = opts.weather === false;
   await context.route(/https:\/\/api\.met\.no\/.*/, route => {
@@ -398,6 +469,14 @@ async function mockWeather(context, opts, count) {
       if (opts.ferrata === false) return route.abort('failed');
       return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: ferrataElements() }) });
     }
+    if (route.request().method() === 'POST' && /^data=/.test(body) && /around%3A14/.test(body)) {          // Fenster eines Wanderwegs: die Wege von OpenStreetMap entlang des Abschnitts
+      count('trail-osm');
+      if (opts.trailInfo === false || opts.trailOsm === false) return route.abort('failed');
+      const nums = (decodeURIComponent(body.slice(5)).match(/around:14,([\d.,]+)\)/) || ['', ''])[1].split(',').map(Number), lats = nums.filter((v, i) => i % 2 === 0);
+      const lat = lats.length ? lats.reduce((a, v) => a + v, 0) / lats.length : 0;
+      log.trail = log.trail || {}; log.trail.osm = { n: lats.length, lat, query: decodeURIComponent(body.slice(5)) };
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: trailOsm(lat) }) });
+    }
     count(first ? 'overpass' : 'overpass-2');
     if (opts.webcams === false || (first && opts.overpassFirst === false)) return route.abort('failed');
     if (route.request().method() !== 'POST' || !/^data=/.test(body) || !/contact%3Awebcam/.test(body)) return route.fulfill({ status: 400, contentType: 'text/plain', headers: head, body: 'bad request' });
@@ -409,6 +488,15 @@ async function mockWeather(context, opts, count) {
     if (/kaputt/.test(route.request().url())) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'nicht da' });
     return route.fulfill({ status: 200, contentType: 'image/png', headers: head, body: TILE_BASE });
   });
+  // Fotos aus Wikimedia Commons für das Fenster eines Wanderwegs; opts.commons === false: der Dienst fällt aus
+  await context.route(/https:\/\/commons\.wikimedia\.org\/w\/api\.php.*/, route => {
+    count('commons');
+    if (opts.trailInfo === false || opts.commons === false) return route.abort('failed');
+    const u = new URL(route.request().url()), c = (u.searchParams.get('ggscoord') || '').split('|').map(Number);
+    log.trail = log.trail || {}; log.trail.commons = { lat: c[0], lon: c[1], radius: +u.searchParams.get('ggsradius'), url: route.request().url() };
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify(commonsPages(c[0])) });
+  });
+  await context.route(/https:\/\/upload\.wikimedia\.org\/.*/, route => { count('commons-img'); return route.fulfill({ status: 200, contentType: 'image/png', headers: head, body: TILE_BASE }); });
   await context.route(/https:\/\/api\.open-meteo\.com\/.*/, route => {
     count('openmeteo');
     if (off || opts.model === false) return route.abort('failed');
@@ -584,4 +672,5 @@ async function colorsAt(page, pts) {
   }, { png, pts });
 }
 
-module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d, ferrataElements, hutElements, wanderland, STATIONS };
+module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d, ferrataElements, hutElements, wanderland, STATIONS,
+  trailRoutes, trailClosures, trailOsm, commonsPages };

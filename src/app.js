@@ -894,6 +894,7 @@
     },
     ease: function (o, ms) { map.easeTo(camOpts(o, ms === undefined ? 1100 : ms)); },
     fit: function (bounds, o, ms) { map.fitBounds(bounds, Object.assign({ curve: 1.2 }, camOpts(o, ms === undefined ? 1900 : ms))); },
+    frame: function (pts, o, ms) { framePoints(pts, o, ms); }, framing: function () { return !!frameBusy && frameBusy === frameSeq; },
     ms: camMs, easing: easeInOut, pace: function () { return settings.cam; }
   };
   function applyPace() {
@@ -977,7 +978,10 @@
 
   /* ---------- Popups ---------- */
   var fitTimer = 0, fitTries = 0, popupWatch = null, popupUser = false, popupSeen = false;          // ob die Karte seit dem Öffnen des Fensters von Hand oder anderswohin bewegt wurde; ob es schon im Bild stand
-  function closePopup() { if (popup) { popup.remove(); popup = null; } }
+  function closePopup() {
+    if (popup) { popup.remove(); popup = null; }
+    if (card) { var c = card; card = null; frameSeq++; if (c.box.parentNode) c.box.parentNode.removeChild(c.box); if (c.onClose) c.onClose(); }
+  }
   function popupInView() {          // steht die Spitze des Fensters im Bild?
     if (!popup || !map) return false;
     var q = map.project(popup.getLngLat()), c = map.getContainer();
@@ -1021,6 +1025,76 @@
     rows.forEach(function (r) { if (r && r[1]) { dl.appendChild(el('dt', { text: r[0] })); dl.appendChild(el('dd', { text: r[1] })); } });
     return el('div', { class: 'pop' }, [el('div', { class: 'kind', text: kind }), el('h4', { text: title }), dl, src ? el('div', { class: 'src', text: src }) : null,
       el('div', { class: 'pop-extra' }), el('div', { class: 'row pop-actions' })]);
+  }
+  /* ---------- Karte am Rand: Auskunft zu einer Strecke ----------
+   * Ein Wanderweg ist kein Punkt: ein Fenster am Ort des Klicks würde ihn verdecken. Die Auskunft steht darum am Rand (wo, sagt das
+   * Stylesheet mit --dock: «side» neben der Karte, «low» unten), und die Strecke rückt in das freie Feld daneben oder darüber. */
+  var card = null;
+  function openCard(node, o) {
+    closePopup();
+    // Kennzeile und Titel stehen oben fest, die Knöpfe unten, dazwischen rollt die Auskunft
+    var kind = node.querySelector(':scope > .kind'), h4 = node.querySelector(':scope > h4'), acts = node.querySelector(':scope > .pop-actions');
+    var head = el('div', { class: 'pop-head' }, [kind, h4].filter(Boolean)), roll = el('div', { class: 'pop-scroll' });
+    while (node.firstChild && node.firstChild !== acts) roll.appendChild(node.firstChild);
+    node.insertBefore(roll, acts || null); node.insertBefore(head, roll);
+    var x = el('button', { type: 'button', class: 'mapcard-x', 'aria-label': 'Schliessen', text: '×' });
+    var box = el('section', { class: 'mapcard', 'aria-label': (o && o.label) || 'Auskunft' }, [x, node]);
+    x.addEventListener('click', closePopup);
+    var dock = $('dock'); dock.parentNode.insertBefore(box, dock);
+    card = { box: box, onClose: o && o.onClose };
+  }
+  /* Das freie Feld der Karte neben der Karte am Rand, in Bildpunkten der Karte. Die Karte am Rand wächst, während Auskünfte eintreffen:
+   * gerechnet wird mit ihrer grössten Höhe, damit die Strecke nicht ein zweites Mal rücken muss. */
+  function cardFree() {
+    var c = map.getContainer(), W = c.clientWidth, H = c.clientHeight, w = wide(), pad = panelPadding();
+    var R = { x0: (pad.left || 0) + (w ? 56 : 36), x1: W - (w ? 76 : 60), y0: w ? 96 : 112, y1: H - (w ? 76 : 150) };
+    if (card) {          // Lage ohne die Bewegung beim Einblenden: offsetLeft und offsetTop statt des gezeichneten Rechtecks
+      var b = card.box, cs = window.getComputedStyle(b), mh = parseFloat(cs.maxHeight), h = b.offsetHeight;
+      if (cs.getPropertyValue('--dock').trim() === 'low') R.y1 = Math.min(R.y1, b.offsetTop - c.offsetTop + h - (isFinite(mh) ? Math.max(mh, h) : h) - 28);
+      else R.x1 = Math.min(R.x1, b.offsetLeft - c.offsetLeft - 36);
+    }
+    // bleibt daneben kaum Platz (schmales Fenster), zählt das ganze Feld: lieber halb verdeckt als winzig
+    if (R.x1 - R.x0 < 120) { R.x0 = (pad.left || 0) + 24; R.x1 = W - 24; }
+    if (R.y1 - R.y0 < 120) { R.y0 = w ? 96 : 112; R.y1 = H - (w ? 76 : 150); }
+    return R;
+  }
+  /* Punkte in ein Feld des Bilds rücken, am Bild gemessen. fitBounds kennt die Höhe der Punkte nicht und rechnet ohne Perspektive: über
+   * Gelände und in geneigter Ansicht träfe es daneben. Darum: rechnen, fahren, nachmessen und höchstens zweimal nachbessern.
+   * o.rect(): das Feld {x0, y0, x1, y1}; o.maxZoom: so weit hinein höchstens (hinein geht es nur bei der ersten Fahrt). Blickrichtung
+   * und Neigung bleiben. Jede andere Fahrt der Kamera (von Hand oder vom Programm) bricht das Einpassen ab. */
+  var frameSeq = 0, frameBusy = 0;
+  function frameBox(pts) {
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var i = 0; i < pts.length; i++) {
+      var q = map.project(pts[i]); if (!isFinite(q.x) || !isFinite(q.y)) continue;
+      if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
+    }
+    return isFinite(x0) ? { x0: x0, y0: y0, x1: x1, y1: y1 } : null;
+  }
+  function framePoints(pts, o, ms) {
+    var my = ++frameSeq, moves = 0;
+    frameBusy = my;
+    var end = function () { if (frameBusy === my) frameBusy = 0; };
+    var later = function () { setTimeout(step, 200); };          // erst wenn auch die Höhe der Kartenmitte nachgeführt ist (siehe groundCenter)
+    var step = function () {
+      if (my !== frameSeq || !map) return end();
+      if (map.isMoving() || lifting) { map.once('moveend', later); return; }
+      var R = o.rect(), b = frameBox(pts); if (!R || !b) return end();
+      // die Kartenmitte steht in der Mitte der freien Fläche neben dem Bedienfeld (siehe panelPadding): um diesen Punkt streckt der Zoom das Bild
+      var c = map.getContainer(), pd = map.getPadding(), cx = ((pd.left || 0) + c.clientWidth - (pd.right || 0)) / 2, cy = ((pd.top || 0) + c.clientHeight - (pd.bottom || 0)) / 2;
+      var z = map.getZoom(), zt = z + Math.log(Math.min((R.x1 - R.x0) / Math.max(1, b.x1 - b.x0), (R.y1 - R.y0) / Math.max(1, b.y1 - b.y0))) / Math.LN2;
+      zt = clamp(Math.min(zt, moves ? z : (o.maxZoom === undefined ? 22 : o.maxZoom)), map.getMinZoom(), map.getMaxZoom());
+      if (Math.abs(zt - z) < 0.04) zt = z;
+      var s = Math.pow(2, zt - z), bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2, fx = (R.x0 + R.x1) / 2, fy = (R.y0 + R.y1) / 2;
+      var inside = b.x0 >= R.x0 - 2 && b.x1 <= R.x1 + 2 && b.y0 >= R.y0 - 2 && b.y1 <= R.y1 + 2;
+      if (zt === z && inside && Math.abs(bx - fx) < 28 && Math.abs(by - fy) < 28) return end();          // steht schon
+      if (moves >= 3) return end();
+      // der Punkt, der nach dem Strecken in der Mitte des Felds stehen soll, gibt die neue Kartenmitte
+      var center = map.unproject([bx - (fx - cx) / s, by - (fy - cy) / s]);
+      map.once('moveend', later);
+      map.easeTo(camOpts({ center: center, zoom: zt }, moves++ ? 520 : (ms === undefined ? 1300 : ms)), { alpiFrame: my });
+    };
+    step();
   }
   function openAirport(a) {
     var rows = [['Höhe', ftBoth(a.elev_ft)]];
@@ -1829,7 +1903,7 @@
         if (closeMenus(true)) return;
         if (setStrip(false)) return;
         var esc = { handled: false }; L.emit('escape', esc); if (esc.handled) return;          // Suchfenster, Kartenauswahl, Routenplaner
-        if (popup) { closePopup(); return; }
+        if (popup || card) { closePopup(); return; }
         if (selectedRoute) selectRoute(null);
       }
     });
@@ -2046,6 +2120,7 @@
      * Darum folgt es bei jedem Bild, solange die Karte still steht. */
     map.on('render', function () { if (popup && popup.isOpen() && !map.isMoving()) popup.setLngLat(popup.getLngLat()); });
     map.on('movestart', function (e) { if (e && e.originalEvent) popupUser = true; });
+    map.on('movestart', function (e) { if (!e || (!e.alpiLift && e.alpiFrame !== frameSeq)) frameSeq++; });          // eine andere Fahrt: das Einpassen einer Strecke endet
     // ist die Karte anderswohin gefahren (Suche, Sprung, Route einpassen), bleibt ein Fenster, das schon im Bild stand, zurück und holt
     // die Karte nicht wieder zu sich. Ein Fenster, das abseits aufgeht, rückt fitPopup erst ins Bild.
     map.on('moveend', function () { if (!popup || popupUser || lifting) return; if (popupInView()) popupSeen = true; else if (popupSeen) popupUser = true; });
@@ -2223,7 +2298,7 @@
 
     window.AlpiNavApp = { map: map, data: DATA, artifact: ARTIFACT, settings: settings,
       selectRoute: selectRoute, setBasemap: setBasemap, setVeil: setVeil, setOverlay: setOverlay, setShow: setShow, setRoutes3d: setRoutes3d, setCamPace: setCamPace, setTab: setTab, setPanel: setPanel, setTheme: setTheme, applyBulletin: applyBulletin, notice: notice,
-      openPopup: openPopup, closePopup: closePopup, popNode: popNode, openAirport: openAirport, openPoi: openPoi, openPosition: openPosition,
+      openPopup: openPopup, closePopup: closePopup, popNode: popNode, openCard: openCard, cardFree: cardFree, openAirport: openAirport, openPoi: openPoi, openPosition: openPosition,
       flyToPoint: flyToPoint, goHome: goHome, terrainAt: terrainAt, wide: wide, isDark: isDark, panelPadding: panelPadding,
       elevBoth: elevBoth, elevLabel: elevLabel, ftBoth: ftBoth, drawIcon: drawIcon, addIcon: addIcon,
       routeById: routeById, routeLine: routeLine, selectedRoute: function () { return selectedRoute ? routeById[selectedRoute] : null; },
