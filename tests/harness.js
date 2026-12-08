@@ -378,6 +378,23 @@ function airspaces3d(layer) {
   if (/fluginformationszonen/.test(layer)) return [f('FIZ SAMEDAN', 'LSZS', 0, 'AGL', 13000, 'AMSL', poly(ringAround(9.88, 46.53, 8)))];
   return [];
 }
+/* Flugplatz Bern-Belp bei OpenStreetMap (Overpass): der Rollweg A mit seiner Mittellinie in zwei Stücken, eine Zufahrt ohne Namen zum
+ * Vorfeld, dazu Terminal, ein Hangar mit Namen, der Tower als Punkt und das Vorfeld mit Namen; ein Hangar weit ausserhalb der Anlage */
+function airportOsm() {
+  const A = VTW.AIRPORT, mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], c = f => mid(f.coords[0], f.coords[2]);
+  const t = A.taxi.coords, a = mid(t[0], t[1]), b = mid(t[2], t[3]), m = mid(a, b), geom = pts => pts.map(q => ({ lon: +q[0].toFixed(7), lat: +q[1].toFixed(7) }));
+  const at = f => ({ lon: +c(f)[0].toFixed(7), lat: +c(f)[1].toFixed(7) });
+  return [
+    { type: 'way', id: 9001, tags: { aeroway: 'taxiway', ref: 'A', surface: 'asphalt' }, geometry: geom([a, m]) },
+    { type: 'way', id: 9002, tags: { aeroway: 'taxiway', ref: 'A' }, geometry: geom([m, b]) },
+    { type: 'way', id: 9003, tags: { aeroway: 'taxiway' }, geometry: geom([m, c(A.apron)]) },
+    { type: 'way', id: 9010, tags: { aeroway: 'terminal', building: 'yes', name: 'Terminal' }, center: at(A.terminal) },
+    { type: 'way', id: 9011, tags: { building: 'hangar', name: 'Hangar 3' }, center: at(A.hangar) },
+    Object.assign({ type: 'node', id: 9012, tags: { man_made: 'tower', service: 'aircraft_control' } }, at(A.tower)),
+    { type: 'way', id: 9013, tags: { aeroway: 'apron', name: 'Vorfeld Süd' }, center: at(A.apron) },
+    { type: 'way', id: 9014, tags: { building: 'hangar', name: 'Werkhalle im Dorf' }, center: { lon: 7.5300, lat: 46.9300 } }
+  ];
+}
 /* Webcams, wie Overpass sie liefert: Punkte, Flächen mit Mittelpunkt, doppelte und unbrauchbare Einträge */
 function webcamElements() {
   return [
@@ -476,6 +493,12 @@ async function mockWeather(context, opts, count, log) {
       const lat = lats.length ? lats.reduce((a, v) => a + v, 0) / lats.length : 0;
       log.trail = log.trail || {}; log.trail.osm = { n: lats.length, lat, query: decodeURIComponent(body.slice(5)) };
       return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: trailOsm(lat) }) });
+    }
+    if (route.request().method() === 'POST' && /^data=/.test(body) && /aeroway/.test(body)) {          // Flugplatz in 3D: Rollwege und Namen. opts.apOsm === false: Ausfall, 'empty': OpenStreetMap kennt nichts
+      count('ap-osm');
+      if (opts.apOsm === false) return route.abort('failed');
+      log.apOsm = decodeURIComponent(body.slice(5));
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: opts.apOsm === 'empty' ? [] : airportOsm() }) });
     }
     count(first ? 'overpass' : 'overpass-2');
     if (opts.webcams === false || (first && opts.overpassFirst === false)) return route.abort('failed');

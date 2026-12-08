@@ -472,6 +472,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('In der Luft: Flugplätze in 3D sind an, noch nichts geladen', await page.evaluate(() => { const s = window.AlpiAirports3D.state(); return s.on && Object.keys(s.detail).length === 0; }) && !log.requests.vt, log.requests.vt);
     await jump(page, { center: [7.5005, 46.9135], zoom: 14.3, pitch: 0, bearing: 0 });
     await until(page, () => { const d = window.AlpiAirports3D.state().detail.LSZB; return d && d.state !== 'loading'; }, null, 25000);
+    await until(page, () => { const d = window.AlpiAirports3D.state().detail.LSZB; return d && (d.osm === 'ready' || d.osm === 'error'); }, null, 25000);
     await still(page);
     let a = await page.evaluate(() => window.AlpiAirports3D.state());
     console.log('        Bern-Belp:', JSON.stringify(a.detail));
@@ -482,7 +483,39 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     console.log('        gezeichnet:', JSON.stringify(r));
     check('Piste, Graspiste, Rollweg und Vorfeld als Flächen, Mittellinie, Schwellen und Nummern darauf', r['ap3d-runway'].includes(201) && r['ap3d-grass'].includes(202) && r['ap3d-taxiway'].includes(203) && r['ap3d-apron'].includes(204) &&
       (await page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-center'] }).length)) > 0 && (await page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-labels'] }).length)) >= 2, r);
+    // ---------- Beläge, Markierungen und Namen ----------
+    const skin = await page.evaluate(() => { const m = window.AlpiNavApp.map, pp = (l, k) => m.getPaintProperty(l, k);
+      return { runway: pp('ap3d-runway', 'fill-pattern'), taxi: pp('ap3d-taxiway', 'fill-pattern'), apron: pp('ap3d-apron', 'fill-pattern'), grass: pp('ap3d-grass', 'fill-pattern'), bld: JSON.stringify(pp('ap3d-bld', 'fill-extrusion-pattern')),
+        images: ['ap3d-asphalt', 'ap3d-tarmac', 'ap3d-concrete', 'ap3d-turf', 'ap3d-wall', 'ap3d-wall-glass', 'ap3d-wall-tower', 'ap3d-sign'].filter(n => !m.hasImage(n)), stacks: window.AlpiNavApp.drapeStacks() }; });
+    check('Beläge statt blosser Farben: Asphalt auf der Piste, heller Asphalt auf dem Rollweg, Beton auf dem Vorfeld, Gras auf der Graspiste', skin.runway === 'ap3d-asphalt' && skin.taxi === 'ap3d-tarmac' && skin.apron === 'ap3d-concrete' && skin.grass === 'ap3d-turf' && skin.images.length === 0 && a.textures, skin);
+    check('Die Flächen bleiben ein einziger Stapel auf dem Gelände', skin.stacks === 1, skin.stacks);
+    const marks = await page.evaluate(() => { const o = {}; window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-bars'] }).forEach(f => { o[f.properties.kind] = (o[f.properties.kind] || 0) + 1; }); return o; });
+    check('Auf der Piste: Schwellenstreifen an beiden Enden und Aufsetzpunkte', marks.threshold >= 12 && marks.aim >= 2, marks);
+    check('Name der Piste aus den Flugplatzdaten, die Graspiste mit ihrer eigenen Länge', JSON.stringify(d.rwyNames) === JSON.stringify(['Piste 14/32 · 1’730 m · Asphalt', 'Graspiste 14/32 · ca. 650 m']), d.rwyNames);
+    const names = () => page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-names'] }).map(f => ({ t: f.properties.t, r: Math.round(f.properties.r), a: f.properties.a })).filter((f, i, all) => all.findIndex(g => g.t === f.t) === i).sort((x, y) => x.t < y.t ? -1 : 1));
+    const n0 = await names();
+    console.log('        Namen der Pisten:', JSON.stringify(n0));
+    check('Der Name liegt neben der Piste und liest sich entlang der Piste', n0.length === 2 && n0.every(f => f.r === 48 && (f.a === 'top' || f.a === 'bottom')), n0);
+    // ---------- Rollwege und Namen aus OpenStreetMap ----------
+    check('Rollweg A aus OpenStreetMap: Mittellinien und zwei Schilder', d.osm === 'ready' && d.taxi === 3 && JSON.stringify(d.signs) === JSON.stringify(['A', 'A']), d);
+    const taxi = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { line: m.queryRenderedFeatures({ layers: ['ap3d-taxi-line'] }).map(f => f.properties.ref), signs: m.queryRenderedFeatures({ layers: ['ap3d-signs'] }).map(f => f.properties.ref),
+      icon: m.getLayoutProperty('ap3d-signs', 'icon-image'), color: m.getPaintProperty('ap3d-taxi-line', 'line-color') }; });
+    check('Gelbe Mittellinie auf dem Rollweg, Schild «A» in Gelb auf Schwarz', taxi.line.includes('A') && taxi.signs.includes('A') && taxi.icon === 'ap3d-sign' && taxi.color === '#f2c21a', taxi);
+    check('Namen aus OpenStreetMap: Tower, Terminal, Hangar 3 und Vorfeld Süd; was ausserhalb der Anlage liegt, fehlt', JSON.stringify(d.poi) === JSON.stringify(['Tower', 'Terminal', 'Hangar 3', 'Vorfeld Süd']), d.poi);
+    check('Jedes Gebäude trägt seine Fassade: Hangar, Terminal und Tower', JSON.stringify(d.kinds) === JSON.stringify(['hangar', 'terminal', 'tower']) && /ap3d-wall-tower/.test(skin.bld) && /ap3d-wall-glass/.test(skin.bld), [d.kinds, skin.bld]);
+    const osm = await stored(page, 'ap3d-osm');
+    check('Eine Abfrage bei OpenStreetMap im Umkreis des Flugplatzes, im Browser aufbewahrt', log.requests['ap-osm'] === 1 && /around:162[45],46\.91274,7\.49882/.test(log.apOsm || '') && osm && osm.items && osm.items.LSZB && osm.items.LSZB.taxi.length === 3 && osm.items.LSZB.names.length === 5, [log.requests['ap-osm'], log.apOsm, osm]);
+    check('Quelle der Rollwege genannt', await page.evaluate(() => /Rollwege und Namen der Gebäude: © OpenStreetMap/.test(document.querySelector('.maplibregl-ctrl-attrib').textContent)), null);
+    await shot(page, 'f5-flugplatz-oben');
+    await jump(page, { center: [7.5005, 46.9135], zoom: 14.3, pitch: 0, bearing: 180 });
+    const n1 = await names();
+    check('Von der anderen Seite gesehen steht der Name nicht auf dem Kopf: gewendet, auf derselben Seite der Piste', n1.length === 2 && n1.every((f, i) => f.r === 228 && f.a !== n0[i].a), n1);
+    await shot(page, 'f5-flugplatz-gegenrichtung');
+    await jump(page, { center: [7.4926, 46.9193], zoom: 17, pitch: 0, bearing: 0 });
+    await shot(page, 'f5-flugplatz-schwelle');
     await jump(page, { center: [7.5045, 46.9125], zoom: 15.5, pitch: 60, bearing: -40 });
+    const poi = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { t: m.queryRenderedFeatures({ layers: ['ap3d-poi'] }).map(f => f.properties.t + ':' + f.properties.hb).sort(), off: JSON.stringify(m.getLayoutProperty('ap3d-poi', 'text-offset')) }; });
+    check('Namen über den Gebäuden, je nach Höhe gehoben; das Vorfeld am Boden', ['Hangar 3:1', 'Terminal:1', 'Tower:3', 'Vorfeld Süd:-1'].every(t => poi.t.includes(t)), poi);
     const bld = await page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-bld'] }).map(f => f.properties.class + ':' + f.properties.h).sort());
     check('Gebäude stehen in 3D mit ihrer Höhe: Terminal, Hangar und Turm', bld.includes('building:14') && bld.includes('building:11') && bld.includes('tower:26'), bld);
     const order = await page.evaluate(() => window.AlpiNavApp.map.getLayersOrder());
@@ -492,7 +525,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     await shot(page, 'f5-flugplatz-3d');
     await page.evaluate(() => window.AlpiAirports3D.set(false));
     await page.waitForTimeout(200);
-    check('Ausschalten nimmt Pisten und Gebäude weg und wird gemerkt', (await vis(page, 'ap3d-runway')) === 'none' && (await vis(page, 'ap3d-bld')) === 'none' && (await stored(page, 'ap3d')).on === false, null);
+    check('Ausschalten nimmt Pisten, Gebäude, Schilder und Namen weg und wird gemerkt', (await vis(page, 'ap3d-runway')) === 'none' && (await vis(page, 'ap3d-bld')) === 'none' && (await vis(page, 'ap3d-signs')) === 'none' && (await vis(page, 'ap3d-poi')) === 'none' && (await vis(page, 'ap3d-names')) === 'none' && (await vis(page, 'ap3d-taxi-line')) === 'none' && (await stored(page, 'ap3d')).on === false, null);
     await page.evaluate(() => window.AlpiAirports3D.set(true));
     await page.evaluate(() => window.AlpiNavApp.setMode('fuss'));
     await page.waitForTimeout(300);
@@ -539,6 +572,27 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Ein Flugplatz ohne erfasste Schule hat keinen solchen Knopf', !none.some(t => /Flugschulen/.test(t)), none);
     noErrors(log, 'Keine Fehler in der Konsole');
     await browser.close();
+
+    // ---------- OpenStreetMap fällt aus: die Flächen bleiben und heissen, was sie sind ----------
+    {
+      const { browser, page, log } = await open({ mapterhorn: 'aws', apOsm: false });
+      await still(page);
+      await jump(page, { center: [7.5005, 46.9135], zoom: 14.3, pitch: 0, bearing: 0 });
+      await until(page, () => { const d = window.AlpiAirports3D.state().detail.LSZB; return d && (d.osm === 'ready' || d.osm === 'error'); }, null, 40000);
+      await still(page);
+      const d = (await page.evaluate(() => window.AlpiAirports3D.state())).detail.LSZB || {};
+      console.log('        ohne OpenStreetMap:', JSON.stringify(d));
+      check('Ohne OpenStreetMap: Pisten, Markierungen und Gebäude bleiben, die Flächen heissen «Rollweg» und «Vorfeld»', d.state === 'ready' && d.osm === 'error' && d.runways === 2 && d.buildings === 3 && d.taxi === 0 && d.signs.length === 0 && JSON.stringify(d.poi) === JSON.stringify(['Rollweg', 'Vorfeld']) && JSON.stringify(d.kinds) === JSON.stringify(['tower']), d);
+      const r = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { poi: m.queryRenderedFeatures({ layers: ['ap3d-poi'] }).map(f => f.properties.t).sort(), names: m.queryRenderedFeatures({ layers: ['ap3d-names'] }).length, bars: m.queryRenderedFeatures({ layers: ['ap3d-bars'] }).length }; });
+      check('Beschriftung ohne OpenStreetMap auf der Karte', r.poi.includes('Rollweg') && r.poi.includes('Vorfeld') && r.names >= 2 && r.bars >= 14, r);
+      const asked = log.requests['ap-osm'];
+      await jump(page, { center: [7.5015, 46.9135], zoom: 14.4, pitch: 0, bearing: 0 });
+      await page.waitForTimeout(600);
+      check('Nach dem Ausfall wird nicht gleich wieder gefragt', asked === 3 && log.requests['ap-osm'] === 3, [asked, log.requests['ap-osm']]);
+      await shot(page, 'f5-flugplatz-ohne-osm');
+      noErrors(log, 'Keine Fehler in der Konsole, wenn OpenStreetMap ausfällt');
+      await browser.close();
+    }
   }
 
   console.log(fails.length ? '\n' + fails.length + ' FEHLER' : '\nalles ok');

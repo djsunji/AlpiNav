@@ -1586,6 +1586,7 @@
       plan: { a: plan.a, b: plan.b, busy: plan.busy, err: plan.err, res: plan.res ? { km: plan.res.km, parts: plan.res.parts, n: plan.res.pts.length, m: { up: plan.res.m.up, down: plan.res.m.down, max: plan.res.m.max, min: plan.res.m.min, hours: plan.res.m.hours, back: plan.res.m.back } } : null } };
   };
   api.set = setOn; api.setKind = setKind;
+  api.overpass = function (query, ms) { return overpass(0, query, ms); };          // Abfrage bei OpenStreetMap für andere Teile der App (Flugplätze in 3D)
   api.ferratas = function () { return list.map(function (f) { return { id: f.id, name: f.name, scale: f.scale, km: f.km, lon: f.lon, lat: f.lat }; }); };
   api.ferratasReady = function () { return state === 'ready' || !usable(); };
   api.loadFerratas = function () { return load(false); };
