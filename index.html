@@ -1769,6 +1769,153 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
 .hw-tt b { font-size: 16px; font-weight: 800; }
 .hw-tt span { font-size: 12.5px; color: var(--ink-3); }
 .hw-foot { margin-top: 10px !important; }
+
+/* ================= Aufgeräumt: Schalterzeilen mit Symbol, Hütten nach Farben, Fenster der Wanderwege =================
+ * Jede Schalterzeile ist gleich gebaut: links das Zeichen in einem Kästchen, dann der Name (mit Nebentext), rechts der Schalter.
+ * Die Zeilen eines Bereichs liegen zusammen auf einer hellen Fläche. */
+:root { --hut-sac: #c8102e; --hut-other: #8a5a2b; --hut-biwak: #475569; --hut-sac-t: #b00e28; --hut-other-t: #7a4e24; --hut-biwak-t: #475569; --route-wl: #2f7d3a; }
+:root[data-theme="dark"] { --hut-sac-t: #ff8f9b; --hut-other-t: #e3b285; --hut-biwak-t: #b4c2d4; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --hut-sac-t: #ff8f9b; --hut-other-t: #e3b285; --hut-biwak-t: #b4c2d4; } }
+
+.checks { gap: 2px; padding: 4px; border-radius: 16px; background: var(--paper-2); }
+.checks label { gap: 12px; min-height: 46px; margin: 0; padding: 6px 10px 6px 8px; border-radius: 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.checks label:hover { background: var(--paper-3); }
+.checks label > input[type="checkbox"] { order: 10; margin-left: auto; }
+.checks label > span:not([class]), .checks label > .hc-t, .checks label > .hk-t { flex: 1 1 auto; min-width: 0; }
+.checks label > small { order: 9; margin-left: 0; padding: 2px 7px; border-radius: 999px; background: var(--paper); font-weight: 700; font-size: 11px; }
+.rk, .checks .ico {
+  flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px;
+  background: var(--paper); color: var(--accent); box-shadow: 0 1px 2px rgba(15, 23, 42, .08), inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
+}
+.rk .ic { width: 18px; height: 18px; stroke-width: 2; }
+:root[data-mode="fuss"] .rk { color: var(--walk); }
+.checks label > input:checked ~ .rk, .checks label > .rk:has(~ input:checked) { color: #fff; background: var(--accent); box-shadow: none; }
+:root[data-mode="fuss"] .checks label > input:checked ~ .rk { background: var(--walk); }
+.checks label.sub { min-height: 40px; padding-left: 26px; font-size: 13.5px; font-weight: 500; }
+.checks label.sub .rk { width: 26px; height: 26px; border-radius: 8px; }
+.checks label.sub .rk .ic { width: 15px; height: 15px; }
+.checks label.sub > .swatch { margin: 0 7px; }
+.checks label.off { opacity: .5; }
+.checks label > input[type="radio"] { margin-left: 4px; }
+.checks + .checks { margin-top: 8px; }
+
+/* Trennung zwischen den Gruppen eines Bereichs und kurze Überschrift darüber */
+.grp-cap { margin: 12px 2px 6px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); }
+
+/* ---------- Wanderwege: Kategorien als Zeilen mit dem Zeichen der Signalisation ---------- */
+.hike-kinds-wrap[hidden] { display: none; }
+.hike-kinds { margin: 0; }
+.hk-row .hk-sw { width: 32px; height: 14px; border-radius: 5px; }
+.hk-t b { font-size: 14px; font-weight: 700; }
+.hk-t small, .hc-t small { margin-left: 0; text-align: left; font-weight: 500; }
+
+/* ---------- Hütten: drei Gruppen in ihren Farben ---------- */
+.hut-badge { flex: none; width: 30px; height: 30px; filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, .22)); }
+.hc-t { display: flex; flex-direction: column; line-height: 1.25; }
+.hc-t b { font-size: 14px; font-weight: 700; }
+.hc-t small { font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+.hc-n { order: 9; min-width: 28px; text-align: right; font-size: 12.5px; font-weight: 800; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.hut-note { margin: 10px 2px 4px; }
+.hut-list { margin: 0; gap: 0; }
+.hut-group { display: flex; align-items: center; gap: 8px; margin: 10px 2px 4px; font-size: 11.5px; font-weight: 800; letter-spacing: .02em; }
+.hut-group .hut-badge { width: 18px; height: 18px; }
+.hut-group.hut-sac { color: var(--hut-sac-t); }
+.hut-group.hut-other { color: var(--hut-other-t); }
+.hut-group.hut-biwak { color: var(--hut-biwak-t); }
+.hut-row { gap: 12px; min-height: 50px; padding: 6px 8px; border-radius: 14px; }
+.hut-row .hut-badge { width: 28px; height: 28px; }
+.hut-d { font-weight: 700; }
+.pop-hut .kind { display: flex; align-items: center; gap: 7px; }
+.pop-hut .kind .hut-badge { width: 20px; height: 20px; }
+.pop.pop-hut.hut-sac .kind { color: var(--hut-sac-t); }
+.pop.pop-hut.hut-other .kind { color: var(--hut-other-t); }
+.pop.pop-hut.hut-biwak .kind { color: var(--hut-biwak-t); }
+
+/* ---------- Fenster eines Wanderwegs: Kopf mit Zeichen, Kennzahlen als Kacheln, Profil ---------- */
+.pop.pop-trail .kind { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 800; }
+:root .pop.pop-trail.tk-hiking .kind { color: #7a5300; }
+:root .pop.pop-trail.tk-mountain_hiking .kind { color: #a8101c; }
+:root .pop.pop-trail.tk-alpine_hiking .kind { color: #1a44a8; }
+:root[data-theme="dark"] .pop.pop-trail.tk-hiking .kind { color: #f6c64a; }
+:root[data-theme="dark"] .pop.pop-trail.tk-mountain_hiking .kind { color: #ff8f9b; }
+:root[data-theme="dark"] .pop.pop-trail.tk-alpine_hiking .kind { color: #9db8ff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pop.pop-trail.tk-hiking .kind { color: #f6c64a; }
+  :root:not([data-theme="light"]) .pop.pop-trail.tk-mountain_hiking .kind { color: #ff8f9b; }
+  :root:not([data-theme="light"]) .pop.pop-trail.tk-alpine_hiking .kind { color: #9db8ff; }
+}
+.pop-trail .kind .hk-sw { width: 30px; height: 13px; border-radius: 4px; }
+.tsac { padding: 1px 8px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pop-trail.tk-hiking .tsac { background: #fff2c7; color: #6b4900; }
+.pop-trail.tk-mountain_hiking .tsac { background: #fde2e4; color: #a8101c; }
+.pop-trail.tk-alpine_hiking .tsac { background: #e1e9fb; color: #1a44a8; }
+.pop.pop-trail h4 { margin-top: 5px; font-size: 18px; line-height: 1.25; }
+.pop-sub { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.pop-sub[hidden] { display: none; }
+.tway { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.tway .ic { width: 16px; height: 16px; color: var(--walk); stroke-width: 2; }
+.tway span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.troutes { display: flex; flex-wrap: wrap; gap: 6px; }
+.troute-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 24px; padding: 2px 10px 2px 2px; border-radius: 999px; background: color-mix(in srgb, var(--route-wl) 12%, var(--paper)); color: var(--route-wl); font-size: 12px; font-weight: 700; }
+.troute-chip b { min-width: 22px; height: 20px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 999px; background: var(--route-wl); color: #fff; font-size: 11.5px; font-weight: 800; }
+.troute-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.troute-chip.osm, .troute-chip.more { padding-left: 10px; background: var(--paper-2); color: var(--ink-2); }
+.tstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 2px; }
+.tstat { min-width: 0; display: flex; flex-direction: column; padding: 8px 10px 9px; border-radius: 14px; background: var(--paper-2); }
+.tstat .ic { width: 17px; height: 17px; margin-bottom: 4px; color: var(--walk); stroke-width: 2.1; }
+.tstat .tk { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.tstat b { font-size: 16px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tstat small { font-size: 11px; line-height: 1.25; color: var(--ink-3); }
+.tstat.wait b { color: var(--ink-3); }
+.pop .tprof .hike-prof { margin-top: 6px; padding: 8px 10px 6px; border: 0; border-radius: 14px; background: var(--paper-2); }
+.pop-trail.tk-hiking .hp-line { stroke: #d99a00; }
+.pop-trail.tk-hiking .hp-area { fill: rgba(242, 177, 0, .22); }
+.pop-trail.tk-mountain_hiking .hp-line { stroke: #d71f2e; }
+.pop-trail.tk-mountain_hiking .hp-area { fill: rgba(215, 31, 46, .14); }
+.pop-trail.tk-alpine_hiking .hp-line { stroke: #1f56c9; }
+.pop-trail.tk-alpine_hiking .hp-area { fill: rgba(31, 86, 201, .14); }
+.pop.pop-trail .src { margin-top: 8px; }
+.pop .tinfo { margin-top: 8px; padding: 9px 11px 10px; border: 0; border-radius: 14px; background: var(--paper-2); }
+.pop .tinfo .kind { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.pop .tinfo .kind .ic { width: 15px; height: 15px; stroke-width: 2.2; }
+.pop .tinfo.warn + .tinfo { border-top: 0; }
+.pop .tinfo .tok { display: flex; align-items: flex-start; gap: 7px; margin: 0; color: var(--good); }
+.pop .tinfo .tok .ic { flex: none; width: 17px; height: 17px; margin-top: 0; stroke-width: 2.1; }
+.pop .tinfo .tok span { color: var(--ink-2); }
+.pop .tinfo:has(.tok) { padding: 8px 11px; background: color-mix(in srgb, var(--good) 8%, var(--paper)); }
+.pop .tsacline { margin-bottom: 3px !important; }
+.pop .tsacline b { font-weight: 800; }
+.btn-a::before, .btn-b::before {
+  content: "A"; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 7px; border-radius: 50%;
+  background: var(--walk); color: #fff; font-size: 11px; font-weight: 800;
+}
+.btn-b::before { content: "B"; background: #0f172a; }
+.pop-trail .pop-actions { gap: 6px; }
+.pop-trail .pop-actions .btn { padding: 4px 11px; }
+.pop-trail .pop-actions .btn-a::before, .pop-trail .pop-actions .btn-b::before { margin-right: 6px; }
+:root[data-theme="dark"] .btn-b::before { background: #f1f5f9; color: #0f172a; }
+
+/* ---------- Kartenmenü: Schalter als Zeilen in zwei Spalten, Symbol links, nichts bricht mitten im Wort ---------- */
+.mapmenu { width: 372px; }
+.mm-body h3 { margin: 16px 2px 8px; font: 800 11.5px var(--f-start); letter-spacing: .04em; text-transform: none; color: var(--ink-3); }
+.mm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.mm-tile {
+  flex-direction: row; justify-content: flex-start; gap: 9px; min-height: 46px; padding: 6px 10px 6px 6px; border-radius: 14px;
+  background: var(--paper-2); color: var(--ink); text-align: left; transition: background-color .12s ease, box-shadow .12s ease;
+}
+.mm-tile:hover { background: var(--paper-3); }
+.mm-tile .mm-ic { width: 32px; height: 32px; max-width: none; aspect-ratio: auto; flex: none; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
+.mm-tile .mm-ic svg { width: 19px; height: 19px; }
+.mm-tile .mm-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; line-height: 1.2; text-align: left; overflow-wrap: normal; hyphens: auto; }
+.mm-tile[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.mm-tile[aria-pressed="true"] .mm-ic { background: var(--accent); color: #fff; box-shadow: none; }
+.mm-tile[aria-pressed="true"] .mm-name { color: var(--ink); font-weight: 750; }
+:root[data-mode="fuss"] .mm-tile[aria-pressed="true"] { background: color-mix(in srgb, var(--walk) 12%, var(--paper)); box-shadow: inset 0 0 0 1.5px var(--walk); }
+:root[data-mode="fuss"] .mm-tile[aria-pressed="true"] .mm-ic { background: var(--walk); }
+.mm-tile:focus-visible { border-radius: 14px; }
+.mm-types { gap: 10px 8px; }
+.mm-type .mm-name { font-size: 12px; }
+@media (max-width: 760px) { .mapmenu { width: auto; } .mm-tile .mm-ic { max-width: none; } }
 </style>
 </head>
 <body>
@@ -1834,6 +1981,26 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
   <symbol id="i-snow" viewBox="0 0 24 24"><path d="M7.200 14.300h10a3.800 3.800 0 0 0 .6-7.500 5.300 5.300 0 0 0-10.300 1.200 3.200 3.200 0 0 0-.3 6.300z"/><path d="M8.500 18h.1M12 17h.1M15.500 18h.1M10.300 20.800h.1M13.800 20.800h.1"/></symbol>
   <symbol id="i-fog" viewBox="0 0 24 24"><path d="M7.500 12.300h9.700a3.500 3.500 0 0 0 .3-7 4.900 4.900 0 0 0-9.500 1.300 2.900 2.900 0 0 0-.5 5.700z"/><path d="M4 15.500h16M6 18.800h12"/></symbol>
   <symbol id="i-hut" viewBox="0 0 24 24"><path d="M3 11.500 12 4l9 7.500"/><path d="M5.500 9.700V20h13V9.700"/><path d="M10 20v-5.500h4V20"/></symbol>
+  <symbol id="i-len" viewBox="0 0 24 24"><path d="M3.500 16 16 3.500l4.500 4.500L8 20.500z"/><path d="m7.200 12.300 1.800 1.800M9.800 9.700l2.600 2.600M12.400 7.100l1.800 1.800"/></symbol>
+  <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.800"/><path d="M12 7.200V12l3.300 2.100"/></symbol>
+  <symbol id="i-asc" viewBox="0 0 24 24"><path d="M3 18.500h4.500l4-6.500 3 3.200L21 6.500"/><path d="M15.800 6.500H21v5.200"/></symbol>
+  <symbol id="i-desc" viewBox="0 0 24 24"><path d="M3 5.500h4.500l4 6.500 3-3.200 6.500 8.700"/><path d="M15.800 17.500H21v-5.200"/></symbol>
+  <symbol id="i-peak" viewBox="0 0 24 24"><path d="M2.500 19.500 9.200 8l3.300 5.200 2.400-3.400 6.600 9.700z"/><path d="m7.300 11.300 1.900 1.300 1.400-1.100"/></symbol>
+  <symbol id="i-low" viewBox="0 0 24 24"><path d="M2.500 5.500 9 15.500l3-3.300 3 3.300 6.500-10"/><path d="M3 20h18"/></symbol>
+  <symbol id="i-ladder" viewBox="0 0 24 24"><path d="M8 21 10.300 3M14 21l2.300-18"/><path d="M8.700 16.300h6.300M9.300 11.800h6.300M9.900 7.300h6.300"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 3.200 19 6v5.600c0 4.200-2.900 7.600-7 9.200-4.100-1.600-7-5-7-9.200V6z"/><path d="m8.700 12.100 2.300 2.300 4.300-4.700"/></symbol>
+  <symbol id="i-flake" viewBox="0 0 24 24"><path d="M12 3v18M4.200 7.500l15.600 9M4.200 16.500l15.600-9"/><path d="m9.600 4.400 2.400 2 2.400-2M9.600 19.600l2.400-2 2.400 2"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5.300" width="18" height="14" rx="2.600"/><circle cx="9" cy="10.300" r="1.800"/><path d="m21 15.800-5-5-8.700 8.500"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.800"/><path d="M3.200 12h17.600M12 3.200c2.400 2.500 3.600 5.400 3.600 8.800s-1.200 6.300-3.600 8.800c-2.400-2.500-3.600-5.400-3.600-8.800S9.600 5.700 12 3.200z"/></symbol>
+  <symbol id="i-track" viewBox="0 0 24 24"><path d="M5.500 18.500c2.200-6.200 11-3 13-12.500" stroke-dasharray="2.300 2.700"/><circle cx="5.300" cy="18.800" r="1.900"/><circle cx="18.600" cy="5.600" r="1.900"/></symbol>
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 9h10.500a2.500 2.500 0 1 0-2.500-2.500M3 13h15a2.500 2.500 0 1 1-2.500 2.500M3 17h7"/></symbol>
+  <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M12 3.500a2 2 0 0 1 2 2v8a4 4 0 1 1-4 0v-8a2 2 0 0 1 2-2z"/><path d="M12 10v6.300"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24"><path d="m12 12 6.400-6.400"/><path d="M19.800 12A7.800 7.800 0 1 1 12 4.200"/><path d="M16 12a4 4 0 1 1-4-4"/><circle cx="12" cy="12" r=".9"/></symbol>
+  <symbol id="i-turb" viewBox="0 0 24 24"><path d="M12 12.200a1.400 1.400 0 1 1 1.400-1.400 3.400 3.400 0 1 1-3.400 3.400 5.600 5.600 0 1 1 5.600 5.600"/><path d="M3 20h7"/></symbol>
+  <symbol id="i-route3d" viewBox="0 0 24 24"><path d="M3 16.500h4l3-6h5l3-5h3"/><path d="M3 20h18"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.500 3 8.500l9 5 9-5z"/><path d="m3 12.500 9 5 9-5"/><path d="m3 16.500 9 5 9-5"/></symbol>
+  <symbol id="i-heli" viewBox="0 0 24 24"><path d="M3.500 5h17M12 5v3"/><path d="M6.500 12.500a3.500 3.500 0 0 1 3.500-3.500h4.500a3.500 3.500 0 0 1 0 7H10a3.500 3.500 0 0 1-3.500-3.500z"/><path d="M6.500 12.500H2.800M10 19.500h7M12 16v3.500"/></symbol>
+  <symbol id="i-sign2" viewBox="0 0 24 24"><path d="M12 21.500V9"/><path d="M4 3.500h12.500l3 3-3 3H4z"/></symbol>
 </svg>
 
 <div id="map" aria-label="3D-Karte der Schweiz"></div>
@@ -7184,8 +7351,8 @@ window.ALPINAV_CONFIG = {
   function openCard(node, o) {
     closePopup();
     // Kennzeile und Titel stehen oben fest, die Knöpfe unten, dazwischen rollt die Auskunft
-    var kind = node.querySelector(':scope > .kind'), h4 = node.querySelector(':scope > h4'), acts = node.querySelector(':scope > .pop-actions');
-    var head = el('div', { class: 'pop-head' }, [kind, h4].filter(Boolean)), roll = el('div', { class: 'pop-scroll' });
+    var kind = node.querySelector(':scope > .kind'), h4 = node.querySelector(':scope > h4'), sub = node.querySelector(':scope > .pop-sub'), acts = node.querySelector(':scope > .pop-actions');
+    var head = el('div', { class: 'pop-head' }, [kind, h4, sub].filter(Boolean)), roll = el('div', { class: 'pop-scroll' });
     while (node.firstChild && node.firstChild !== acts) roll.appendChild(node.firstChild);
     node.insertBefore(roll, acts || null); node.insertBefore(head, roll);
     var x = el('button', { type: 'button', class: 'mapcard-x', 'aria-label': 'Schliessen', text: '×' });
@@ -7785,7 +7952,7 @@ window.ALPINAV_CONFIG = {
       if (b.id === settings.basemap) input.checked = true;
       if (b.id === 'relief' && !dem) input.disabled = true;
       input.addEventListener('change', function () { if (input.checked) setBasemap(b.id); });
-      bm.appendChild(el('label', { title: b.title || b.label }, [input, el('span', { class: 'sw', style: 'background-image:' + basemapThumb(b) }), el('span', { class: 'nm', text: b.label })]));
+      bm.appendChild(el('label', { title: b.title || b.label, 'data-only': AIR_BASEMAPS.indexOf(b.id) >= 0 ? 'luft' : null }, [input, el('span', { class: 'sw', style: 'background-image:' + basemapThumb(b) }), el('span', { class: 'nm', text: b.label })]));
     });
     var ov = $('overlays');
     (ARTIFACT ? [] : OVERLAYS).forEach(function (o) {
@@ -7812,7 +7979,8 @@ window.ALPINAV_CONFIG = {
       b.setAttribute('aria-pressed', String(b.getAttribute('data-unit') === settings.unit));
       b.addEventListener('click', function () { setUnit(b.getAttribute('data-unit')); });
     });
-    $('dem-info').textContent = dem ? 'Gelände: ' + dem.name + '.' : 'Das 3D-Gelände ist im Moment nicht erreichbar, die Karte ist flach.';
+    $('dem-info').textContent = dem ? '' : 'Das 3D-Gelände ist im Moment nicht erreichbar, die Karte ist flach.';          // die Quelle steht im Disclaimer
+    $('dem-info').hidden = !!dem;
     var src = $('src-dem');
     if (src && dem && dem.id !== 'mapterhorn') {
       clear(src); src.appendChild(document.createTextNode('Gelände in 3D: '));
@@ -7952,12 +8120,33 @@ window.ALPINAV_CONFIG = {
       d.addEventListener('change', secNotes); d.addEventListener('input', secNotes);
     });
     ['overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil', 'trails', 'wxlive'].forEach(function (n) { L.on(n, secNotes); });
-    L.onApp(function () { setTimeout(secNotes, 0); setTimeout(secNotes, 1500); });
+    L.onApp(function () { setTimeout(secNotes, 0); setTimeout(secNotes, 1500); watchRows(); });
   }
   function openSection(id) {
     var d = document.querySelector('details.sec[data-sec="' + id + '"]');
     if (d && !d.open) d.open = true;
     return d;
+  }
+  /* ---------- Jede Schalterzeile mit ihrem Zeichen: aus data-ic an der Zeile, sonst nach dem Schalter. Zeilen, die schon ein
+   * Zeichen der Karte tragen (Markierungen, Farben der Lufträume, Hütten, Wegkategorien), bleiben, wie sie sind. ---------- */
+  var ROW_IC = { 'trails-hike': 'sign', 'trails-ferrata': 'ladder', 'huts-on': 'hut', 'gps-on': 'nav', 'gps-trail': 'track', 'webcams-on': 'cam',
+    'wx3d-on': 'cube', 'wx3d-fog': 'fog', 'wx3d-clouds': 'cloud', 'wx3d-rain': 'rain', 'wxlive-turb': 'turb', 'as3d-on': 'cyl',
+    'wx-l-ap': 'sock', 'wx-l-radar': 'radar', 'wx-l-obs': 'thermo', 'wx-l-wind': 'wind', 'plan-wind': 'wind', veil: 'globe' };
+  var OV_IC = { ctr: 'cyl', tma: 'cyl', cta: 'cyl', fiz: 'cyl', glp: 'peak', heli: 'heli' };
+  function rowIcons() {
+    Array.prototype.forEach.call(document.querySelectorAll('.checks > label:not([data-rk])'), function (lb) {
+      lb.setAttribute('data-rk', '1');
+      var input = lb.querySelector('input[type="checkbox"]');
+      if (!input || lb.querySelector('.ico, .swatch, .hut-badge, .hk-sw, .rk')) return;
+      var name = lb.getAttribute('data-ic') || ROW_IC[input.id] || OV_IC[input.getAttribute('data-ov')] || '';
+      if (name) lb.insertBefore(el('span', { class: 'rk', 'aria-hidden': 'true' }, [L.icon(name)]), input.nextSibling);
+    });
+  }
+  function watchRows() {
+    rowIcons();
+    var panel = $('panel'), t = null;
+    if (!panel || typeof MutationObserver !== 'function') return;
+    new MutationObserver(function () { if (!t) t = setTimeout(function () { t = null; rowIcons(); }, 30); }).observe(panel, { childList: true, subtree: true });
   }
   /* ---------- Disclaimer: Herkunft und Grenzen aller Angaben an einem Ort, nach Thema sortiert ----------
    * In der Oberfläche stehen keine langen Erklärungen zu Modellen und Quellen mehr, nur ein Knopf «Hinweise» (hintLink). Jedes Element
@@ -11387,7 +11576,8 @@ window.ALPINAV_CONFIG = {
     b.pick.hidden = !(prefs.source === 'serial' && serialOk());
     b.hint.textContent = prefs.source === 'serial'
       ? (serialOk() ? 'Empfänger mit NMEA-Daten über USB oder Bluetooth. Die Geschwindigkeit des Anschlusses findet die App selber.' : 'Dieser Browser kann keinen seriellen Anschluss lesen (das geht mit Chrome oder Edge). Ein mit dem Handy gekoppelter Empfänger liefert seine Position über «Gerät».')
-      : 'Standort von Handy, Tablet oder Rechner. Ein gekoppelter GPS-Empfänger, den das Gerät als Standortquelle nutzt, wird so ebenfalls verwendet.';
+      : '';          // Gerät: nichts zu erklären (mehr dazu im Disclaimer)
+    b.hint.hidden = !b.hint.textContent;
   }
   function cycle() {
     if (!prefs.on || S.status === 'off' || S.status === 'denied' || S.status === 'error') { S.follow = 'center'; start(true); return; }
@@ -11417,8 +11607,8 @@ window.ALPINAV_CONFIG = {
     var pick = el('button', { type: 'button', class: 'btn', id: 'gps-pick', text: 'Empfänger wählen …' });
     var st = el('p', { id: 'gps-state', class: 'small muted', style: 'margin:8px 0 0' }), hint = el('p', { class: 'small muted', style: 'margin:6px 0 0' });
     host.appendChild(el('div', { class: 'checks' }, [
-      el('label', { class: 'check' }, [on, el('span', { text: 'Eigene Position dauernd anzeigen' })]),
-      el('label', { class: 'check' }, [trail, el('span', { text: 'Spur der letzten 30 Minuten zeichnen' })])]));
+      el('label', { class: 'check' }, [on, el('span', { text: 'Eigene Position anzeigen' })]),
+      el('label', { class: 'check' }, [trail, el('span', { text: 'Spur der letzten 30 Minuten' })])]));
     host.appendChild(el('div', { class: 'slider' }, [el('span', { text: 'Quelle' }), seg]));
     host.appendChild(el('div', { class: 'row', style: 'margin-top:8px' }, [pick]));
     host.appendChild(st); host.appendChild(hint);
@@ -12333,7 +12523,7 @@ window.ALPINAV_CONFIG = {
     ui.on.checked = prefs.on;
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Webcams.' : !prefs.on ? '' : state === 'loading' ? 'Die Liste der Webcams wird geladen …' : state === 'error' ? error :
-      state === 'ready' ? int(cams.length) + ' Webcams' + rsText(stateOf().roundshot) + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : '.') + ' Sichtbar ab einer mittleren Zoomstufe; ein Klick auf das Kamerasymbol öffnet die Webcam.' + (error ? ' ' + error : '') : '';
+      state === 'ready' ? int(cams.length) + ' Webcams' + rsText(stateOf().roundshot) + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : '.') + (error ? ' ' + error : '') : '';
     ui.reload.hidden = !usable() || !prefs.on || state === 'loading' || state === 'idle';
   }
   function buildUi() {
@@ -12443,9 +12633,9 @@ window.ALPINAV_CONFIG = {
 
   /* Die drei Kategorien der Wanderwege, wie die Wegweiser sie zeigen, mit der ungefähren Stufe der SAC-Wanderskala */
   var KINDS = [
-    { id: 'hiking', name: 'Wanderweg', marks: 'gelb', sac: 'T1', color: '#f2b100', layer: 'trails-vt-hiking' },
-    { id: 'mountain_hiking', name: 'Bergwanderweg', marks: 'weiss-rot-weiss', sac: 'T2 bis T3', color: '#d71f2e', layer: 'trails-vt-mountain' },
-    { id: 'alpine_hiking', name: 'Alpinwanderweg', marks: 'weiss-blau-weiss', sac: 'T4 bis T6', color: '#1f56c9', layer: 'trails-vt-alpine' }
+    { id: 'hiking', name: 'Wanderweg', marks: 'gelb', sac: 'T1', color: '#f2b100', ink: '#7a5300', layer: 'trails-vt-hiking' },
+    { id: 'mountain_hiking', name: 'Bergwanderweg', marks: 'weiss-rot-weiss', sac: 'T2 bis T3', color: '#d71f2e', ink: '#a8101c', layer: 'trails-vt-mountain' },
+    { id: 'alpine_hiking', name: 'Alpinwanderweg', marks: 'weiss-blau-weiss', sac: 'T4 bis T6', color: '#1f56c9', ink: '#1a44a8', layer: 'trails-vt-alpine' }
   ];
   var KIND = {};
   KINDS.forEach(function (k, i) { k.rank = i; KIND[k.id] = k; });
@@ -12924,7 +13114,6 @@ window.ALPINAV_CONFIG = {
     return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
   }
   function kmText(km) { return km < 1 ? L.int(Math.round(km * 100) * 10) + ' m' : L.dec(km, km < 10 ? 1 : 0) + ' km'; }
-  function kindText(id) { var k = KIND[id]; return k ? k.name + ' (' + k.marks + ')' : 'Wanderweg'; }
 
   /* ---------- Was es zu einem Abschnitt sonst zu wissen gibt: Namen, Sperrungen, Saison, Gefahren, Fotos ----------
    * Hier nur das Rechnen und Lesen der Antworten; die Abfragen selbst stehen weiter unten bei der Anzeige. */
@@ -13139,7 +13328,7 @@ window.ALPINAV_CONFIG = {
   var FIND = 'https://api3.geo.admin.ch/rest/services/ech/MapServer/find?layer=ch.astra.wanderland&searchField=chmobil_title&returnGeometry=false&contains=true&searchText=';
   var FEATURE = 'https://api3.geo.admin.ch/rest/services/ech/MapServer/ch.astra.wanderland/';
   var REG = 'KlokanTech Noto Sans Regular', BOLD = 'KlokanTech Noto Sans Bold', WALK = '#0E7C86';
-  var KEEP_MS = 7 * 24 * 3600000, VERSION = 1, VT_FROM = 10, RASTER_FROM = 9, FERRATA_FROM = 7.5, PLAN_MAX_TILES = 30;
+  var KEEP_MS = 7 * 24 * 3600000, VERSION = 1, VT_FROM = 10, RASTER_FROM = 9, FERRATA_FROM = 7.5, PLAN_MAX_TILES = 30, NAME_FROM = 12.5, KIND_LBL_FROM = 13.5, FERRATA_LBL_FROM = 9.5;
   var EMPTY = { type: 'FeatureCollection', features: [] };
   var saved = store.get('trails', {}) || {};
   // zu Fuss sind Wanderwege und Klettersteige an, bis man sie ausschaltet; in der Luft zeigt die Karte sie ohnehin nicht
@@ -13183,23 +13372,41 @@ window.ALPINAV_CONFIG = {
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.95, 'line-width': widths(8, 11.5, 17), 'line-blur': 1.2 } }, under);
     // Rand: gelbe Wanderwege mit dunklem Saum, Berg- und Alpinwanderwege weiss eingefasst wie ihre Zeichen (weiss-rot-weiss, weiss-blau-weiss)
     map.addLayer(Object.assign({}, base, { id: 'trails-vt-casing', filter: vtFilter(kindsOn()), layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': ['match', ['get', 'sac_scale'], 'hiking', 'rgba(110,72,0,0.62)', 'rgba(255,255,255,0.97)'], 'line-width': widths(3, 5.4, 9), 'line-opacity': fade } }), under);
+      paint: { 'line-color': ['match', ['get', 'sac_scale'], 'hiking', 'rgba(110,72,0,0.66)', 'rgba(255,255,255,0.97)'], 'line-width': widths(3.3, 6, 10), 'line-opacity': fade } }), under);
     KINDS.forEach(function (k) {
       map.addLayer(Object.assign({}, base, { id: k.layer, filter: vtFilter([k.id]),
         layout: { 'line-join': 'round', 'line-cap': k.id === 'alpine_hiking' ? 'butt' : 'round' },
-        paint: Object.assign({ 'line-color': k.color, 'line-width': widths(1.6, 3, 5.2), 'line-opacity': fade }, k.id === 'alpine_hiking' ? { 'line-dasharray': [2.2, 1.3] } : {}) }), under);
+        paint: Object.assign({ 'line-color': k.color, 'line-width': widths(1.8, 3.3, 5.8), 'line-opacity': fade }, k.id === 'alpine_hiking' ? { 'line-dasharray': [2.2, 1.3] } : {}) }), under);
       if (app.extraHit) app.extraHit.push(k.layer);
     });
+    addLabels(src);
     return true;
+  }
+  /* Beschriftung längs der Wege, neben der Linie: der Name, wo swisstopo einen kennt, aus der Nähe sonst die Kategorie in ihrer Farbe.
+   * Die Namen haben Vorrang vor den Kategorien, die Ortsnamen vor beiden. Die Schrift steht aufrecht, auch in geneigter Ansicht. */
+  var LBL = { 'symbol-placement': 'line', 'text-max-angle': 34, 'text-padding': 4, 'text-offset': [0, -0.95], 'text-letter-spacing': 0.03,
+    'text-rotation-alignment': 'map', 'text-pitch-alignment': 'viewport' };
+  function kindLabel() { return ['match', ['get', 'sac_scale']].concat(KINDS.reduce(function (a, k) { return a.concat([k.id, k.name]); }, []), ['']); }
+  function kindInk() { return ['match', ['get', 'sac_scale']].concat(KINDS.reduce(function (a, k) { return a.concat([k.id, k.ink]); }, []), ['#3b2a14']); }
+  function nameFilter() { return ['all', ['match', ['get', 'class'], ['path', 'track', 'trail', 'footway'], true, false], ['has', 'name']]; }
+  function addLabels(src) {
+    var under = symbolsUnder();
+    map.addLayer({ id: 'trails-vt-kind-lbl', type: 'symbol', source: src, 'source-layer': 'transportation', minzoom: KIND_LBL_FROM, filter: vtFilter(kindsOn()),
+      layout: Object.assign({}, LBL, { 'symbol-spacing': 460, 'text-field': kindLabel(), 'text-font': [REG], 'text-size': ['interpolate', ['linear'], ['zoom'], KIND_LBL_FROM, 11, 16, 12.5] }),
+      paint: { 'text-color': kindInk(), 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6, 'text-halo-blur': 0.3 } }, under);
+    map.addLayer({ id: 'trails-vt-name', type: 'symbol', source: src, 'source-layer': 'transportation_name', minzoom: NAME_FROM, filter: nameFilter(),
+      layout: Object.assign({}, LBL, { 'symbol-spacing': 320, 'text-field': ['get', 'name'], 'text-font': [BOLD], 'text-size': ['interpolate', ['linear'], ['zoom'], NAME_FROM, 11, 16, 13.5] }),
+      paint: { 'text-color': '#3b2a14', 'text-halo-color': 'rgba(255,255,255,0.96)', 'text-halo-width': 1.7, 'text-halo-blur': 0.3 } }, under);
   }
   function vtVisibility() {
     if (!map.getLayer('trails-vt-casing')) return;
     var on = prefs.hike && !raster(), ids = kindsOn();
-    ['trails-vt-casing', 'trails-vt-shadow'].forEach(function (id) {
+    ['trails-vt-casing', 'trails-vt-shadow', 'trails-vt-kind-lbl'].forEach(function (id) {
       if (!map.getLayer(id)) return;
       map.setFilter(id, vtFilter(ids));
       map.setLayoutProperty(id, 'visibility', on && ids.length ? 'visible' : 'none');
     });
+    if (map.getLayer('trails-vt-name')) map.setLayoutProperty('trails-vt-name', 'visibility', on && ids.length ? 'visible' : 'none');
     if (!on) hoverTrail(null);
     KINDS.forEach(function (k) { map.setLayoutProperty(k.layer, 'visibility', on && prefs.kinds[k.id] ? 'visible' : 'none'); });
   }
@@ -13352,22 +13559,6 @@ window.ALPINAV_CONFIG = {
     var a = nearName(pts[0][0], pts[0][1], 1.2), b = nearName(pts[pts.length - 1][0], pts[pts.length - 1][1], 1.2);
     return a && b && a !== b ? [a, b] : null;
   }
-  function factRows(m, kind, extra) {
-    var rows = [];
-    if (kind) rows.push(['Kategorie', kindText(kind)], ['Schwierigkeit', 'SAC-Wanderskala ' + KIND[kind].sac]);
-    rows.push(['Länge', kmText(m ? m.km : 0)]);
-    if (m && m.up !== null) {
-      rows.push(['Aufstieg / Abstieg', L.int(m.up) + ' m / ' + L.int(m.down) + ' m']);
-      rows.push(['Höchster Punkt', app.elevBoth(m.max)]);
-      rows.push(['Tiefster Punkt', app.elevBoth(m.min)]);
-      rows.push(['Wanderzeit', hoursText(m.hours) + (Math.abs(m.back - m.hours) >= 5 / 60 ? ', in der Gegenrichtung ' + hoursText(m.back) : '')]);
-    } else if (extra) rows.push(['Höhenmeter', extra]);
-    return rows;
-  }
-  function fillRows(dl, rows) {
-    L.clear(dl);
-    rows.forEach(function (r) { if (r && r[1]) { dl.appendChild(el('dt', { text: r[0] })); dl.appendChild(el('dd', { text: r[1] })); } });
-  }
   /* Höhenprofil als kleine Grafik, Beschriftung darunter als Text */
   function profileNode(m, cls) {
     if (!m || !m.profile) return null;
@@ -13434,27 +13625,59 @@ window.ALPINAV_CONFIG = {
     if (ends) return ends[0] + ' – ' + ends[1];
     return KIND[I.sec.kind].name + (I.near ? ' bei ' + I.near : '');
   }
-  function sectionRows(I, extra) {
-    var o = I.osm, r = I.routes, rows = [], title = sectionTitle(I), ends = endsOf(I);
-    var named = !!((o && (o.name || o.routes.length)) || (r && r.length));
-    if (named) rows.push(ends ? ['Verlauf', ends[0] + ' – ' + ends[1]] : ['Lage', I.near ? 'bei ' + I.near : '']);
-    if (r && r.length) {
-      var first = r[0].title === title ? 'Wanderland Schweiz' + (r[0].nr ? ', Route ' + r[0].nr : '') : (r[0].nr ? r[0].nr + ' ' : '') + r[0].title;
-      rows.push(['Wanderroute', first + (r.length > 1 ? ' und ' + (r.length - 1) + ' weitere' : '')]);
-    } else if (o && o.routes.length && o.routes[0].name !== title) rows.push(['Wanderroute', o.routes[0].name + (o.routes.length > 1 ? ' und ' + (o.routes.length - 1) + ' weitere' : '')]);
-    rows.push(['Schwierigkeit', o && o.sacText ? 'SAC-Wanderskala ' + o.sacText + ' (laut OpenStreetMap)' : 'SAC-Wanderskala ' + KIND[I.sec.kind].sac]);
-    return rows.concat(factRows(I.m || { km: I.sec.km, up: null }, null, extra));
-  }
   /* Ein Kasten im Fenster: Überschrift und Zeilen. cls 'warn': hervorgehoben */
+  var BOX_IC = { closed: 'check', season: 'flake', hazard: 'warn', routes: 'sign2', photos: 'photo' };
   function infoBox(id) { return el('div', { class: 'tinfo', 'data-box': id, hidden: '' }); }
   function setBox(box, head, lines, cls) {
     L.clear(box);
     box.className = 'tinfo' + (cls ? ' ' + cls : '');
-    var kids = (lines || []).filter(Boolean);
+    var kids = (lines || []).filter(Boolean), ic = cls === 'warn' ? 'warn' : BOX_IC[box.getAttribute('data-box')];
     box.hidden = !kids.length;
     if (!kids.length) return;
-    if (head) box.appendChild(el('div', { class: 'kind', text: head }));
+    if (head) box.appendChild(el('div', { class: 'kind' }, [ic && L.icon ? L.icon(ic) : null, el('span', { text: head })]));
     kids.forEach(function (k) { box.appendChild(typeof k === 'string' ? el('p', { text: k }) : k); });
+  }
+  /* Kopf und Kennzahlen im Fenster eines Wegs: das Zeichen der Kategorie mit der Schwierigkeit, darunter Verlauf und Wanderrouten,
+   * dann Länge, Zeit und Höhen als Kacheln mit Symbol */
+  function sacShort(I) {
+    var o = I.osm;
+    if (o && o.sac) return o.sac[0] === o.sac[1] ? 'T' + o.sac[0] : 'T' + o.sac[0] + '–T' + o.sac[1];
+    return KIND[I.sec.kind].sac.replace(' bis ', '–');
+  }
+  function kindHead(box, kind, sac) {
+    var k = KIND[kind] || KINDS[0];
+    L.clear(box);
+    box.appendChild(el('i', { class: 'hk-sw hk-' + k.id, role: 'img', 'aria-label': 'Zeichen ' + k.marks, title: 'Signalisation ' + k.marks }));
+    box.appendChild(el('span', { text: k.name }));
+    if (sac) box.appendChild(el('span', { class: 'tsac', title: 'Schwierigkeit nach der SAC-Wanderskala', text: sac }));
+  }
+  function subOf(I) {
+    var r = I.routes || [], o = I.osm, title = sectionTitle(I), ends = endsOf(I), out = [], chips = [];
+    var where = ends ? ends[0] + ' – ' + ends[1] : I.near ? 'bei ' + I.near : '';
+    if (where && where !== title) out.push(el('span', { class: 'tway' }, [L.icon ? L.icon('sign2') : null, el('span', { text: where })]));
+    if (r.length) r.slice(0, 2).forEach(function (x) {
+      chips.push(el('span', { class: 'troute-chip', title: 'Wanderland Schweiz: ' + (x.nr ? 'Route ' + x.nr + ', ' : '') + x.title }, [x.nr ? el('b', { text: x.nr }) : null, x.title === title && x.nr ? null : el('span', { text: x.title })]));
+    });
+    else if (o && o.routes.length && o.routes[0].name !== title) chips.push(el('span', { class: 'troute-chip osm', title: 'Wanderroute laut OpenStreetMap' }, [el('span', { text: o.routes[0].name })]));
+    var more = r.length ? r.length - 2 : o ? o.routes.length - 1 : 0;
+    if (more > 0 && chips.length) chips.push(el('span', { class: 'troute-chip more', title: 'Alle Routen stehen weiter unten', text: '+' + more }));
+    if (chips.length) out.push(el('span', { class: 'troutes' }, chips));
+    return out;
+  }
+  function statsOf(I) {
+    var m = I.m, box = el('div', { class: 'tstats' });
+    var tile = function (ic, k, v, sub, cls) {
+      box.appendChild(el('div', { class: 'tstat' + (cls ? ' ' + cls : '') }, [L.icon ? L.icon(ic) : null, el('span', { class: 'tk', text: k }), el('b', { text: v }), sub ? el('small', { text: sub }) : null]));
+    };
+    tile('len', 'Länge', kmText(m ? m.km : I.sec.km));
+    if (m && m.up !== null) {
+      tile('time', 'Wanderzeit', hoursText(m.hours), Math.abs(m.back - m.hours) >= 5 / 60 ? 'zurück ' + hoursText(m.back) : 'ohne Pausen');
+      tile('asc', 'Aufstieg', L.int(m.up) + ' m');
+      tile('desc', 'Abstieg', L.int(m.down) + ' m');
+      tile('peak', 'Höchster Punkt', L.int(m.max) + ' m');
+      tile('low', 'Tiefster Punkt', L.int(m.min) + ' m');
+    } else tile('time', 'Wanderzeit', m ? '–' : '…', m ? 'Gelände nicht verfügbar' : 'wird berechnet', 'wait');
+    return box;
   }
   function seasonLines(I) {
     var m = I.m, out = [];
@@ -13466,7 +13689,7 @@ window.ALPINAV_CONFIG = {
     return out;
   }
   function hazardLines(I) {
-    var o = I.osm, out = [DEMANDS[I.sec.kind] || ''];
+    var o = I.osm, out = [el('p', { class: 'tsacline' }, [el('b', { text: 'SAC-Wanderskala ' + (o && o.sacText ? o.sacText : KIND[I.sec.kind].sac) }), o && o.sacText ? ' (laut OpenStreetMap)' : ' (für die Kategorie)']), DEMANDS[I.sec.kind] || ''];
     if (o) {
       var bits = o.marks.concat(o.hazards);
       if (bits.length) out.push('Laut OpenStreetMap auf diesem Abschnitt: ' + bits.join(', ') + '.');
@@ -13528,21 +13751,27 @@ window.ALPINAV_CONFIG = {
     var I = { sec: sec, at: at, m: null, ends: endNames(sec.pts), near: nearName(at.lng, at.lat), routes: null, osm: null, closures: null, photos: null, snow: null, state: {} };
     sel = { sec: sec, at: at, m: null, info: I };
     showSel(sec.pts);
-    var node = app.popNode(kindText(sec.kind), sectionTitle(I), sectionRows(I, 'werden berechnet …'),
-      'Abschnitt bis zur nächsten Verzweigung, Zeit ohne Pausen. ');
+    var node = app.popNode('', sectionTitle(I), [], 'Abschnitt bis zur nächsten Verzweigung, Zeit ohne Pausen. ');
     if (app.hintLink) node.querySelector('.src').appendChild(app.hintLink('wandern'));
-    node.classList.add('pop-trail');
-    var h4 = node.querySelector('h4'), dl = node.querySelector('dl'), extra = node.querySelector('.pop-extra'), acts = node.querySelector('.pop-actions');
-    var box = { closed: infoBox('closed'), season: infoBox('season'), hazard: infoBox('hazard'), routes: infoBox('routes'), photos: infoBox('photos') }, prof = el('div', { class: 'tprof' });
+    node.classList.add('pop-trail', 'tk-' + sec.kind);
+    var kindBox = node.querySelector('.kind'), h4 = node.querySelector('h4'), dl = node.querySelector('dl'), extra = node.querySelector('.pop-extra'), acts = node.querySelector('.pop-actions');
+    // Kopf: Zeichen, Name, Verlauf und Routen; darunter die Kacheln und gleich das Profil, dann die Kästen
+    var sub = el('div', { class: 'pop-sub' }), stats = el('div', { class: 'tstats-box' }), prof = el('div', { class: 'tprof' });
+    node.insertBefore(sub, dl); dl.parentNode.replaceChild(stats, dl); node.insertBefore(prof, node.querySelector('.src'));
+    var box = { closed: infoBox('closed'), season: infoBox('season'), hazard: infoBox('hazard'), routes: infoBox('routes'), photos: infoBox('photos') };
     ['closed', 'season', 'hazard', 'routes', 'photos'].forEach(function (k) { extra.appendChild(box[k]); });
-    extra.appendChild(prof);
-    var bA = el('button', { type: 'button', class: 'btn', text: 'Start hier' }), bB = el('button', { type: 'button', class: 'btn', text: 'Ziel hier' });
+    var bA = el('button', { type: 'button', class: 'btn btn-a', text: 'Start hier' }), bB = el('button', { type: 'button', class: 'btn btn-b', text: 'Ziel hier' });
     bA.addEventListener('click', function () { planEnd('a', at); app.closePopup(); });
     bB.addEventListener('click', function () { planEnd('b', at); app.closePopup(); });
     acts.appendChild(bA); acts.appendChild(bB);
     var live = function () { return my === selSeq && node.isConnected; };
     var done = function (what, ok) { I.state[what] = ok ? 'ok' : 'fail'; L.emit('trails', 'info-' + what, ok); };
-    var facts = function () { h4.textContent = sectionTitle(I); fillRows(dl, sectionRows(I, I.m ? (I.m.up === null ? 'Gelände nicht verfügbar' : '') : 'werden berechnet …')); };
+    var facts = function () {
+      h4.textContent = sectionTitle(I); kindHead(kindBox, sec.kind, sacShort(I));
+      L.clear(sub); subOf(I).forEach(function (n) { sub.appendChild(n); }); sub.hidden = !sub.firstChild;
+      L.clear(stats); stats.appendChild(statsOf(I));
+    };
+    facts();
     setBox(box.hazard, 'Anforderungen und Gefahren', hazardLines(I));
     setBox(box.closed, '', [el('p', { class: 'muted', text: 'Sperrungen werden abgefragt …' })]);
     // die Auskunft steht am Rand statt am Ort des Klicks: so bleibt der Weg frei, und die Karte rückt ihn in die Mitte daneben
@@ -13557,7 +13786,7 @@ window.ALPINAV_CONFIG = {
       if (m.start !== null && m.end !== null && m.start > m.end) { m = reverseMeasure(m); sec.pts.reverse(); if (I.ends) I.ends.reverse(); }          // vom tieferen Ende aus gesehen
       sel.m = I.m = m;
       facts();
-      if (m.up !== null) { var f = profileNode(m); if (f) prof.appendChild(f); }
+      if (m.up !== null) { var f = profileNode(m, 'big'); if (f) prof.appendChild(f); }
       setBox(box.season, 'Saison', seasonLines(I));
       L.emit('trails', 'measured', true);
       if (m.max === null) return;
@@ -13574,7 +13803,7 @@ window.ALPINAV_CONFIG = {
         if (!live()) return;
         I.closures = closuresOf(res);
         if (I.closures.length) setBox(box.closed, I.closures.some(function (c) { return c.closed; }) ? 'Sperrung gemeldet' : 'Umleitung gemeldet', closureLines(I.closures), 'warn');
-        else setBox(box.closed, '', [el('p', { class: 'muted', text: 'Keine Sperrung oder Umleitung gemeldet (SchweizMobil und Kantone, Stand ' + L.localClock(Date.now()) + ' Uhr).' })]);
+        else setBox(box.closed, '', [el('p', { class: 'tok' }, [L.icon ? L.icon('check') : null, el('span', { text: 'Keine Sperrung oder Umleitung gemeldet (SchweizMobil und Kantone, Stand ' + L.localClock(Date.now()) + ' Uhr).' })])]);
         done('closed', true);
       }, function () { if (!live()) return; setBox(box.closed, '', [el('p', { class: 'muted', text: 'Ob eine Sperrung gemeldet ist, lässt sich im Moment nicht abfragen.' })]); done('closed', false); });
     } else setBox(box.closed, '', []);
@@ -13793,11 +14022,34 @@ window.ALPINAV_CONFIG = {
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.2, 12, 5.6, 15, 8.4] } }, before());
     map.addLayer({ id: 'ferrata-line', type: 'line', source: 'ferrata', minzoom: FERRATA_FROM, layout: { 'line-join': 'round', 'line-cap': 'butt' },
       paint: { 'line-color': '#c2410c', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.7, 12, 3.2, 15, 4.8], 'line-dasharray': [1.5, 0.9] } }, before());
+    // Zeichen und Name: zuoberst im Stapel, damit Gipfel und Orte den Namen nicht verdrängen; der Name sucht sich Platz um das Zeichen
     map.addLayer({ id: 'ferrata-sym', type: 'symbol', source: 'ferrata-pt', minzoom: FERRATA_FROM,
       layout: { 'icon-image': 'ferrata', 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.5, 0.66, 11, 0.9, 14, 1.06], 'icon-padding': 2, 'symbol-sort-key': ['get', 'pri'],
-        'text-field': ['step', ['zoom'], '', 10.5, ['get', 'label']], 'text-font': [REG], 'text-size': 11.5, 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
-      paint: { 'text-color': '#8a2c06', 'text-halo-color': 'rgba(255,255,255,0.94)', 'text-halo-width': 1.5 } }, symbolsUnder());          // über den Körpern in 3D, unter den Markierungen
+        'icon-allow-overlap': true,
+        'text-field': ['step', ['zoom'], '', FERRATA_LBL_FROM, ['get', 'label']], 'text-font': [BOLD], 'text-size': ['interpolate', ['linear'], ['zoom'], FERRATA_LBL_FROM, 10.5, 14, 12.5],
+        'text-variable-anchor': ['top', 'bottom', 'right', 'left'], 'text-radial-offset': 1.15, 'text-justify': 'auto', 'text-optional': true, 'text-max-width': 10, 'text-padding': 3 },
+      paint: { 'text-color': '#9a3412', 'text-halo-color': 'rgba(255,255,255,0.96)', 'text-halo-width': 1.7, 'text-halo-blur': 0.3 } });
     if (app.extraHit) { app.extraHit.push('ferrata-sym'); app.extraHit.push('ferrata-line'); }
+    addFerrataVt();
+  }
+  /* Ersatz, solange OpenStreetMap nicht antwortet: die Klettersteige aus den Vektordaten von swisstopo, mit ihrem Namen längs der Linie
+   * (ohne Schwierigkeit, die kennt nur OpenStreetMap) */
+  function addFerrataVt() {
+    var src = app.swisstopoVt ? app.swisstopoVt() : null;
+    if (!src || map.getLayer('ferrata-vt-line')) return;
+    var vis = { visibility: 'none' };
+    map.addLayer({ id: 'ferrata-vt-casing', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 11, filter: ['==', ['get', 'class'], 'via_ferrata'],
+      layout: Object.assign({ 'line-join': 'round', 'line-cap': 'round' }, vis), paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4.4, 15, 8.4] } }, before());
+    map.addLayer({ id: 'ferrata-vt-line', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 11, filter: ['==', ['get', 'class'], 'via_ferrata'],
+      layout: Object.assign({ 'line-join': 'round', 'line-cap': 'butt' }, vis), paint: { 'line-color': '#c2410c', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.4, 15, 4.8], 'line-dasharray': [1.5, 0.9] } }, before());
+    map.addLayer({ id: 'ferrata-vt-name', type: 'symbol', source: src, 'source-layer': 'transportation_name', minzoom: 12.5,
+      filter: ['all', ['==', ['get', 'class'], 'via_ferrata'], ['has', 'name']],
+      layout: Object.assign({}, LBL, vis, { 'symbol-spacing': 300, 'text-field': ['get', 'name'], 'text-font': [BOLD], 'text-size': 12 }),
+      paint: { 'text-color': '#9a3412', 'text-halo-color': 'rgba(255,255,255,0.96)', 'text-halo-width': 1.7 } });
+  }
+  function ferrataVtVisibility() {
+    var on = prefs.ferrata && foot() && state === 'error' && !vtFailed();
+    ['ferrata-vt-casing', 'ferrata-vt-line', 'ferrata-vt-name'].forEach(function (id) { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); });
   }
   function openFerrata(f, lngLat) {
     if (!f) return;
@@ -13918,6 +14170,7 @@ window.ALPINAV_CONFIG = {
     if ((prefs.ferrata && f) || map.getSource('ferrata')) {
       addFerrata();
       map.getSource('ferrata').setData(lineData()); map.getSource('ferrata-pt').setData(pointData());
+      ferrataVtVisibility();
     }
     hikeHint();
   }
@@ -13949,7 +14202,7 @@ window.ALPINAV_CONFIG = {
         else if (map && map.getZoom() < VT_FROM) lines.push('Die Wanderwege erscheinen beim Heranzoomen.');
         else lines.push('Einen Weg antippen zeigt Länge, Höhenmeter und Wanderzeit.');
       }
-      if (prefs.ferrata) lines.push(state === 'loading' ? 'Die Klettersteige werden geladen …' : state === 'error' ? error : state === 'ready' ? list.length + ' Klettersteige, Stand ' + L.localDay(loadedAt) + '.' + (error ? ' ' + error : '') : '');
+      if (prefs.ferrata) lines.push(state === 'loading' ? 'Die Klettersteige werden geladen …' : state === 'error' ? error : state === 'ready' ? list.length + ' Klettersteige, Stand ' + L.localDay(loadedAt) + (error ? ' ' + error : '') : '');
       if (!prefs.hike && !prefs.ferrata) lines.push('Beide Ebenen sind ausgeschaltet. Einzelne Wanderrouten und Klettersteige findet auch das Suchfeld.');
     }
     ui.note.className = 'small ' + (state === 'error' && prefs.ferrata ? 'bad' : 'muted');
@@ -13974,20 +14227,21 @@ window.ALPINAV_CONFIG = {
       el('label', { title: 'Klettersteige aus OpenStreetMap, mit Schwierigkeit, wo sie erfasst ist' }, [ui.ferrata, el('span', { text: 'Klettersteige' })])
     ]));
     ui.kinds = {};
-    ui.kindBox = el('fieldset', { class: 'hike-kinds' }, [el('legend', { class: 'small', text: 'Kategorien auf der Karte und beim Planen' })]);
+    var kinds = el('div', { class: 'checks hike-kinds', role: 'group', 'aria-label': 'Kategorien auf der Karte und beim Planen' });
+    ui.kindBox = el('div', { class: 'hike-kinds-wrap' }, [el('p', { class: 'grp-cap', text: 'Kategorien auf der Karte und beim Planen' }), kinds]);
     KINDS.forEach(function (k) {
       var box = el('input', { type: 'checkbox', id: 'trails-kind-' + k.id, 'data-kind': k.id });
       ui.kinds[k.id] = box;
       box.addEventListener('change', function () { setKind(k.id, box.checked); });
-      ui.kindBox.appendChild(el('label', { class: 'hk-row' }, [box, el('i', { class: 'hk-sw hk-' + k.id, 'aria-hidden': 'true' }),
-        el('span', { class: 'hk-t' }, [el('b', { text: k.name }), el('small', { text: k.marks + ', ' + k.sac })])]));
+      kinds.appendChild(el('label', { class: 'hk-row' }, [box, el('i', { class: 'hk-sw hk-' + k.id, 'aria-hidden': 'true' }),
+        el('span', { class: 'hk-t' }, [el('b', { text: k.name }), el('small', { text: k.marks + ' · ' + k.sac })])]));
     });
     host.appendChild(ui.kindBox);
     ui.routeName = el('b'); ui.routeSub = el('small');
     ui.routeShow = el('button', { type: 'button', class: 'btn', text: 'Zeigen' }); ui.routeHide = el('button', { type: 'button', class: 'btn ghost', text: 'Ausblenden' });
     ui.route = el('div', { class: 'trail-route', hidden: '' }, [el('div', { class: 'tr-text' }, [ui.routeName, ui.routeSub]), ui.routeShow, ui.routeHide]);
     host.appendChild(ui.route);
-    ui.note = el('p', { class: 'small muted', style: 'margin:8px 0 0' });
+    ui.note = el('p', { id: 'trails-note', class: 'small muted', style: 'margin:8px 0 0' });
     host.appendChild(ui.note);
     ui.hike.addEventListener('change', function () { setOn('hike', ui.hike.checked); });
     ui.ferrata.addEventListener('change', function () { setOn('ferrata', ui.ferrata.checked); });
@@ -15121,7 +15375,18 @@ window.AlpiHutsData = {"v":1,"at":"2026-12-08","n":895,"elements":[
   var ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
   var REG = 'KlokanTech Noto Sans Regular', KEEP_MS = 7 * 24 * 3600000, VERSION = 2, FROM = 8.5;
   var saved = store.get('huts', {}) || {};
-  var prefs = { on: saved.on !== false };
+  /* Drei Gruppen mit ihrer Farbe, auf der Karte, in der Liste und im Fenster gleich: SAC rot, andere Hütten braun, Biwaks grau */
+  var CATS = [
+    { id: 'sac', name: 'SAC-Hütten', one: 'SAC-Hütte', color: '#c8102e', note: 'Hütten des Schweizer Alpen-Clubs' },
+    { id: 'other', name: 'Berghütten', one: 'Berghütte', color: '#8a5a2b', note: 'Hütten anderer Vereine und Private' },
+    { id: 'biwak', name: 'Biwaks', one: 'Biwak', color: '#475569', note: 'Unbewartete Unterstände' }
+  ];
+  var CAT = {};
+  CATS.forEach(function (c) { CAT[c.id] = c; });
+  function catOf(h) { return h.kind === 'Biwak' ? 'biwak' : h.sac ? 'sac' : 'other'; }
+  var prefs = { on: saved.on !== false, cats: {} };
+  CATS.forEach(function (c) { prefs.cats[c.id] = !(saved.cats && saved.cats[c.id] === false); });
+  function shown(h) { return prefs.cats[catOf(h)] !== false; }
   var app = null, map = null, ui = {}, list = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, loading = null, source = '';
 
   function usable() { return !!app && !app.artifact; }
@@ -15187,15 +15452,15 @@ window.AlpiHutsData = {"v":1,"at":"2026-12-08","n":895,"elements":[
         x.fillStyle = fill; x.fillRect(11.6, 14.6, 2.8, 3.8);
       });
     };
-    if (!map.hasImage('hut-sac')) app.addIcon('hut-sac', hut('#c8102e'));
-    if (!map.hasImage('hut-other')) app.addIcon('hut-other', hut('#8a5a2b'));
-    if (!map.hasImage('hut-biwak')) app.addIcon('hut-biwak', hut('#475569'));
+    CATS.forEach(function (c) { if (!map.hasImage('hut-' + c.id)) app.addIcon('hut-' + c.id, hut(c.color)); });
   }
   function data() {
     var out = [];
     if (prefs.on && state === 'ready') list.forEach(function (h) {
+      if (!shown(h)) return;
+      var c = catOf(h);
       out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
-        properties: { id: h.id, icon: h.kind === 'Biwak' ? 'hut-biwak' : h.sac ? 'hut-sac' : 'hut-other', label: h.named ? h.name : '', pri: h.sac ? 0 : h.kind === 'Biwak' ? 2 : 1 } });
+        properties: { id: h.id, cat: c, icon: 'hut-' + c, label: h.named ? h.name : '', pri: c === 'sac' ? 0 : c === 'other' ? 1 : 2 } });
     });
     return { type: 'FeatureCollection', features: out };
   }
@@ -15209,7 +15474,7 @@ window.AlpiHutsData = {"v":1,"at":"2026-12-08","n":895,"elements":[
       layout: { 'icon-image': ['get', 'icon'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8.5, 0.62, 11, 0.86, 14, 1.04], 'icon-padding': 2, 'symbol-sort-key': ['get', 'pri'],
         'icon-allow-overlap': true, 'icon-ignore-placement': true,
         'text-field': ['step', ['zoom'], '', 11, ['get', 'label']], 'text-font': [REG], 'text-size': 11.5, 'text-offset': [0, 1.15], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
-      paint: { 'text-color': '#5b1a12', 'text-halo-color': 'rgba(255,255,255,0.94)', 'text-halo-width': 1.5 } }, under);
+      paint: { 'text-color': ['match', ['get', 'cat'], 'sac', '#8f0b21', 'biwak', '#334155', '#5b3a1a'], 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 } }, under);
     if (app.extraHit) app.extraHit.push('huts-sym');
   }
   function sync() {
@@ -15243,7 +15508,9 @@ window.AlpiHutsData = {"v":1,"at":"2026-12-08","n":895,"elements":[
     if (h.web) contact.push(link(h.web, 'Website'));
     if (h.book && h.book !== h.web) contact.push(link(h.book, 'Reservieren'));
     if (!h.phones.length && !h.email && !h.web) rows.push(['Kontakt', 'nicht erfasst']);
-    var node = app.popNode(h.kind, h.name, rows, 'OpenStreetMap' + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : ''));
+    var node = app.popNode(CAT[catOf(h)].one, h.name, rows, 'OpenStreetMap' + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : ''));
+    node.classList.add('pop-hut', 'hut-' + catOf(h));
+    var kind = node.querySelector('.kind'); if (kind) kind.insertBefore(badge(catOf(h)), kind.firstChild);
     if (app.hintLink) node.querySelector('.src').appendChild(app.hintLink('huetten'));
     var acts = node.querySelector('.pop-actions');
     contact.forEach(function (c) { acts.appendChild(c); });
@@ -15275,42 +15542,83 @@ window.AlpiHutsData = {"v":1,"at":"2026-12-08","n":895,"elements":[
     if (!map || state !== 'ready') return [];
     var c = map.getCenter(), here = [c.lng, c.lat];
     return list.map(function (h) { return { h: h, d: L.hav(here, [h.lon, h.lat]) }; })
-      .filter(function (x) { return x.d <= 25; })
+      .filter(function (x) { return x.d <= 25 && shown(x.h); })
       .sort(function (a, b) { return a.d - b.d; }).slice(0, n || 8);
   }
+  /* Das Zeichen einer Gruppe, wie auf der Karte: Kreis in der Farbe, darin das Haus */
+  function badge(cat) {
+    var c = CAT[cat] || CAT.other, s = L.svgEl('svg', { viewBox: '0 0 26 26', class: 'hut-badge', 'aria-hidden': 'true' });
+    s.appendChild(L.svgEl('circle', { cx: '13', cy: '13', r: '12', fill: '#ffffff' }));
+    s.appendChild(L.svgEl('circle', { cx: '13', cy: '13', r: '10.4', fill: c.color }));
+    s.appendChild(L.svgEl('path', { d: 'M7.2 13.4 13 7.6l5.8 5.8h-1.6v5H8.8v-5z', fill: '#ffffff' }));
+    s.appendChild(L.svgEl('rect', { x: '11.6', y: '14.6', width: '2.8', height: '3.8', fill: c.color }));
+    return s;
+  }
+  function counts() { var n = { sac: 0, other: 0, biwak: 0 }; list.forEach(function (h) { n[catOf(h)]++; }); return n; }
   function renderUi() {
     if (!ui.box) return;
     ui.on.checked = prefs.on;
     L.clear(ui.list);
-    var x = $('w-huts-x');
+    var x = $('w-huts-x'), ready = usable() && state === 'ready', n = ready ? counts() : null;
+    CATS.forEach(function (c) {
+      var r = ui.cats[c.id];
+      r.input.checked = prefs.cats[c.id]; r.input.disabled = !prefs.on || !usable();
+      r.row.classList.toggle('off', !prefs.on || !usable());
+      r.count.textContent = n ? L.int(n[c.id]) : '';
+    });
     if (!usable()) { ui.note.textContent = 'Im Artefakt gibt es keine Hütten.'; if (x) x.textContent = ''; return; }
-    if (x) x.textContent = !prefs.on ? 'aus' : state === 'ready' ? L.int(list.length) : '';
+    var total = n ? CATS.reduce(function (a, c) { return a + (prefs.cats[c.id] ? n[c.id] : 0); }, 0) : 0;
+    if (x) x.textContent = !prefs.on ? 'aus' : ready ? L.int(total) : '';
+    ui.note.className = 'small muted hut-note';
     if (!prefs.on) { ui.note.textContent = 'Die Hütten sind ausgeschaltet.'; return; }
     if (state === 'loading') { ui.note.textContent = 'Die Hütten werden geladen …'; return; }
-    if (state === 'error') { ui.note.className = 'small bad'; ui.note.textContent = error; return; }
-    ui.note.className = 'small muted';
+    if (state === 'error') { ui.note.className = 'small bad hut-note'; ui.note.textContent = error; return; }
+    if (!CATS.some(function (c) { return prefs.cats[c.id]; })) { ui.note.textContent = 'Alle drei Gruppen sind ausgeschaltet.'; return; }
     var near = nearby(8);
-    ui.note.textContent = (near.length ? 'In der Nähe der Kartenmitte. ' : 'Keine Hütte bis 25 km um die Kartenmitte. ') + L.int(list.length) + ' Hütten und Biwaks in der Schweiz' +
-      (loadedAt ? ', Stand ' + L.localDay(loadedAt) + '. ' : '. ');
+    ui.note.textContent = (near.length ? 'In der Nähe der Kartenmitte' : 'Keine Hütte bis 25 km um die Kartenmitte') + (loadedAt ? ' · Stand ' + L.localDay(loadedAt) + ' ' : ' ');
     if (app.hintLink) ui.note.appendChild(app.hintLink('huetten'));
-    near.forEach(function (x) {
-      var h = x.h, b = el('button', { type: 'button', class: 'hut-row', 'data-id': h.id }, [
-        el('i', { class: 'hut-dot ' + (h.kind === 'Biwak' ? 'biwak' : h.sac ? 'sac' : 'other'), 'aria-hidden': 'true' }),
-        el('span', { class: 'hut-t' }, [el('b', { text: h.name }), el('small', { text: [h.kind, h.ele ? L.int(h.ele) + ' m' : '', h.beds ? h.beds + ' Plätze' : '', h.phones.length ? 'Telefon' : ''].filter(Boolean).join(' · ') })]),
-        el('span', { class: 'hut-d', text: L.dec(x.d, x.d < 10 ? 1 : 0) + ' km' })]);
-      b.addEventListener('click', function () { show(h.id); if (!app.wide()) app.setPanel(false); });
-      ui.list.appendChild(b);
+    // nach Gruppen, in jeder Gruppe die nächste zuerst
+    CATS.forEach(function (c) {
+      var mine = near.filter(function (x) { return catOf(x.h) === c.id; });
+      if (!mine.length) return;
+      ui.list.appendChild(el('div', { class: 'hut-group hut-' + c.id }, [badge(c.id), el('span', { text: c.name })]));
+      mine.forEach(function (x) {
+        var h = x.h, b = el('button', { type: 'button', class: 'hut-row', 'data-id': h.id, 'data-cat': c.id }, [
+          badge(c.id),
+          el('span', { class: 'hut-t' }, [el('b', { text: h.name }), el('small', { text: [h.ele ? L.int(h.ele) + ' m' : '', h.beds ? h.beds + ' Plätze' : '', h.phones.length ? 'Telefon' : ''].filter(Boolean).join(' · ') || c.one })]),
+          el('span', { class: 'hut-d', text: L.dec(x.d, x.d < 10 ? 1 : 0) + ' km' })]);
+        b.addEventListener('click', function () { show(h.id); if (!app.wide()) app.setPanel(false); });
+        ui.list.appendChild(b);
+      });
     });
   }
   function buildUi() {
     var host = $('huts-box'); if (!host) return;
     ui.box = host;
     ui.on = el('input', { type: 'checkbox', id: 'huts-on' });
-    host.appendChild(el('div', { class: 'checks' }, [el('label', { title: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt' }, [ui.on, el('span', { text: 'Hütten auf der Karte' })])]));
-    ui.note = el('p', { class: 'small muted', style: 'margin:8px 0 6px' });
+    host.appendChild(el('div', { class: 'checks' }, [el('label', { 'data-ic': 'hut', title: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt' }, [ui.on, el('span', { text: 'Hütten auf der Karte' })])]));
+    // die drei Gruppen mit ihrer Farbe: Legende und Filter in einem
+    ui.cats = {};
+    var cats = el('div', { class: 'checks hut-cats', role: 'group', 'aria-label': 'Gruppen auf der Karte und in der Liste' });
+    host.appendChild(el('p', { class: 'grp-cap', text: 'Nach Farben: auf der Karte und in der Liste' }));
+    CATS.forEach(function (c) {
+      var input = el('input', { type: 'checkbox', id: 'huts-cat-' + c.id }), count = el('span', { class: 'hc-n' });
+      var row = el('label', { class: 'hc-row', title: c.note }, [badge(c.id), el('span', { class: 'hc-t' }, [el('b', { text: c.name }), el('small', { text: c.note })]), count, input]);
+      input.addEventListener('change', function () { setCat(c.id, input.checked); });
+      ui.cats[c.id] = { input: input, row: row, count: count };
+      cats.appendChild(row);
+    });
+    host.appendChild(cats);
+    ui.note = el('p', { class: 'small muted hut-note' });
     ui.list = el('div', { class: 'hut-list' });
     host.appendChild(ui.note); host.appendChild(ui.list);
     ui.on.addEventListener('change', function () { set(ui.on.checked); });
+  }
+  function setCat(id, on) {
+    if (!CAT[id]) return;
+    prefs.cats[id] = !!on; store.set('huts', prefs);
+    sync();
+    L.emit('huts', 'cats', prefs.cats);
   }
   function set(on) {
     prefs.on = !!on; store.set('huts', prefs);
@@ -15332,9 +15640,11 @@ window.AlpiHutsData = {"v":1,"at":"2026-12-08","n":895,"elements":[
   }
   L.onApp(init);
 
-  api.state = function () { return { on: prefs.on, state: state, error: error, count: list.length, at: loadedAt }; };
-  api.set = set; api.show = show; api.open = function (id) { open(byId[id]); };
-  api.list = function () { return list.map(function (h) { return { id: h.id, name: h.name, alt: h.alt, kind: h.kind, ele: h.ele, sac: h.sac, lon: h.lon, lat: h.lat }; }); };
+  api.state = function () { var c = {}; CATS.forEach(function (x) { c[x.id] = prefs.cats[x.id]; }); return { on: prefs.on, cats: c, state: state, error: error, count: list.length, at: loadedAt }; };
+  api.set = set; api.setCat = setCat; api.show = show; api.open = function (id) { open(byId[id]); };
+  api.CATS = CATS.map(function (c) { return { id: c.id, name: c.name, one: c.one, color: c.color }; });
+  api.catOf = catOf;
+  api.list = function () { return list.map(function (h) { return { id: h.id, name: h.name, alt: h.alt, kind: h.kind, cat: catOf(h), ele: h.ele, sac: h.sac, lon: h.lon, lat: h.lat }; }); };
   api.nearby = function (n) { return nearby(n).map(function (x) { return { id: x.h.id, name: x.h.name, km: Math.round(x.d * 10) / 10 }; }); };
   api.reload = function () { return load(true); };
   return api;
@@ -18551,7 +18861,7 @@ window.ALPINAV_SCHOOLS = {
     places: ['M12 17.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11z', 'M12 13.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z'],
     fog: ['M3 8c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 12.500c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 17c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0'],
     turb: ['M12 12.200a1.400 1.400 0 1 1 1.400-1.400 3.400 3.400 0 1 1-3.400 3.400 5.600 5.600 0 1 1 5.600 5.600', 'M3 20h7'],
-    hike: ['M12 3.500l8.500 8.500-8.500 8.500-8.500-8.500z', 'M8.500 12h7'],
+    hike: ['M12 21.500V2.500', 'M5.500 5h10.200l2.300 2.300-2.300 2.300H5.500z', 'M18.500 12.500H8.300L6 14.800l2.300 2.300h10.200z'],
     hut: ['M3 11.500 12 4l9 7.500', 'M5.500 9.700V20h13V9.700', 'M10 20v-5.500h4V20'],
     ferrata: ['M8 20.500l2.200-17', 'M14 20.500l2.200-17', 'M8.500 16.500h6', 'M9 12.500h6', 'M9.500 8.500h6'],
     gafor: ['M3 16c4 0 4.500-8 9-8s5 8 9 8'],
@@ -18592,10 +18902,10 @@ window.ALPINAV_SCHOOLS = {
     }
     if (file && HU && HU.state) walk.push({ id: 'huts', only: 'fuss', icon: 'hut', label: 'Hütten', hint: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt', get: function () { return HU.state().on; }, set: function (on) { HU.set(on); } });
     if (file && AP && AP.state) in3d.push({ id: 'ap3d', only: 'luft', icon: 'airports', label: 'Flugplätze', hint: 'Pisten, Rollwege, Vorfelder und Gebäude der Flugplätze in 3D (swisstopo)', get: function () { return AP.state().on; }, set: function (on) { AP.set(on); } });
-    if (in3d.length) out.push({ title: 'In 3D', items: in3d });
-    if (now.length) out.push({ title: 'Wetter und live', items: now });
-    if (walk.length) out.push({ title: 'Wandern und Klettern', items: walk });
-    out.push({ title: 'Auf der Karte', items: marks });
+    if (in3d.length) out.push({ id: 'in3d', title: 'In 3D', items: in3d });
+    if (now.length) out.push({ id: 'now', title: 'Wetter und live', items: now });
+    if (walk.length) out.push({ id: 'walk', title: 'Wandern und Klettern', items: walk });
+    out.push({ id: 'marks', title: 'Auf der Karte', items: marks });
     return out;
   }
 
@@ -18620,7 +18930,7 @@ window.ALPINAV_SCHOOLS = {
       var h = el('h3', { text: sec.title });
       body.appendChild(h);
       var grid = el('div', { class: 'mm-grid' });
-      heads.push({ h: h, grid: grid });
+      heads.push({ id: sec.id, h: h, grid: grid });
       sec.items.forEach(function (it) {
         var t = el('button', { type: 'button', class: 'mm-tile', 'aria-pressed': 'false', 'data-id': it.id, title: it.hint }, [el('span', { class: 'mm-ic' }, [icon(it.icon)]), el('span', { class: 'mm-name', text: it.label })]);
         t.addEventListener('click', function () { it.set(!it.get()); refresh(); });
@@ -18653,6 +18963,9 @@ window.ALPINAV_SCHOOLS = {
     tiles.forEach(function (t) { t.node.hidden = !ok(t.it.only); });
     types.forEach(function (t) { t.node.hidden = AIR_MAPS.indexOf(t.b.id) >= 0 && !ok('luft'); });
     heads.forEach(function (x) { var any = Array.prototype.some.call(x.grid.children, function (n) { return !n.hidden; }); x.h.hidden = !any; x.grid.hidden = !any; });
+    // zu Fuss kommt Wandern zuerst, in der Luft zuletzt vor den Markierungen
+    var order = ok('luft') && !ok('fuss') ? ['in3d', 'now', 'walk', 'marks'] : ['walk', 'now', 'in3d', 'marks'], body = panel.querySelector('.mm-body');
+    order.forEach(function (id) { heads.forEach(function (x) { if (x.id === id) { body.appendChild(x.h); body.appendChild(x.grid); } }); });
   }
   function setOpen(on, refocus) {
     on = !!on;
