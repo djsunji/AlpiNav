@@ -124,7 +124,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const { browser, page, log } = await open({ mapterhorn: 'aws', store: FUSS });
     await still(page);
     let s = await S(page);
-    const ui = () => page.evaluate(() => ({ x: document.getElementById('k-trails-x').textContent, note: document.querySelector('#trails-box p').textContent,
+    const ui = () => page.evaluate(() => ({ x: document.getElementById('k-trails-x').textContent, note: document.getElementById('trails-note').textContent,
       kinds: Array.from(document.querySelectorAll('.hike-kinds input')).map(i => i.id.replace('trails-kind-', '') + ':' + i.checked).join(','),
       plan: document.getElementById('hike-box').innerText.replace(/\s+/g, ' ').trim() }));
     let u = await ui();
@@ -157,6 +157,21 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     u = await ui();
     check('Wieder an: alle Wege', u.x === 'alle Wege' && (await rendered(page, ['trails-vt-alpine']))['trails-vt-alpine'].join() === '104', u.x);
 
+    // ---------- Beschriftung längs der Wege ----------
+    await jump(page, { center: [8.0585, 46.650], zoom: 14.4, pitch: 0, bearing: 0 });
+    const lbl = () => page.evaluate(() => { const m = window.AlpiNavApp.map, o = m.getLayersOrder(), q = l => Array.from(new Set(m.queryRenderedFeatures({ layers: [l] }).map(f => f.properties.name || f.properties.sac_scale))).sort().join();
+      return { name: q('trails-vt-name'), kind: q('trails-vt-kind-lbl'), order: o.indexOf('trails-vt-alpine') < o.indexOf('trails-vt-kind-lbl') && o.indexOf('trails-vt-kind-lbl') < o.indexOf('trails-vt-name') && o.indexOf('trails-vt-name') < o.indexOf('places'),
+        text: m.getLayoutProperty('trails-vt-kind-lbl', 'text-field'), place: m.getLayoutProperty('trails-vt-name', 'symbol-placement') }; });
+    let lb = await lbl();
+    check('Die Wege sind beschriftet: der Name von swisstopo längs der Linie, sonst die Kategorie in ihrer Farbe; die Strasse nicht; Ortsnamen gehen vor', lb.name === 'Bachläger-Weg,Bortweg' &&
+      lb.kind.split(',').includes('hiking') && lb.kind.split(',').includes('mountain_hiking') && lb.order && lb.place === 'line' && JSON.stringify(lb.text).indexOf('"Bergwanderweg"') > 0, lb);
+    await shot(page, 'f2-beschriftung');
+    await page.evaluate(() => window.AlpiTrails.set('hike', false));
+    await still(page);
+    check('Wanderwege aus: die Beschriftung geht mit', (await vis(page, 'trails-vt-name')) === 'none' && (await vis(page, 'trails-vt-kind-lbl')) === 'none', null);
+    await page.evaluate(() => window.AlpiTrails.set('hike', true));
+    await still(page);
+
     // ---------- ein Abschnitt ----------
     await jump(page, { center: [8.0565, 46.655], zoom: 13, pitch: 0, bearing: 0 });
     const mB = mid(P.b1, P.b2), kmB = T.lengthKm([P.j1, P.b1, P.b2, P.first]);
@@ -183,10 +198,17 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     console.log('        Abschnitt:', txt);
     console.log('        gemessen:', JSON.stringify(s.section));
     check('Antippen zeigt den Abschnitt bis zur nächsten Verzweigung: Bergwanderweg, Länge wie nachgerechnet', s.section && s.section.kind === 'mountain_hiking' && Math.abs(s.section.km - kmB) < 0.02 &&
-      /^Bergwanderweg \(weiss-rot-weiss\) /.test(txt || '') && txt.indexOf('Länge ' + T.kmText(s.section.km)) >= 0, [s.section, kmB, txt]);
+      /^Bergwanderweg T\d/.test(txt || '') && txt.indexOf('Länge ' + T.kmText(s.section.km)) >= 0, [s.section, kmB, txt]);
     const I = s.section.info;
-    check('Der Titel ist der Name des Wegs aus OpenStreetMap, darunter der Verlauf und die Wanderroute von Wanderland Schweiz', I.title === 'Firstweg' && /^Bergwanderweg \(weiss-rot-weiss\) Firstweg Verlauf Berghaus Bort – Testhütte First Wanderroute 1 Via Alpina und 1 weitere Schwierigkeit SAC-Wanderskala T3, anspruchsvolles Bergwandern \(laut OpenStreetMap\) Länge /.test(txt),
+    check('Der Titel ist der Name des Wegs aus OpenStreetMap, davor das Zeichen der Kategorie mit der Schwierigkeit, darunter der Verlauf und die Wanderrouten von Wanderland Schweiz',
+      I.title === 'Firstweg' && /^Bergwanderweg T3 Firstweg Berghaus Bort – Testhütte First 1 Via Alpina 38 ViaBerna \(Schynige Platte - Grindelwald, First\) Länge /.test(txt),
       [I.title, I.ends, txt.slice(0, 260)]);
+    const head = await page.evaluate(() => { const c = document.querySelector('.mapcard'); return { sw: c.querySelector('.pop-head .kind .hk-sw.hk-mountain_hiking').getAttribute('aria-label'), sac: c.querySelector('.pop-head .tsac').textContent,
+      chips: Array.from(c.querySelectorAll('.pop-head .troute-chip')).map(x => x.textContent).join('|'), tiles: Array.from(c.querySelectorAll('.tstat')).map(t => t.querySelector('.tk').textContent + (t.querySelector('svg.ic') ? '*' : '')).join('|'),
+      order: Array.from(c.querySelector('.pop-scroll').children).map(n => n.className.split(' ')[0]).join('|') }; });
+    check('Kopf und Kacheln: Zeichen weiss-rot-weiss, Schwierigkeit, Routen als Marken; sechs Kacheln mit Symbol, gleich darunter das Profil', head.sw === 'Zeichen weiss-rot-weiss' && head.sac === 'T3' &&
+      head.chips === '1Via Alpina|38ViaBerna (Schynige Platte - Grindelwald, First)' && head.tiles === 'Länge*|Wanderzeit*|Aufstieg*|Abstieg*|Höchster Punkt*|Tiefster Punkt*' &&
+      head.order === 'tstats-box|tprof|src|pop-extra', head);
     check('Die Abfragen gehen an den richtigen Ort: Routen in der Mitte des Abschnitts, Sperrungen und OpenStreetMap entlang des Wegs ohne die Enden', log.trail && log.trail.routes && log.trail.routes.n === 1 &&
       T.distToLine(log.trail.routes.mid, secB) < 3 && log.trail.closed.n >= 3 && T.distToLine(log.trail.closed.mid, secB) < 3 && /esriGeometryPolyline/.test(log.trail.closed.url) && /returnGeometry=false/.test(log.trail.closed.url) &&
       /way\(around:14,46\.6\d+,8\.05\d+/.test(log.trail.osm.query) && /rel\(bw\)\["route"~"\^\(hiking\|foot\)\$"\]/.test(log.trail.osm.query) && log.trail.commons.radius >= 400 && log.trail.commons.radius <= 2500 &&
@@ -204,7 +226,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       /Laut Wettermodell liegt heute beim höchsten Punkt rund 40 cm Schnee \(Rasterwert, vor Ort kann es anders sein\)\./.test(bx.season.text) && /Faustregel nach der Höhe\. Im Winter werden Wanderwege nicht unterhalten\.$/.test(bx.season.text) &&
       I.snow === 0.42 && log.requests.openmeteo >= 1, [bx.season, sea, I.snow, m.max]);
     check('Anforderungen der Kategorie und was OpenStreetMap am Weg kennt: Sicherungen, Leiter, undeutliche Wegspur, Steinschlag; der kreuzende Weg zählt nicht', bx.hazard &&
-      bx.hazard.text.indexOf('Anforderungen und Gefahren ' + T.DEMANDS.mountain_hiking) === 0 &&
+      bx.hazard.text.indexOf('Anforderungen und Gefahren SAC-Wanderskala T3, anspruchsvolles Bergwandern (laut OpenStreetMap) ' + T.DEMANDS.mountain_hiking) === 0 &&
       /Laut OpenStreetMap auf diesem Abschnitt: Sicherungen \(Ketten, Tritte\), Leiter, Wegspur stellenweise undeutlich, Steinschlag\.$/.test(bx.hazard.text) && !/Lawinenzug|gesperrt/.test(bx.hazard.text) &&
       I.osm.name === 'Firstweg' && I.osm.sac.join() === '3,3', [bx.hazard, I.osm]);
     let fr = await frame(page, secB);          // gemessen, bevor die Auskunft für die Fotos gerollt wird
@@ -233,7 +255,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Unten im Fenster: Start und Ziel für die Planung', cams.includes('Start hier') && cams.includes('Ziel hier'), cams);
     check('Höhenmeter aus dem Gelände: es geht von Bort hinauf zur First, vom tieferen Ende aus gesehen', m && m.up > 300 && m.up < 900 && m.down < m.up && m.max > 1900 && m.max < 2400 && m.min > 1300 && m.min < 1800, m);
     check('Wanderzeit nach DIN 33466 aus Länge und Höhenmetern, mit der Gegenrichtung', m && Math.abs(m.hours - T.walkHours(s.section.km, m.up, m.down)) < 1e-9 && Math.abs(m.back - T.walkHours(s.section.km, m.down, m.up)) < 1e-9 &&
-      /Aufstieg \/ Abstieg [\d’]+ m \/ [\d’]+ m/.test(txt) && txt.indexOf('Wanderzeit ' + T.hoursText(m.hours)) >= 0, [m, txt]);
+      /Aufstieg [\d’]+ m Abstieg [\d’]+ m/.test(txt) && txt.indexOf('Wanderzeit ' + T.hoursText(m.hours) + ' zurück ' + T.hoursText(m.back)) >= 0, [m, txt]);
     const prof = await page.evaluate(() => { const f = document.querySelector('.mapcard figure.hike-prof'); return f ? { label: f.getAttribute('aria-label'), d: f.querySelector('.hp-line').getAttribute('d').split('L').length, cap: f.querySelector('figcaption').textContent } : null; });
     check('Im Fenster ein kleines Höhenprofil', prof && /^Höhenprofil: von /.test(prof.label) && prof.d > 20, prof);
     const halo = await page.evaluate(() => window.AlpiNavApp.map.getSource('trails-sel').serialize().data.features.length);
@@ -258,7 +280,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const ID = s.section.info;
     console.log('        Alpinwanderweg:', txt);
     check('Antippen des Alpinwanderwegs: ohne eigenen Namen heisst er nach seinen Enden, die Schwierigkeit kommt aus OpenStreetMap', s.section.kind === 'alpine_hiking' &&
-      /^Alpinwanderweg \(weiss-blau-weiss\) Testhütte First – Biwak am Grat Schwierigkeit SAC-Wanderskala T4, Alpinwandern \(laut OpenStreetMap\) Länge /.test(txt || '') && ID.title === 'Testhütte First – Biwak am Grat' &&
+      /^Alpinwanderweg T4 Testhütte First – Biwak am Grat Länge /.test(txt || '') && ID.title === 'Testhütte First – Biwak am Grat' &&
       ID.routes.length === 0 && ID.osm.name === '', [txt, ID]);
     bx = await boxes(page);
     console.log('        Kästen:', JSON.stringify(bx));
@@ -268,7 +290,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const cLinks = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tinfo[data-box="closed"] a')).map(a => a.getAttribute('href') + '|' + a.target + '|' + a.rel));
     const order = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tinfo')).filter(b => !b.hidden).map(b => b.getAttribute('data-box')).join());
     check('Nur der sichere Verweis ist ein Link, der andere fällt weg; die Sperrung steht vor Saison und Gefahren', cLinks.join() === 'https://example.org/sperrung-first-grat|_blank|noopener noreferrer' && order === 'closed,season,hazard', [cLinks, order]);
-    check('Gefahren am Alpinwanderweg: Anforderungen der Kategorie, schlecht sichtbare Wegspur, laut OpenStreetMap nur im Sommer', bx.hazard && bx.hazard.text.indexOf('Anforderungen und Gefahren ' + T.DEMANDS.alpine_hiking) === 0 &&
+    check('Gefahren am Alpinwanderweg: zuerst die SAC-Stufe laut OpenStreetMap, dann die Anforderungen der Kategorie, schlecht sichtbare Wegspur, nur im Sommer', bx.hazard && bx.hazard.text.indexOf('Anforderungen und Gefahren SAC-Wanderskala T4, Alpinwandern (laut OpenStreetMap) ' + T.DEMANDS.alpine_hiking) === 0 &&
       /Laut OpenStreetMap auf diesem Abschnitt: Wegspur schlecht sichtbar\. Laut OpenStreetMap nur im Sommer\.$/.test(bx.hazard.text) && ID.osm.seasonal === 'nur im Sommer', [bx.hazard, ID.osm]);
     check('Ohne Route und ohne Foto bleiben diese Kästen weg', bx.routes === null && bx.photos === null && ID.photos.length === 0, [bx.routes, bx.photos, ID.photos]);
     fr = await frame(page, secD);
@@ -330,9 +352,26 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const h = await page.evaluate(() => window.AlpiHuts.state());
     const names = await page.evaluate(() => window.AlpiHuts.list().map(x => x.name).sort().join('|'));
     check('Hütten aus der fest eingebauten Liste (OpenStreetMap), ohne Abfrage: SAC-Hütte, Berghaus, Biwak, ohne Hotel', h.on && h.state === 'ready' && !log.requests.huts && h.at === Date.parse('2026-12-01') && /Berghaus Bort/.test(names) && /Biwak am Grat/.test(names) && /Testhütte First/.test(names) && !/Hotel/.test(names), [h, names, log.requests.huts]);
-    const list = await page.evaluate(() => ({ x: document.getElementById('w-huts-x').textContent, rows: Array.from(document.querySelectorAll('#huts-box .hut-row')).map(b => b.innerText.replace(/\s+/g, ' ').trim()) }));
+    const list = await page.evaluate(() => ({ x: document.getElementById('w-huts-x').textContent, rows: Array.from(document.querySelectorAll('#huts-box .hut-row')).map(b => b.innerText.replace(/\s+/g, ' ').trim()),
+      groups: Array.from(document.querySelectorAll('#huts-box .hut-group')).map(g => g.textContent).join('|') }));
     console.log('        Hütten in der Nähe:', JSON.stringify(list));
-    check('Im Reiter: die Hütten in der Nähe mit Art, Höhe, Plätzen und Telefon', list.rows.some(r => /^Testhütte First SAC-Hütte · 2’167 m · 40 Plätze · Telefon [\d,]+ km$/.test(r)) && list.rows.some(r => /^Biwak am Grat Biwak · 2’380 m/.test(r)) && list.x === String(h.count), list);
+    check('Im Reiter: die Hütten in der Nähe nach Gruppen in ihren Farben, mit Höhe, Plätzen und Telefon', list.rows.some(r => /^Testhütte First 2’167 m · 40 Plätze · Telefon [\d,]+ km$/.test(r)) && list.rows.some(r => /^Biwak am Grat 2’380 m/.test(r)) &&
+      list.groups === 'SAC-Hütten|Berghütten|Biwaks' && list.x === String(h.count), list);
+    const cats = () => page.evaluate(() => ({ rows: Array.from(document.querySelectorAll('#huts-box .hc-row')).map(r => r.querySelector('.hc-t b').textContent + ':' + r.querySelector('.hc-n').textContent + ':' + r.querySelector('input').checked).join('|'),
+      colors: Array.from(document.querySelectorAll('#huts-box .hc-row svg.hut-badge circle:nth-child(2)')).map(c => c.getAttribute('fill')).join(),
+      x: document.getElementById('w-huts-x').textContent, groups: Array.from(document.querySelectorAll('#huts-box .hut-group')).map(g => g.textContent).join('|'),
+      map: Array.from(new Set(window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['huts-sym'] }).map(f => f.properties.cat))).sort().join() }));
+    let c0 = await cats();
+    check('Legende und Filter in einem: SAC-Hütten rot, Berghütten braun, Biwaks grau, mit Anzahl, alle an', /^SAC-Hütten:\d+:true\|Berghütten:\d+:true\|Biwaks:\d+:true$/.test(c0.rows) && c0.colors === '#c8102e,#8a5a2b,#475569' && c0.map === 'biwak,other,sac', c0);
+    await page.click('#huts-box label.hc-row:has(#huts-cat-other)');
+    await still(page);
+    let c1 = await cats();
+    check('Berghütten aus: weg von der Karte und aus der Liste, gezählt wird ohne sie, so gemerkt', c1.map === 'biwak,sac' && c1.groups === 'SAC-Hütten|Biwaks' && +c1.x < +c0.x &&
+      JSON.stringify((await stored(page, 'huts')).cats) === '{"sac":true,"other":false,"biwak":true}' && (await page.evaluate(() => window.AlpiHuts.state().cats.other)) === false, [c1, await stored(page, 'huts')]);
+    await page.click('#huts-box label.hc-row:has(#huts-cat-other)');
+    await still(page);
+    c1 = await cats();
+    check('Wieder an: alle drei Gruppen', c1.map === 'biwak,other,sac' && c1.x === c0.x, c1);
     const hutsOn = await page.evaluate(() => Array.from(new Set(window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['huts-sym'] }).map(f => f.properties.id))).sort());
     check('Die Hütten stehen als Zeichen auf der Karte', hutsOn.length >= 3 && hutsOn.includes('hn501') && hutsOn.includes('hn503'), hutsOn);
 
@@ -435,11 +474,11 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Fallen alle Dienste aus, melden sie es einzeln', done && I && ['routes', 'closed', 'osm', 'photos', 'snow'].every(k => I.state[k] === 'fail') && log.requests['trail-routes'] >= 1 && log.requests['trail-closed'] >= 1 &&
       log.requests['trail-osm'] >= 1 && log.requests.commons >= 1, [I && I.state, log.requests]);
     check('Das Fenster bleibt brauchbar: der Weg heisst nach seinen Enden, Kategorie, Länge, Höhenmeter und Wanderzeit stehen da', I && I.title === 'Berghaus Bort – Testhütte First' &&
-      /^Bergwanderweg \(weiss-rot-weiss\) Berghaus Bort – Testhütte First Schwierigkeit SAC-Wanderskala T2 bis T3 Länge [\d,]+ km Aufstieg \/ Abstieg [\d’]+ m \/ [\d’]+ m Höchster Punkt /.test(txt || '') && /Wanderzeit /.test(txt), [I && I.title, txt]);
+      /^Bergwanderweg T2–T3 Berghaus Bort – Testhütte First Länge [\d,]+ km Wanderzeit [^A]+ Aufstieg [\d’]+ m Abstieg [\d’]+ m Höchster Punkt /.test(txt || ''), [I && I.title, txt]);
     const bx = await page.evaluate(() => { const o = {}; document.querySelectorAll('.mapcard .tinfo').forEach(b => { o[b.getAttribute('data-box')] = b.hidden ? null : b.innerText.replace(/\s+/g, ' ').trim(); }); return o; });
     check('Es steht da, dass die Sperrungen nicht abgefragt werden können, statt «keine gemeldet»', bx.closed === 'Ob eine Sperrung gemeldet ist, lässt sich im Moment nicht abfragen.', bx.closed);
     check('Saison nach der Höhe und die Anforderungen der Kategorie bleiben, ohne Schneehöhe, Routen und Fotos', /^Saison Höchster Punkt /.test(bx.season || '') && !/Wettermodell/.test(bx.season) &&
-      bx.hazard === 'Anforderungen und Gefahren ' + T.DEMANDS.mountain_hiking && bx.routes === null && bx.photos === null, bx);
+      bx.hazard === 'Anforderungen und Gefahren SAC-Wanderskala T2 bis T3 (für die Kategorie) ' + T.DEMANDS.mountain_hiking && bx.routes === null && bx.photos === null, bx);
     check('Der Abschnitt ist trotzdem hervorgehoben und Start und Ziel lassen sich setzen', (await page.evaluate(() => window.AlpiNavApp.map.getSource('trails-sel').serialize().data.features.length)) === 1 &&
       (await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .pop-actions .btn')).map(b => b.textContent.trim()).join())).indexOf('Start hier,Ziel hier') === 0, null);
     await shot(page, 'f3-abschnitt-ohne-auskunft');
@@ -486,7 +525,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     await until(page, () => window.AlpiNavApp.vtState().failed, null, 20000);
     await still(page);
     const s = await S(page);
-    const note = await page.evaluate(() => document.querySelector('#trails-box p').textContent);
+    const note = await page.evaluate(() => document.getElementById('trails-note').textContent);
     check('Ohne Vektordaten zeigt das Kartenbild der Wanderwege das Netz, der Hinweis sagt es', s.raster && (await vis(page, 'trails-hike')) === 'visible' && log.requests.hike > 0 && /Kartenbild der Wanderwege, ohne Antippen und Planen/.test(note), [s.raster, note, log.requests]);
     check('Die Kategorien lassen sich dann nicht wählen', await page.evaluate(() => Array.from(document.querySelectorAll('.hike-kinds input')).every(i => i.disabled)), null);
     await page.evaluate(([a, b]) => { window.AlpiTrails.planEnd('a', { lng: a[0], lat: a[1] }); window.AlpiTrails.planEnd('b', { lng: b[0], lat: b[1] }); }, [P.grindelwald, P.first]);
@@ -499,6 +538,24 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('In der Luft: ohne Vektordaten keine Flugplätze in 3D, die Karte bleibt wie bisher', (await vis(page, 'ap3d-runway')) !== 'visible' && Object.keys(ap.detail).length === 0, ap);
     noErrors(log, 'Keine Fehler in der Konsole');
     await browser.close();
+    // OpenStreetMap antwortet nicht: die Klettersteige kommen aus den Vektordaten von swisstopo, mit Namen längs der Linie
+    {
+      const { browser, page, log } = await open({ mapterhorn: 'aws', ferrata: false, store: FUSS });
+      await still(page);
+      await jump(page, { center: [8.0625, 46.667], zoom: 15, pitch: 0, bearing: 0 });
+      await until(page, () => window.AlpiTrails.state().state === 'error', null, 30000);
+      await still(page);
+      const f = await page.evaluate(() => { const m = window.AlpiNavApp.map, q = l => m.getLayer(l) ? (m.getLayoutProperty(l, 'visibility') || 'visible') + ':' + Array.from(new Set(m.queryRenderedFeatures({ layers: [l] }).map(x => x.properties.name || x.id))).sort().join() : 'fehlt';
+        return { line: q('ferrata-vt-line'), name: q('ferrata-vt-name'), osm: q('ferrata-sym'), st: window.AlpiTrails.state().state }; });
+      check('Klettersteige ohne OpenStreetMap: die Linie und der Name von swisstopo stehen auf der Karte', f.st === 'error' && f.line === 'visible:160' && f.name === 'visible:Klettersteig Schreckfeld' && /^visible:$/.test(f.osm), f);
+      await shot(page, 'f5-klettersteig-ersatz');
+      await page.evaluate(() => window.AlpiTrails.set('ferrata', false));
+      await still(page);
+      const off = await page.evaluate(() => ['ferrata-vt-line', 'ferrata-vt-name'].map(l => window.AlpiNavApp.map.getLayoutProperty(l, 'visibility')).join());
+      check('Klettersteige aus: auch der Ersatz verschwindet', off === 'none,none', off);
+      noErrors(log, 'Keine Fehler in der Konsole ohne Klettersteige von OpenStreetMap');
+      await browser.close();
+    }
   }
 
   /* ================= Flugplätze in 3D und Flugschulen ================= */

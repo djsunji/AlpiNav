@@ -1094,8 +1094,8 @@
   function openCard(node, o) {
     closePopup();
     // Kennzeile und Titel stehen oben fest, die Knöpfe unten, dazwischen rollt die Auskunft
-    var kind = node.querySelector(':scope > .kind'), h4 = node.querySelector(':scope > h4'), acts = node.querySelector(':scope > .pop-actions');
-    var head = el('div', { class: 'pop-head' }, [kind, h4].filter(Boolean)), roll = el('div', { class: 'pop-scroll' });
+    var kind = node.querySelector(':scope > .kind'), h4 = node.querySelector(':scope > h4'), sub = node.querySelector(':scope > .pop-sub'), acts = node.querySelector(':scope > .pop-actions');
+    var head = el('div', { class: 'pop-head' }, [kind, h4, sub].filter(Boolean)), roll = el('div', { class: 'pop-scroll' });
     while (node.firstChild && node.firstChild !== acts) roll.appendChild(node.firstChild);
     node.insertBefore(roll, acts || null); node.insertBefore(head, roll);
     var x = el('button', { type: 'button', class: 'mapcard-x', 'aria-label': 'Schliessen', text: '×' });
@@ -1695,7 +1695,7 @@
       if (b.id === settings.basemap) input.checked = true;
       if (b.id === 'relief' && !dem) input.disabled = true;
       input.addEventListener('change', function () { if (input.checked) setBasemap(b.id); });
-      bm.appendChild(el('label', { title: b.title || b.label }, [input, el('span', { class: 'sw', style: 'background-image:' + basemapThumb(b) }), el('span', { class: 'nm', text: b.label })]));
+      bm.appendChild(el('label', { title: b.title || b.label, 'data-only': AIR_BASEMAPS.indexOf(b.id) >= 0 ? 'luft' : null }, [input, el('span', { class: 'sw', style: 'background-image:' + basemapThumb(b) }), el('span', { class: 'nm', text: b.label })]));
     });
     var ov = $('overlays');
     (ARTIFACT ? [] : OVERLAYS).forEach(function (o) {
@@ -1722,7 +1722,8 @@
       b.setAttribute('aria-pressed', String(b.getAttribute('data-unit') === settings.unit));
       b.addEventListener('click', function () { setUnit(b.getAttribute('data-unit')); });
     });
-    $('dem-info').textContent = dem ? 'Gelände: ' + dem.name + '.' : 'Das 3D-Gelände ist im Moment nicht erreichbar, die Karte ist flach.';
+    $('dem-info').textContent = dem ? '' : 'Das 3D-Gelände ist im Moment nicht erreichbar, die Karte ist flach.';          // die Quelle steht im Disclaimer
+    $('dem-info').hidden = !!dem;
     var src = $('src-dem');
     if (src && dem && dem.id !== 'mapterhorn') {
       clear(src); src.appendChild(document.createTextNode('Gelände in 3D: '));
@@ -1862,12 +1863,33 @@
       d.addEventListener('change', secNotes); d.addEventListener('input', secNotes);
     });
     ['overlay', 'show', 'routes3d', 'airspace3d', 'wx3d', 'wx-layer', 'webcams', 'gps', 'veil', 'trails', 'wxlive'].forEach(function (n) { L.on(n, secNotes); });
-    L.onApp(function () { setTimeout(secNotes, 0); setTimeout(secNotes, 1500); });
+    L.onApp(function () { setTimeout(secNotes, 0); setTimeout(secNotes, 1500); watchRows(); });
   }
   function openSection(id) {
     var d = document.querySelector('details.sec[data-sec="' + id + '"]');
     if (d && !d.open) d.open = true;
     return d;
+  }
+  /* ---------- Jede Schalterzeile mit ihrem Zeichen: aus data-ic an der Zeile, sonst nach dem Schalter. Zeilen, die schon ein
+   * Zeichen der Karte tragen (Markierungen, Farben der Lufträume, Hütten, Wegkategorien), bleiben, wie sie sind. ---------- */
+  var ROW_IC = { 'trails-hike': 'sign', 'trails-ferrata': 'ladder', 'huts-on': 'hut', 'gps-on': 'nav', 'gps-trail': 'track', 'webcams-on': 'cam',
+    'wx3d-on': 'cube', 'wx3d-fog': 'fog', 'wx3d-clouds': 'cloud', 'wx3d-rain': 'rain', 'wxlive-turb': 'turb', 'as3d-on': 'cyl',
+    'wx-l-ap': 'sock', 'wx-l-radar': 'radar', 'wx-l-obs': 'thermo', 'wx-l-wind': 'wind', 'plan-wind': 'wind', veil: 'globe' };
+  var OV_IC = { ctr: 'cyl', tma: 'cyl', cta: 'cyl', fiz: 'cyl', glp: 'peak', heli: 'heli' };
+  function rowIcons() {
+    Array.prototype.forEach.call(document.querySelectorAll('.checks > label:not([data-rk])'), function (lb) {
+      lb.setAttribute('data-rk', '1');
+      var input = lb.querySelector('input[type="checkbox"]');
+      if (!input || lb.querySelector('.ico, .swatch, .hut-badge, .hk-sw, .rk')) return;
+      var name = lb.getAttribute('data-ic') || ROW_IC[input.id] || OV_IC[input.getAttribute('data-ov')] || '';
+      if (name) lb.insertBefore(el('span', { class: 'rk', 'aria-hidden': 'true' }, [L.icon(name)]), input.nextSibling);
+    });
+  }
+  function watchRows() {
+    rowIcons();
+    var panel = $('panel'), t = null;
+    if (!panel || typeof MutationObserver !== 'function') return;
+    new MutationObserver(function () { if (!t) t = setTimeout(function () { t = null; rowIcons(); }, 30); }).observe(panel, { childList: true, subtree: true });
   }
   /* ---------- Disclaimer: Herkunft und Grenzen aller Angaben an einem Ort, nach Thema sortiert ----------
    * In der Oberfläche stehen keine langen Erklärungen zu Modellen und Quellen mehr, nur ein Knopf «Hinweise» (hintLink). Jedes Element

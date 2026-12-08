@@ -183,7 +183,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     const { browser, page, log } = await open({ mapterhorn: 'aws' });
     await still(page);
     const T = () => page.evaluate(() => { const m = window.AlpiNavApp.map, src = id => (m.getSource(id) ? m.getSource(id).serialize().data.features.length : -1);
-      return { st: window.AlpiTrails.state(), note: document.querySelector('#trails-box p').textContent, boxes: [document.getElementById('trails-hike').checked, document.getElementById('trails-ferrata').checked],
+      return { st: window.AlpiTrails.state(), note: document.getElementById('trails-note').textContent, boxes: [document.getElementById('trails-hike').checked, document.getElementById('trails-ferrata').checked],
         hike: m.getLayer('trails-hike') ? m.getLayoutProperty('trails-hike', 'visibility') || 'visible' : 'fehlt', vt: m.getLayer('trails-vt-hiking') ? m.getLayoutProperty('trails-vt-hiking', 'visibility') || 'visible' : 'fehlt',
         lines: src('ferrata'), pts: src('ferrata-pt'), route: src('trails-route'),
         row: (() => { const r = document.querySelector('#trails-box .trail-route'); return r.hidden ? null : r.innerText.replace(/\s+/g, ' ').trim(); })() }; });
@@ -292,8 +292,9 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     const osm = await page.evaluate(() => { const a = document.querySelector('.maplibregl-popup-content a.btn'); return a ? [a.getAttribute('href'), a.target, a.rel] : null; });
     check('Ein Klettersteig aus der Suche: die Ebene geht an, die Karte fährt hin und zeigt Schwierigkeit und Länge', t.st.ferrata && t.boxes[1] && /^KLETTERSTEIG Klettersteig Fürenwand/i.test(p || '') && /Schwierigkeit K4 \(Hüsler-Skala K1 bis K6\)/.test(p) && /Länge des Steigs \d{3} m/.test(p) && /Zustand und Sperrungen vor Ort prüfen/.test(p) &&
       osm && osm[0] === 'https://www.openstreetmap.org/way/201' && osm[1] === '_blank' && /noopener/.test(osm[2]), [p, osm]);
-    check('Drei Klettersteige aus vier Wegen; Linien am Boden, Zeichen darüber', t.st.count === 3 && t.lines === 4 && t.pts === 3 && /^3 Klettersteige, Stand /.test(t.note) && (await stacks(page)) === '1,1' &&
-      await page.evaluate(() => { const o = window.AlpiNavApp.map.getLayersOrder(); return o.indexOf('ferrata-line') > 0 && o.indexOf('ferrata-line') < o.indexOf('route-glow') && o.indexOf('ferrata-sym') > o.indexOf('route-wps'); }), [t.st, t.lines, t.pts, t.note]);
+    check('Drei Klettersteige aus vier Wegen; Linien am Boden, Zeichen und Namen zuoberst, vor Gipfeln und Orten', t.st.count === 3 && t.lines === 4 && t.pts === 3 && /^3 Klettersteige, Stand \d+\.\d+\.(?!\.)/.test(t.note) && (await stacks(page)) === '1,1' &&
+      await page.evaluate(() => { const m = window.AlpiNavApp.map, o = m.getLayersOrder(); return o.indexOf('ferrata-line') > 0 && o.indexOf('ferrata-line') < o.indexOf('route-glow') && o.indexOf('ferrata-sym') > o.indexOf('route-wps') &&
+        o.indexOf('ferrata-sym') > o.indexOf('peaks') && o.indexOf('ferrata-sym') > o.indexOf('places') && m.getLayoutProperty('ferrata-sym', 'text-variable-anchor').length === 4 && m.getLayoutProperty('ferrata-sym', 'icon-allow-overlap') === true; }), [t.st, t.lines, t.pts, t.note]);
     await page.evaluate(() => window.AlpiNavApp.closePopup());
     await still(page);
     const sym = await page.evaluate(() => { const map = window.AlpiNavApp.map, f = map.queryRenderedFeatures({ layers: ['ferrata-sym'] })[0]; if (!f) return null; const q = map.project(f.geometry.coordinates), r = map.getContainer().getBoundingClientRect(); return [q.x + r.left, q.y + r.top, f.properties.label]; });
@@ -348,7 +349,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
       const { browser, page, log } = await open({ mapterhorn: 'aws', ferrata: false, wanderlandRoute: false, hikeWmts: false, vt: false, store: { mode: { mode: 'fuss', ask: false } } });
       await still(page);
       await page.waitForFunction(() => window.AlpiTrails.state().state === 'error', null, { timeout: 30000 }).catch(() => {});
-      let t = await page.evaluate(() => ({ st: window.AlpiTrails.state(), note: document.querySelector('#trails-box p').textContent, cls: document.querySelector('#trails-box p').className }));
+      let t = await page.evaluate(() => ({ st: window.AlpiTrails.state(), note: document.getElementById('trails-note').textContent, cls: document.getElementById('trails-note').className }));
       check('Klettersteige nicht abrufbar: die Karte läuft, der Hinweis sagt es', t.st.ferrata && t.st.state === 'error' && t.st.count === 0 && /Die Klettersteige sind im Moment nicht abrufbar/.test(t.note) && /bad/.test(t.cls), t);
       const ok = await page.evaluate(() => window.AlpiTrails.showRoute('1.01', 'Via Alpina', '1'));
       const note = await page.evaluate(() => (document.getElementById('notice').hidden ? '' : document.getElementById('notice-text').textContent));

@@ -1730,3 +1730,150 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
 .hw-tt b { font-size: 16px; font-weight: 800; }
 .hw-tt span { font-size: 12.5px; color: var(--ink-3); }
 .hw-foot { margin-top: 10px !important; }
+
+/* ================= Aufgeräumt: Schalterzeilen mit Symbol, Hütten nach Farben, Fenster der Wanderwege =================
+ * Jede Schalterzeile ist gleich gebaut: links das Zeichen in einem Kästchen, dann der Name (mit Nebentext), rechts der Schalter.
+ * Die Zeilen eines Bereichs liegen zusammen auf einer hellen Fläche. */
+:root { --hut-sac: #c8102e; --hut-other: #8a5a2b; --hut-biwak: #475569; --hut-sac-t: #b00e28; --hut-other-t: #7a4e24; --hut-biwak-t: #475569; --route-wl: #2f7d3a; }
+:root[data-theme="dark"] { --hut-sac-t: #ff8f9b; --hut-other-t: #e3b285; --hut-biwak-t: #b4c2d4; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --hut-sac-t: #ff8f9b; --hut-other-t: #e3b285; --hut-biwak-t: #b4c2d4; } }
+
+.checks { gap: 2px; padding: 4px; border-radius: 16px; background: var(--paper-2); }
+.checks label { gap: 12px; min-height: 46px; margin: 0; padding: 6px 10px 6px 8px; border-radius: 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.checks label:hover { background: var(--paper-3); }
+.checks label > input[type="checkbox"] { order: 10; margin-left: auto; }
+.checks label > span:not([class]), .checks label > .hc-t, .checks label > .hk-t { flex: 1 1 auto; min-width: 0; }
+.checks label > small { order: 9; margin-left: 0; padding: 2px 7px; border-radius: 999px; background: var(--paper); font-weight: 700; font-size: 11px; }
+.rk, .checks .ico {
+  flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px;
+  background: var(--paper); color: var(--accent); box-shadow: 0 1px 2px rgba(15, 23, 42, .08), inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
+}
+.rk .ic { width: 18px; height: 18px; stroke-width: 2; }
+:root[data-mode="fuss"] .rk { color: var(--walk); }
+.checks label > input:checked ~ .rk, .checks label > .rk:has(~ input:checked) { color: #fff; background: var(--accent); box-shadow: none; }
+:root[data-mode="fuss"] .checks label > input:checked ~ .rk { background: var(--walk); }
+.checks label.sub { min-height: 40px; padding-left: 26px; font-size: 13.5px; font-weight: 500; }
+.checks label.sub .rk { width: 26px; height: 26px; border-radius: 8px; }
+.checks label.sub .rk .ic { width: 15px; height: 15px; }
+.checks label.sub > .swatch { margin: 0 7px; }
+.checks label.off { opacity: .5; }
+.checks label > input[type="radio"] { margin-left: 4px; }
+.checks + .checks { margin-top: 8px; }
+
+/* Trennung zwischen den Gruppen eines Bereichs und kurze Überschrift darüber */
+.grp-cap { margin: 12px 2px 6px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); }
+
+/* ---------- Wanderwege: Kategorien als Zeilen mit dem Zeichen der Signalisation ---------- */
+.hike-kinds-wrap[hidden] { display: none; }
+.hike-kinds { margin: 0; }
+.hk-row .hk-sw { width: 32px; height: 14px; border-radius: 5px; }
+.hk-t b { font-size: 14px; font-weight: 700; }
+.hk-t small, .hc-t small { margin-left: 0; text-align: left; font-weight: 500; }
+
+/* ---------- Hütten: drei Gruppen in ihren Farben ---------- */
+.hut-badge { flex: none; width: 30px; height: 30px; filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, .22)); }
+.hc-t { display: flex; flex-direction: column; line-height: 1.25; }
+.hc-t b { font-size: 14px; font-weight: 700; }
+.hc-t small { font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+.hc-n { order: 9; min-width: 28px; text-align: right; font-size: 12.5px; font-weight: 800; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.hut-note { margin: 10px 2px 4px; }
+.hut-list { margin: 0; gap: 0; }
+.hut-group { display: flex; align-items: center; gap: 8px; margin: 10px 2px 4px; font-size: 11.5px; font-weight: 800; letter-spacing: .02em; }
+.hut-group .hut-badge { width: 18px; height: 18px; }
+.hut-group.hut-sac { color: var(--hut-sac-t); }
+.hut-group.hut-other { color: var(--hut-other-t); }
+.hut-group.hut-biwak { color: var(--hut-biwak-t); }
+.hut-row { gap: 12px; min-height: 50px; padding: 6px 8px; border-radius: 14px; }
+.hut-row .hut-badge { width: 28px; height: 28px; }
+.hut-d { font-weight: 700; }
+.pop-hut .kind { display: flex; align-items: center; gap: 7px; }
+.pop-hut .kind .hut-badge { width: 20px; height: 20px; }
+.pop.pop-hut.hut-sac .kind { color: var(--hut-sac-t); }
+.pop.pop-hut.hut-other .kind { color: var(--hut-other-t); }
+.pop.pop-hut.hut-biwak .kind { color: var(--hut-biwak-t); }
+
+/* ---------- Fenster eines Wanderwegs: Kopf mit Zeichen, Kennzahlen als Kacheln, Profil ---------- */
+.pop.pop-trail .kind { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 800; }
+:root .pop.pop-trail.tk-hiking .kind { color: #7a5300; }
+:root .pop.pop-trail.tk-mountain_hiking .kind { color: #a8101c; }
+:root .pop.pop-trail.tk-alpine_hiking .kind { color: #1a44a8; }
+:root[data-theme="dark"] .pop.pop-trail.tk-hiking .kind { color: #f6c64a; }
+:root[data-theme="dark"] .pop.pop-trail.tk-mountain_hiking .kind { color: #ff8f9b; }
+:root[data-theme="dark"] .pop.pop-trail.tk-alpine_hiking .kind { color: #9db8ff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pop.pop-trail.tk-hiking .kind { color: #f6c64a; }
+  :root:not([data-theme="light"]) .pop.pop-trail.tk-mountain_hiking .kind { color: #ff8f9b; }
+  :root:not([data-theme="light"]) .pop.pop-trail.tk-alpine_hiking .kind { color: #9db8ff; }
+}
+.pop-trail .kind .hk-sw { width: 30px; height: 13px; border-radius: 4px; }
+.tsac { padding: 1px 8px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pop-trail.tk-hiking .tsac { background: #fff2c7; color: #6b4900; }
+.pop-trail.tk-mountain_hiking .tsac { background: #fde2e4; color: #a8101c; }
+.pop-trail.tk-alpine_hiking .tsac { background: #e1e9fb; color: #1a44a8; }
+.pop.pop-trail h4 { margin-top: 5px; font-size: 18px; line-height: 1.25; }
+.pop-sub { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.pop-sub[hidden] { display: none; }
+.tway { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.tway .ic { width: 16px; height: 16px; color: var(--walk); stroke-width: 2; }
+.tway span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.troutes { display: flex; flex-wrap: wrap; gap: 6px; }
+.troute-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 24px; padding: 2px 10px 2px 2px; border-radius: 999px; background: color-mix(in srgb, var(--route-wl) 12%, var(--paper)); color: var(--route-wl); font-size: 12px; font-weight: 700; }
+.troute-chip b { min-width: 22px; height: 20px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 999px; background: var(--route-wl); color: #fff; font-size: 11.5px; font-weight: 800; }
+.troute-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.troute-chip.osm, .troute-chip.more { padding-left: 10px; background: var(--paper-2); color: var(--ink-2); }
+.tstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 2px; }
+.tstat { min-width: 0; display: flex; flex-direction: column; padding: 8px 10px 9px; border-radius: 14px; background: var(--paper-2); }
+.tstat .ic { width: 17px; height: 17px; margin-bottom: 4px; color: var(--walk); stroke-width: 2.1; }
+.tstat .tk { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.tstat b { font-size: 16px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tstat small { font-size: 11px; line-height: 1.25; color: var(--ink-3); }
+.tstat.wait b { color: var(--ink-3); }
+.pop .tprof .hike-prof { margin-top: 6px; padding: 8px 10px 6px; border: 0; border-radius: 14px; background: var(--paper-2); }
+.pop-trail.tk-hiking .hp-line { stroke: #d99a00; }
+.pop-trail.tk-hiking .hp-area { fill: rgba(242, 177, 0, .22); }
+.pop-trail.tk-mountain_hiking .hp-line { stroke: #d71f2e; }
+.pop-trail.tk-mountain_hiking .hp-area { fill: rgba(215, 31, 46, .14); }
+.pop-trail.tk-alpine_hiking .hp-line { stroke: #1f56c9; }
+.pop-trail.tk-alpine_hiking .hp-area { fill: rgba(31, 86, 201, .14); }
+.pop.pop-trail .src { margin-top: 8px; }
+.pop .tinfo { margin-top: 8px; padding: 9px 11px 10px; border: 0; border-radius: 14px; background: var(--paper-2); }
+.pop .tinfo .kind { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.pop .tinfo .kind .ic { width: 15px; height: 15px; stroke-width: 2.2; }
+.pop .tinfo.warn + .tinfo { border-top: 0; }
+.pop .tinfo .tok { display: flex; align-items: flex-start; gap: 7px; margin: 0; color: var(--good); }
+.pop .tinfo .tok .ic { flex: none; width: 17px; height: 17px; margin-top: 0; stroke-width: 2.1; }
+.pop .tinfo .tok span { color: var(--ink-2); }
+.pop .tinfo:has(.tok) { padding: 8px 11px; background: color-mix(in srgb, var(--good) 8%, var(--paper)); }
+.pop .tsacline { margin-bottom: 3px !important; }
+.pop .tsacline b { font-weight: 800; }
+.btn-a::before, .btn-b::before {
+  content: "A"; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 7px; border-radius: 50%;
+  background: var(--walk); color: #fff; font-size: 11px; font-weight: 800;
+}
+.btn-b::before { content: "B"; background: #0f172a; }
+.pop-trail .pop-actions { gap: 6px; }
+.pop-trail .pop-actions .btn { padding: 4px 11px; }
+.pop-trail .pop-actions .btn-a::before, .pop-trail .pop-actions .btn-b::before { margin-right: 6px; }
+:root[data-theme="dark"] .btn-b::before { background: #f1f5f9; color: #0f172a; }
+
+/* ---------- Kartenmenü: Schalter als Zeilen in zwei Spalten, Symbol links, nichts bricht mitten im Wort ---------- */
+.mapmenu { width: 372px; }
+.mm-body h3 { margin: 16px 2px 8px; font: 800 11.5px var(--f-start); letter-spacing: .04em; text-transform: none; color: var(--ink-3); }
+.mm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.mm-tile {
+  flex-direction: row; justify-content: flex-start; gap: 9px; min-height: 46px; padding: 6px 10px 6px 6px; border-radius: 14px;
+  background: var(--paper-2); color: var(--ink); text-align: left; transition: background-color .12s ease, box-shadow .12s ease;
+}
+.mm-tile:hover { background: var(--paper-3); }
+.mm-tile .mm-ic { width: 32px; height: 32px; max-width: none; aspect-ratio: auto; flex: none; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
+.mm-tile .mm-ic svg { width: 19px; height: 19px; }
+.mm-tile .mm-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; line-height: 1.2; text-align: left; overflow-wrap: normal; hyphens: auto; }
+.mm-tile[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.mm-tile[aria-pressed="true"] .mm-ic { background: var(--accent); color: #fff; box-shadow: none; }
+.mm-tile[aria-pressed="true"] .mm-name { color: var(--ink); font-weight: 750; }
+:root[data-mode="fuss"] .mm-tile[aria-pressed="true"] { background: color-mix(in srgb, var(--walk) 12%, var(--paper)); box-shadow: inset 0 0 0 1.5px var(--walk); }
+:root[data-mode="fuss"] .mm-tile[aria-pressed="true"] .mm-ic { background: var(--walk); }
+.mm-tile:focus-visible { border-radius: 14px; }
+.mm-types { gap: 10px 8px; }
+.mm-type .mm-name { font-size: 12px; }
+@media (max-width: 760px) { .mapmenu { width: auto; } .mm-tile .mm-ic { max-width: none; } }

@@ -117,7 +117,18 @@
   var ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
   var REG = 'KlokanTech Noto Sans Regular', KEEP_MS = 7 * 24 * 3600000, VERSION = 2, FROM = 8.5;
   var saved = store.get('huts', {}) || {};
-  var prefs = { on: saved.on !== false };
+  /* Drei Gruppen mit ihrer Farbe, auf der Karte, in der Liste und im Fenster gleich: SAC rot, andere Hütten braun, Biwaks grau */
+  var CATS = [
+    { id: 'sac', name: 'SAC-Hütten', one: 'SAC-Hütte', color: '#c8102e', note: 'Hütten des Schweizer Alpen-Clubs' },
+    { id: 'other', name: 'Berghütten', one: 'Berghütte', color: '#8a5a2b', note: 'Hütten anderer Vereine und Private' },
+    { id: 'biwak', name: 'Biwaks', one: 'Biwak', color: '#475569', note: 'Unbewartete Unterstände' }
+  ];
+  var CAT = {};
+  CATS.forEach(function (c) { CAT[c.id] = c; });
+  function catOf(h) { return h.kind === 'Biwak' ? 'biwak' : h.sac ? 'sac' : 'other'; }
+  var prefs = { on: saved.on !== false, cats: {} };
+  CATS.forEach(function (c) { prefs.cats[c.id] = !(saved.cats && saved.cats[c.id] === false); });
+  function shown(h) { return prefs.cats[catOf(h)] !== false; }
   var app = null, map = null, ui = {}, list = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, loading = null, source = '';
 
   function usable() { return !!app && !app.artifact; }
@@ -183,15 +194,15 @@
         x.fillStyle = fill; x.fillRect(11.6, 14.6, 2.8, 3.8);
       });
     };
-    if (!map.hasImage('hut-sac')) app.addIcon('hut-sac', hut('#c8102e'));
-    if (!map.hasImage('hut-other')) app.addIcon('hut-other', hut('#8a5a2b'));
-    if (!map.hasImage('hut-biwak')) app.addIcon('hut-biwak', hut('#475569'));
+    CATS.forEach(function (c) { if (!map.hasImage('hut-' + c.id)) app.addIcon('hut-' + c.id, hut(c.color)); });
   }
   function data() {
     var out = [];
     if (prefs.on && state === 'ready') list.forEach(function (h) {
+      if (!shown(h)) return;
+      var c = catOf(h);
       out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
-        properties: { id: h.id, icon: h.kind === 'Biwak' ? 'hut-biwak' : h.sac ? 'hut-sac' : 'hut-other', label: h.named ? h.name : '', pri: h.sac ? 0 : h.kind === 'Biwak' ? 2 : 1 } });
+        properties: { id: h.id, cat: c, icon: 'hut-' + c, label: h.named ? h.name : '', pri: c === 'sac' ? 0 : c === 'other' ? 1 : 2 } });
     });
     return { type: 'FeatureCollection', features: out };
   }
@@ -205,7 +216,7 @@
       layout: { 'icon-image': ['get', 'icon'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8.5, 0.62, 11, 0.86, 14, 1.04], 'icon-padding': 2, 'symbol-sort-key': ['get', 'pri'],
         'icon-allow-overlap': true, 'icon-ignore-placement': true,
         'text-field': ['step', ['zoom'], '', 11, ['get', 'label']], 'text-font': [REG], 'text-size': 11.5, 'text-offset': [0, 1.15], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
-      paint: { 'text-color': '#5b1a12', 'text-halo-color': 'rgba(255,255,255,0.94)', 'text-halo-width': 1.5 } }, under);
+      paint: { 'text-color': ['match', ['get', 'cat'], 'sac', '#8f0b21', 'biwak', '#334155', '#5b3a1a'], 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 } }, under);
     if (app.extraHit) app.extraHit.push('huts-sym');
   }
   function sync() {
@@ -239,7 +250,9 @@
     if (h.web) contact.push(link(h.web, 'Website'));
     if (h.book && h.book !== h.web) contact.push(link(h.book, 'Reservieren'));
     if (!h.phones.length && !h.email && !h.web) rows.push(['Kontakt', 'nicht erfasst']);
-    var node = app.popNode(h.kind, h.name, rows, 'OpenStreetMap' + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : ''));
+    var node = app.popNode(CAT[catOf(h)].one, h.name, rows, 'OpenStreetMap' + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : ''));
+    node.classList.add('pop-hut', 'hut-' + catOf(h));
+    var kind = node.querySelector('.kind'); if (kind) kind.insertBefore(badge(catOf(h)), kind.firstChild);
     if (app.hintLink) node.querySelector('.src').appendChild(app.hintLink('huetten'));
     var acts = node.querySelector('.pop-actions');
     contact.forEach(function (c) { acts.appendChild(c); });
@@ -271,42 +284,83 @@
     if (!map || state !== 'ready') return [];
     var c = map.getCenter(), here = [c.lng, c.lat];
     return list.map(function (h) { return { h: h, d: L.hav(here, [h.lon, h.lat]) }; })
-      .filter(function (x) { return x.d <= 25; })
+      .filter(function (x) { return x.d <= 25 && shown(x.h); })
       .sort(function (a, b) { return a.d - b.d; }).slice(0, n || 8);
   }
+  /* Das Zeichen einer Gruppe, wie auf der Karte: Kreis in der Farbe, darin das Haus */
+  function badge(cat) {
+    var c = CAT[cat] || CAT.other, s = L.svgEl('svg', { viewBox: '0 0 26 26', class: 'hut-badge', 'aria-hidden': 'true' });
+    s.appendChild(L.svgEl('circle', { cx: '13', cy: '13', r: '12', fill: '#ffffff' }));
+    s.appendChild(L.svgEl('circle', { cx: '13', cy: '13', r: '10.4', fill: c.color }));
+    s.appendChild(L.svgEl('path', { d: 'M7.2 13.4 13 7.6l5.8 5.8h-1.6v5H8.8v-5z', fill: '#ffffff' }));
+    s.appendChild(L.svgEl('rect', { x: '11.6', y: '14.6', width: '2.8', height: '3.8', fill: c.color }));
+    return s;
+  }
+  function counts() { var n = { sac: 0, other: 0, biwak: 0 }; list.forEach(function (h) { n[catOf(h)]++; }); return n; }
   function renderUi() {
     if (!ui.box) return;
     ui.on.checked = prefs.on;
     L.clear(ui.list);
-    var x = $('w-huts-x');
+    var x = $('w-huts-x'), ready = usable() && state === 'ready', n = ready ? counts() : null;
+    CATS.forEach(function (c) {
+      var r = ui.cats[c.id];
+      r.input.checked = prefs.cats[c.id]; r.input.disabled = !prefs.on || !usable();
+      r.row.classList.toggle('off', !prefs.on || !usable());
+      r.count.textContent = n ? L.int(n[c.id]) : '';
+    });
     if (!usable()) { ui.note.textContent = 'Im Artefakt gibt es keine Hütten.'; if (x) x.textContent = ''; return; }
-    if (x) x.textContent = !prefs.on ? 'aus' : state === 'ready' ? L.int(list.length) : '';
+    var total = n ? CATS.reduce(function (a, c) { return a + (prefs.cats[c.id] ? n[c.id] : 0); }, 0) : 0;
+    if (x) x.textContent = !prefs.on ? 'aus' : ready ? L.int(total) : '';
+    ui.note.className = 'small muted hut-note';
     if (!prefs.on) { ui.note.textContent = 'Die Hütten sind ausgeschaltet.'; return; }
     if (state === 'loading') { ui.note.textContent = 'Die Hütten werden geladen …'; return; }
-    if (state === 'error') { ui.note.className = 'small bad'; ui.note.textContent = error; return; }
-    ui.note.className = 'small muted';
+    if (state === 'error') { ui.note.className = 'small bad hut-note'; ui.note.textContent = error; return; }
+    if (!CATS.some(function (c) { return prefs.cats[c.id]; })) { ui.note.textContent = 'Alle drei Gruppen sind ausgeschaltet.'; return; }
     var near = nearby(8);
-    ui.note.textContent = (near.length ? 'In der Nähe der Kartenmitte. ' : 'Keine Hütte bis 25 km um die Kartenmitte. ') + L.int(list.length) + ' Hütten und Biwaks in der Schweiz' +
-      (loadedAt ? ', Stand ' + L.localDay(loadedAt) + '. ' : '. ');
+    ui.note.textContent = (near.length ? 'In der Nähe der Kartenmitte' : 'Keine Hütte bis 25 km um die Kartenmitte') + (loadedAt ? ' · Stand ' + L.localDay(loadedAt) + ' ' : ' ');
     if (app.hintLink) ui.note.appendChild(app.hintLink('huetten'));
-    near.forEach(function (x) {
-      var h = x.h, b = el('button', { type: 'button', class: 'hut-row', 'data-id': h.id }, [
-        el('i', { class: 'hut-dot ' + (h.kind === 'Biwak' ? 'biwak' : h.sac ? 'sac' : 'other'), 'aria-hidden': 'true' }),
-        el('span', { class: 'hut-t' }, [el('b', { text: h.name }), el('small', { text: [h.kind, h.ele ? L.int(h.ele) + ' m' : '', h.beds ? h.beds + ' Plätze' : '', h.phones.length ? 'Telefon' : ''].filter(Boolean).join(' · ') })]),
-        el('span', { class: 'hut-d', text: L.dec(x.d, x.d < 10 ? 1 : 0) + ' km' })]);
-      b.addEventListener('click', function () { show(h.id); if (!app.wide()) app.setPanel(false); });
-      ui.list.appendChild(b);
+    // nach Gruppen, in jeder Gruppe die nächste zuerst
+    CATS.forEach(function (c) {
+      var mine = near.filter(function (x) { return catOf(x.h) === c.id; });
+      if (!mine.length) return;
+      ui.list.appendChild(el('div', { class: 'hut-group hut-' + c.id }, [badge(c.id), el('span', { text: c.name })]));
+      mine.forEach(function (x) {
+        var h = x.h, b = el('button', { type: 'button', class: 'hut-row', 'data-id': h.id, 'data-cat': c.id }, [
+          badge(c.id),
+          el('span', { class: 'hut-t' }, [el('b', { text: h.name }), el('small', { text: [h.ele ? L.int(h.ele) + ' m' : '', h.beds ? h.beds + ' Plätze' : '', h.phones.length ? 'Telefon' : ''].filter(Boolean).join(' · ') || c.one })]),
+          el('span', { class: 'hut-d', text: L.dec(x.d, x.d < 10 ? 1 : 0) + ' km' })]);
+        b.addEventListener('click', function () { show(h.id); if (!app.wide()) app.setPanel(false); });
+        ui.list.appendChild(b);
+      });
     });
   }
   function buildUi() {
     var host = $('huts-box'); if (!host) return;
     ui.box = host;
     ui.on = el('input', { type: 'checkbox', id: 'huts-on' });
-    host.appendChild(el('div', { class: 'checks' }, [el('label', { title: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt' }, [ui.on, el('span', { text: 'Hütten auf der Karte' })])]));
-    ui.note = el('p', { class: 'small muted', style: 'margin:8px 0 6px' });
+    host.appendChild(el('div', { class: 'checks' }, [el('label', { 'data-ic': 'hut', title: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt' }, [ui.on, el('span', { text: 'Hütten auf der Karte' })])]));
+    // die drei Gruppen mit ihrer Farbe: Legende und Filter in einem
+    ui.cats = {};
+    var cats = el('div', { class: 'checks hut-cats', role: 'group', 'aria-label': 'Gruppen auf der Karte und in der Liste' });
+    host.appendChild(el('p', { class: 'grp-cap', text: 'Nach Farben: auf der Karte und in der Liste' }));
+    CATS.forEach(function (c) {
+      var input = el('input', { type: 'checkbox', id: 'huts-cat-' + c.id }), count = el('span', { class: 'hc-n' });
+      var row = el('label', { class: 'hc-row', title: c.note }, [badge(c.id), el('span', { class: 'hc-t' }, [el('b', { text: c.name }), el('small', { text: c.note })]), count, input]);
+      input.addEventListener('change', function () { setCat(c.id, input.checked); });
+      ui.cats[c.id] = { input: input, row: row, count: count };
+      cats.appendChild(row);
+    });
+    host.appendChild(cats);
+    ui.note = el('p', { class: 'small muted hut-note' });
     ui.list = el('div', { class: 'hut-list' });
     host.appendChild(ui.note); host.appendChild(ui.list);
     ui.on.addEventListener('change', function () { set(ui.on.checked); });
+  }
+  function setCat(id, on) {
+    if (!CAT[id]) return;
+    prefs.cats[id] = !!on; store.set('huts', prefs);
+    sync();
+    L.emit('huts', 'cats', prefs.cats);
   }
   function set(on) {
     prefs.on = !!on; store.set('huts', prefs);
@@ -328,9 +382,11 @@
   }
   L.onApp(init);
 
-  api.state = function () { return { on: prefs.on, state: state, error: error, count: list.length, at: loadedAt }; };
-  api.set = set; api.show = show; api.open = function (id) { open(byId[id]); };
-  api.list = function () { return list.map(function (h) { return { id: h.id, name: h.name, alt: h.alt, kind: h.kind, ele: h.ele, sac: h.sac, lon: h.lon, lat: h.lat }; }); };
+  api.state = function () { var c = {}; CATS.forEach(function (x) { c[x.id] = prefs.cats[x.id]; }); return { on: prefs.on, cats: c, state: state, error: error, count: list.length, at: loadedAt }; };
+  api.set = set; api.setCat = setCat; api.show = show; api.open = function (id) { open(byId[id]); };
+  api.CATS = CATS.map(function (c) { return { id: c.id, name: c.name, one: c.one, color: c.color }; });
+  api.catOf = catOf;
+  api.list = function () { return list.map(function (h) { return { id: h.id, name: h.name, alt: h.alt, kind: h.kind, cat: catOf(h), ele: h.ele, sac: h.sac, lon: h.lon, lat: h.lat }; }); };
   api.nearby = function (n) { return nearby(n).map(function (x) { return { id: x.h.id, name: x.h.name, km: Math.round(x.d * 10) / 10 }; }); };
   api.reload = function () { return load(true); };
   return api;

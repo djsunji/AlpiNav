@@ -27,7 +27,7 @@
     places: ['M12 17.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11z', 'M12 13.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z'],
     fog: ['M3 8c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 12.500c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0', 'M3 17c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0'],
     turb: ['M12 12.200a1.400 1.400 0 1 1 1.400-1.400 3.400 3.400 0 1 1-3.400 3.400 5.600 5.600 0 1 1 5.600 5.600', 'M3 20h7'],
-    hike: ['M12 3.500l8.500 8.500-8.500 8.500-8.500-8.500z', 'M8.500 12h7'],
+    hike: ['M12 21.500V2.500', 'M5.500 5h10.200l2.300 2.300-2.300 2.300H5.500z', 'M18.500 12.500H8.300L6 14.800l2.300 2.300h10.200z'],
     hut: ['M3 11.500 12 4l9 7.500', 'M5.500 9.700V20h13V9.700', 'M10 20v-5.500h4V20'],
     ferrata: ['M8 20.500l2.200-17', 'M14 20.500l2.200-17', 'M8.500 16.500h6', 'M9 12.500h6', 'M9.500 8.500h6'],
     gafor: ['M3 16c4 0 4.500-8 9-8s5 8 9 8'],
@@ -68,10 +68,10 @@
     }
     if (file && HU && HU.state) walk.push({ id: 'huts', only: 'fuss', icon: 'hut', label: 'Hütten', hint: 'SAC-Hütten, Berghütten und Biwaks aus OpenStreetMap, mit Kontakt', get: function () { return HU.state().on; }, set: function (on) { HU.set(on); } });
     if (file && AP && AP.state) in3d.push({ id: 'ap3d', only: 'luft', icon: 'airports', label: 'Flugplätze', hint: 'Pisten, Rollwege, Vorfelder und Gebäude der Flugplätze in 3D (swisstopo)', get: function () { return AP.state().on; }, set: function (on) { AP.set(on); } });
-    if (in3d.length) out.push({ title: 'In 3D', items: in3d });
-    if (now.length) out.push({ title: 'Wetter und live', items: now });
-    if (walk.length) out.push({ title: 'Wandern und Klettern', items: walk });
-    out.push({ title: 'Auf der Karte', items: marks });
+    if (in3d.length) out.push({ id: 'in3d', title: 'In 3D', items: in3d });
+    if (now.length) out.push({ id: 'now', title: 'Wetter und live', items: now });
+    if (walk.length) out.push({ id: 'walk', title: 'Wandern und Klettern', items: walk });
+    out.push({ id: 'marks', title: 'Auf der Karte', items: marks });
     return out;
   }
 
@@ -96,7 +96,7 @@
       var h = el('h3', { text: sec.title });
       body.appendChild(h);
       var grid = el('div', { class: 'mm-grid' });
-      heads.push({ h: h, grid: grid });
+      heads.push({ id: sec.id, h: h, grid: grid });
       sec.items.forEach(function (it) {
         var t = el('button', { type: 'button', class: 'mm-tile', 'aria-pressed': 'false', 'data-id': it.id, title: it.hint }, [el('span', { class: 'mm-ic' }, [icon(it.icon)]), el('span', { class: 'mm-name', text: it.label })]);
         t.addEventListener('click', function () { it.set(!it.get()); refresh(); });
@@ -129,6 +129,9 @@
     tiles.forEach(function (t) { t.node.hidden = !ok(t.it.only); });
     types.forEach(function (t) { t.node.hidden = AIR_MAPS.indexOf(t.b.id) >= 0 && !ok('luft'); });
     heads.forEach(function (x) { var any = Array.prototype.some.call(x.grid.children, function (n) { return !n.hidden; }); x.h.hidden = !any; x.grid.hidden = !any; });
+    // zu Fuss kommt Wandern zuerst, in der Luft zuletzt vor den Markierungen
+    var order = ok('luft') && !ok('fuss') ? ['in3d', 'now', 'walk', 'marks'] : ['walk', 'now', 'in3d', 'marks'], body = panel.querySelector('.mm-body');
+    order.forEach(function (id) { heads.forEach(function (x) { if (x.id === id) { body.appendChild(x.h); body.appendChild(x.grid); } }); });
   }
   function setOpen(on, refocus) {
     on = !!on;

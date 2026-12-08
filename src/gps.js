@@ -404,7 +404,8 @@
     b.pick.hidden = !(prefs.source === 'serial' && serialOk());
     b.hint.textContent = prefs.source === 'serial'
       ? (serialOk() ? 'Empfänger mit NMEA-Daten über USB oder Bluetooth. Die Geschwindigkeit des Anschlusses findet die App selber.' : 'Dieser Browser kann keinen seriellen Anschluss lesen (das geht mit Chrome oder Edge). Ein mit dem Handy gekoppelter Empfänger liefert seine Position über «Gerät».')
-      : 'Standort von Handy, Tablet oder Rechner. Ein gekoppelter GPS-Empfänger, den das Gerät als Standortquelle nutzt, wird so ebenfalls verwendet.';
+      : '';          // Gerät: nichts zu erklären (mehr dazu im Disclaimer)
+    b.hint.hidden = !b.hint.textContent;
   }
   function cycle() {
     if (!prefs.on || S.status === 'off' || S.status === 'denied' || S.status === 'error') { S.follow = 'center'; start(true); return; }
@@ -434,8 +435,8 @@
     var pick = el('button', { type: 'button', class: 'btn', id: 'gps-pick', text: 'Empfänger wählen …' });
     var st = el('p', { id: 'gps-state', class: 'small muted', style: 'margin:8px 0 0' }), hint = el('p', { class: 'small muted', style: 'margin:6px 0 0' });
     host.appendChild(el('div', { class: 'checks' }, [
-      el('label', { class: 'check' }, [on, el('span', { text: 'Eigene Position dauernd anzeigen' })]),
-      el('label', { class: 'check' }, [trail, el('span', { text: 'Spur der letzten 30 Minuten zeichnen' })])]));
+      el('label', { class: 'check' }, [on, el('span', { text: 'Eigene Position anzeigen' })]),
+      el('label', { class: 'check' }, [trail, el('span', { text: 'Spur der letzten 30 Minuten' })])]));
     host.appendChild(el('div', { class: 'slider' }, [el('span', { text: 'Quelle' }), seg]));
     host.appendChild(el('div', { class: 'row', style: 'margin-top:8px' }, [pick]));
     host.appendChild(st); host.appendChild(hint);

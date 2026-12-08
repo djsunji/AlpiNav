@@ -314,7 +314,7 @@
     ui.on.checked = prefs.on;
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Webcams.' : !prefs.on ? '' : state === 'loading' ? 'Die Liste der Webcams wird geladen …' : state === 'error' ? error :
-      state === 'ready' ? int(cams.length) + ' Webcams' + rsText(stateOf().roundshot) + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : '.') + ' Sichtbar ab einer mittleren Zoomstufe; ein Klick auf das Kamerasymbol öffnet die Webcam.' + (error ? ' ' + error : '') : '';
+      state === 'ready' ? int(cams.length) + ' Webcams' + rsText(stateOf().roundshot) + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : '.') + (error ? ' ' + error : '') : '';
     ui.reload.hidden = !usable() || !prefs.on || state === 'loading' || state === 'idle';
   }
   function buildUi() {

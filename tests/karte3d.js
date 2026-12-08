@@ -517,7 +517,7 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     console.log('        Webcams:', JSON.stringify(cams.list));
     check('Webcams aus OpenStreetMap und von MeteoSchweiz: zehn Standorte, Unbrauchbares ist aussortiert', cams.st.on && cams.st.state === 'ready' && cams.st.count === 10 && cams.layers.join() === 'true,true' && log.requests.overpass === 1 && log.requests['webcams-mch'] === 1 &&
       !cams.list.some(c => /Ohne Adresse|Böse Adresse|Berlin|Belp Turm|Ohne Link/.test(c[1])), [cams.st, log.requests]);
-    check('Hinweis nennt Anzahl, die Roundshot-Panoramen und die Bedienung', /^10 Webcams, davon 1 Roundshot-Panorama \(Symbol mit Ring\), Stand /.test(cams.note) && /ein Klick auf das Kamerasymbol öffnet die Webcam/.test(cams.note), cams.note);
+    check('Hinweis kurz: Anzahl, die Roundshot-Panoramen und der Stand', /^10 Webcams, davon 1 Roundshot-Panorama \(Symbol mit Ring\), Stand \d+\.\d+\.$/.test(cams.note), cams.note);
     // eine Webcam abseits der Flugplätze: eigenes Symbol
     await jump(page, { center: [8.541, 47.377], zoom: 11.2, pitch: 0, bearing: 0 });
     let sym = await page.evaluate(() => { const map = window.AlpiNavApp.map, f = map.queryRenderedFeatures({ layers: ['webcams'] }).filter(x => x.properties.id === 'osm/node/104')[0]; if (!f) return null; const p = map.project(f.geometry.coordinates), r = map.getContainer().getBoundingClientRect(); return [p.x + r.left, p.y + r.top]; });
@@ -672,7 +672,7 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
       const c = await camState(page);
       console.log('        ohne Dienste:', c.note);
       check('Antworten OpenStreetMap und MeteoSchweiz nicht, zeigt die Karte die eingebaute Liste, und der Hinweis sagt es', c.st.state === 'ready' && c.st.count === 3 && c.st.builtin === 3 && c.st.at === 0 && c.src === 3 &&
-        /^3 Webcams, davon 2 Roundshot-Panoramen \(Symbol mit Ring\)\. Sichtbar ab einer mittleren Zoomstufe; .* OpenStreetMap ist im Moment nicht abrufbar \(.+\): gezeigt wird die eingebaute Liste\.$/.test(c.note) &&
+        /^3 Webcams, davon 2 Roundshot-Panoramen \(Symbol mit Ring\)\. .*OpenStreetMap ist im Moment nicht abrufbar \(.+\): gezeigt wird die eingebaute Liste\.$/.test(c.note) &&
         log.requests.overpass >= 1 && (await stored(page, 'webcams-data')) === null, [c, log.requests]);
       check('«Liste neu laden» bleibt als Knopf da', await page.evaluate(() => !document.getElementById('webcams-reload').hidden), null);
       await browser.close();

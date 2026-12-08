@@ -53,15 +53,26 @@ const AIRPORT = {
   house: { type: 'polygon', id: 304, coords: rect(7.4905, 46.9100, 14, 10, 20), props: { class: 'building', render_height: 7, render_min_height: 0 } }          // Wohnhaus weit weg von Vorfeld und Rollweg
 };
 
+/* Ein Klettersteig von swisstopo neben der First (die Karte zeigt ihn nur, wenn OpenStreetMap nicht antwortet) */
+const FERRATA = [[8.0610, 46.6650], [8.0626, 46.6672], [8.0642, 46.6692]];
+
 function world() {
   return {
     transportation: Object.values(TRAILS).concat([
       { type: 'line', id: 150, coords: [[8.0300, 46.6200], [8.0550, 46.6300], [8.0800, 46.6400]], props: { class: 'minor' } },          // Strasse, kein Wanderweg
-      { type: 'line', id: 151, coords: [[7.4900, 46.9050], [7.5150, 46.9200]], props: { class: 'secondary' } }
+      { type: 'line', id: 151, coords: [[7.4900, 46.9050], [7.5150, 46.9200]], props: { class: 'secondary' } },
+      { type: 'line', id: 160, coords: FERRATA, props: { class: 'via_ferrata' } }
     ]),
+    // Namen längs der Linien: nur wenige Wege haben einen, der Klettersteig hat seinen
+    transportation_name: [
+      { type: 'line', id: 401, coords: TRAILS.B.coords, props: { class: 'path', name: 'Bortweg' } },
+      { type: 'line', id: 402, coords: TRAILS.E.coords, props: { class: 'path', name: 'Bachläger-Weg' } },
+      { type: 'line', id: 403, coords: [[8.0300, 46.6200], [8.0550, 46.6300], [8.0800, 46.6400]], props: { class: 'minor', name: 'Terrassenweg' } },          // Strasse: keine Wegbeschriftung
+      { type: 'line', id: 460, coords: FERRATA, props: { class: 'via_ferrata', name: 'Klettersteig Schreckfeld' } }
+    ],
     aeroway: [AIRPORT.runway, AIRPORT.grass, AIRPORT.taxi, AIRPORT.apron].map(f => Object.assign({ minzoom: 11 }, f)),
     building: [AIRPORT.terminal, AIRPORT.hangar, AIRPORT.tower, AIRPORT.house].map(f => Object.assign({ minzoom: 13 }, f))
   };
 }
 
-module.exports = { P, TRAILS, AIRPORT, world };
+module.exports = { P, TRAILS, AIRPORT, FERRATA, world };
