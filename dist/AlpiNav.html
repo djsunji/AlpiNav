@@ -13483,10 +13483,13 @@ window.ALPINAV_CONFIG = {
 /* huts.js */
 /* AlpiNav – Hütten (window.AlpiHuts).
  *
- * Zu Fuss: Berghütten und Biwaks der Schweiz aus OpenStreetMap (Overpass): Name, Höhe, Betreiber (SAC-Sektion), Schlafplätze,
- * Winterraum, Öffnungszeiten und der Kontakt (Telefon, E-Mail, Website), wo er erfasst ist. Ein Tipp auf eine Hütte zeigt alles und
- * plant auf Wunsch den Weg dorthin. Im Reiter «Wandern» stehen die Hütten in der Nähe des Kartenausschnitts. Die Liste bleibt eine
- * Woche im Browser. Das Aufbereiten der Antwort ist reine Rechnung und läuft auch unter Node. */
+ * Zu Fuss: Berghütten und Biwaks der Schweiz aus OpenStreetMap: Name, Höhe, Betreiber (SAC-Sektion), Hüttenwart, Schlafplätze,
+ * Winterraum, Öffnungszeiten, Verpflegung, Bezahlen, Preis und der Kontakt (Telefon, E-Mail, Website, Reservation), wo er erfasst ist.
+ * Die Kontaktangaben der SAC-Hütten stammen in OpenStreetMap aus der Schnittstelle des SAC (mit seiner Erlaubnis eingetragen).
+ * Die Liste ist fest eingebaut (huts-data.js); ein Bot auf GitHub holt sie jede Woche neu (tools/huts_update.js). Fehlt sie, fragt
+ * die App Overpass direkt und behält die Antwort eine Woche im Browser. Ein Tipp auf eine Hütte zeigt alles und plant auf Wunsch den
+ * Weg dorthin. Im Reiter «Wandern» stehen die Hütten in der Nähe des Kartenausschnitts. Das Aufbereiten ist reine Rechnung und läuft
+ * auch unter Node. */
 (function (root, factory) {
   'use strict';
   var node = typeof module === 'object' && module.exports;
@@ -13521,6 +13524,23 @@ window.ALPINAV_CONFIG = {
     if (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/[^\s<>"']*)?$/i.test(w)) return 'https://' + w;
     return '';
   }
+  /* Öffnungszeiten von OpenStreetMap («Jun 15-Sep 30: 00:00-24:00; Oct off») in Worten. Unbekanntes bleibt, wie es ist. */
+  var MONTHS = { Jan: 'Jan.', Feb: 'Feb.', Mar: 'März', Apr: 'April', May: 'Mai', Jun: 'Juni', Jul: 'Juli', Aug: 'Aug.', Sep: 'Sept.', Oct: 'Okt.', Nov: 'Nov.', Dec: 'Dez.' };
+  function hoursText(v) {
+    var s = clean(v, 120);
+    if (!s) return '';
+    if (/^24\/7$/.test(s)) return 'ganzjährig';
+    return s.split(/\s*;\s*/).map(function (part) {
+      return part
+        .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})\b/g, function (m, mo, d) { return parseInt(d, 10) + '. ' + MONTHS[mo]; })
+        .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, function (m) { return MONTHS[m]; })
+        .replace(/\s*-\s*/g, ' bis ')
+        .replace(/:?\s*00:00 bis 24:00\b/g, '')
+        .replace(/\bMo bis Su\b/g, 'täglich').replace(/\bPH\b/g, 'Feiertage')
+        .replace(/\s+off$/i, ': zu').replace(/\s+closed$/i, ': zu').replace(/\s+open$/i, '') || 'durchgehend';
+    }).join('; ');
+  }
+  function yes(v) { return /^(yes|ja|only)$/i.test(clean(v, 12)); }
   function kindOf(t, sac) {
     if (t.tourism === 'wilderness_hut') return 'Biwak';
     return sac ? 'SAC-Hütte' : 'Berghütte';
@@ -13537,16 +13557,25 @@ window.ALPINAV_CONFIG = {
       var id = 'h' + String(e.type || 'n').charAt(0) + e.id;
       if (seen[id]) return;
       seen[id] = true;
-      var operator = clean(t.operator, 80), sac = SAC.test(operator) || SAC.test(clean(t['operator:short'], 20)) || SAC.test(clean(t.brand, 40));
+      var operator = clean(t.operator, 80), owner = clean(t.owner, 80);
+      var sac = SAC.test(operator) || SAC.test(owner) || SAC.test(clean(t['operator:short'], 20)) || SAC.test(clean(t.brand, 40));
       var name = clean(t.name || t['name:de'] || t['name:fr'] || t['name:it'], 80);
       var ele = num(t.ele); if (ele !== null && (ele < 200 || ele > 4900)) ele = null;
       var beds = num(t.beds !== undefined ? t.beds : t.capacity); if (beds !== null && (beds < 1 || beds > 500)) beds = null;
       var winter = t.winter_room === 'yes' || num(t['winter_room:capacity']) > 0 || num(t['capacity:winter_room']) > 0 ? (num(t['winter_room:capacity']) || num(t['capacity:winter_room']) || true) : t.winter_room === 'no' ? false : null;
       var kind = kindOf(t, sac);
+      var meals = [yes(t.breakfast) ? 'Frühstück' : '', yes(t.lunch) ? 'Mittagessen' : '', yes(t.dinner) ? 'Abendessen' : ''].filter(Boolean);
+      if (!meals.length && yes(t.food)) meals.push('ja');
+      if (yes(t.kitchen) || yes(t.self_catering)) meals.push('Kochstelle zum Selberkochen');
+      var pay = [yes(t['payment:cash']) ? 'bar' : '', yes(t['payment:credit_cards']) || yes(t['payment:debit_cards']) ? 'Karte' : '', yes(t['payment:twint']) ? 'Twint' : '', yes(t['payment:reka']) ? 'Reka' : ''].filter(Boolean);
+      var price = clean(t.charge || t['charge:night'] || '', 80);
+      if (!price && t.fee === 'no') price = 'kostenlos';
       out.push({ id: id, osm: String(e.type || 'node') + '/' + e.id, name: name || (kind === 'Biwak' ? 'Biwak ohne Namen' : 'Hütte ohne Namen'), named: !!name,
         alt: clean([t['name:fr'], t['name:it'], t.alt_name].filter(function (x) { return x && x !== name; }).join(' '), 120),
-        kind: kind, sac: sac, operator: operator, ele: ele === null ? null : Math.round(ele), beds: beds === null ? null : Math.round(beds), winter: winter,
-        hours: clean(t.opening_hours, 80), reservation: /^(required|yes|recommended|no)$/.test(t.reservation || '') ? t.reservation : '',
+        kind: kind, sac: sac, operator: operator, owner: owner && owner !== operator ? owner : '', ele: ele === null ? null : Math.round(ele), beds: beds === null ? null : Math.round(beds), winter: winter,
+        hours: clean(t.opening_hours, 80), open: hoursText(t.opening_hours), reservation: /^(required|yes|recommended|no)$/.test(t.reservation || '') ? t.reservation : '',
+        warden: clean(t['contact:person'] || '', 80), meals: meals, pay: pay, price: price,
+        water: t.drinking_water === 'yes' ? true : t.drinking_water === 'no' ? false : null, dog: /^(yes|no|leashed)$/.test(t.dog || '') ? t.dog : '',
         phones: phones(t.phone || t['contact:phone'] || t['contact:mobile'] || ''), email: email(t.email || t['contact:email'] || ''),
         web: website(t.website || t['contact:website'] || t.url || ''), book: website(t['reservation:website'] || t['booking:website'] || ''),
         lon: Math.round(lon * 1e5) / 1e5, lat: Math.round(lat * 1e5) / 1e5 });
@@ -13554,16 +13583,22 @@ window.ALPINAV_CONFIG = {
     out.sort(function (a, b) { return (b.named - a.named) || a.name.localeCompare(b.name, 'de'); });
     return out;
   }
-  var api = { QUERY: QUERY, normalize: normalize, phones: phones, email: email, website: website };
+  /* Die Merkmale, die normalize() liest: nur sie kommen in die fest eingebaute Liste (tools/huts_update.js) */
+  var TAGS = ['tourism', 'name', 'name:de', 'name:fr', 'name:it', 'alt_name', 'operator', 'operator:short', 'owner', 'brand', 'ele', 'beds', 'capacity',
+    'winter_room', 'winter_room:capacity', 'capacity:winter_room', 'opening_hours', 'reservation', 'phone', 'contact:phone', 'contact:mobile', 'email',
+    'contact:email', 'website', 'contact:website', 'url', 'reservation:website', 'booking:website', 'contact:person', 'breakfast', 'lunch', 'dinner', 'food',
+    'kitchen', 'self_catering', 'drinking_water', 'payment:cash', 'payment:credit_cards', 'payment:debit_cards', 'payment:twint', 'payment:reka', 'charge',
+    'charge:night', 'fee', 'dog'];
+  var api = { QUERY: QUERY, TAGS: TAGS, normalize: normalize, phones: phones, email: email, website: website, hoursText: hoursText };
   if (!root.document) return api;
 
   /* ================= Anzeige im Browser ================= */
   var $ = L.$, el = L.el, store = L.store;
   var ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-  var REG = 'KlokanTech Noto Sans Regular', KEEP_MS = 7 * 24 * 3600000, VERSION = 1, FROM = 8.5;
+  var REG = 'KlokanTech Noto Sans Regular', KEEP_MS = 7 * 24 * 3600000, VERSION = 2, FROM = 8.5;
   var saved = store.get('huts', {}) || {};
   var prefs = { on: saved.on !== false };
-  var app = null, map = null, ui = {}, list = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, loading = null;
+  var app = null, map = null, ui = {}, list = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, loading = null, source = '';
 
   function usable() { return !!app && !app.artifact; }
   function foot() { return !app || !app.mode || app.mode() === 'fuss'; }
@@ -13581,20 +13616,32 @@ window.ALPINAV_CONFIG = {
       return j.elements;
     }).catch(function (e) { if (k + 1 < ENDPOINTS.length) return overpass(k + 1); throw e; });
   }
+  /* Die fest eingebaute Liste (huts-data.js, vom Bot auf GitHub jede Woche neu geholt): gleich da, ohne Abfrage */
+  function bundled() {
+    var B = root.AlpiHutsData, at;
+    if (!B || !Array.isArray(B.elements) || !B.elements.length) return null;
+    at = Date.parse(B.at || '');
+    return { list: normalize(B.elements), at: isFinite(at) ? at : 0 };
+  }
   function load(force) {
     if (!usable()) return Promise.resolve(false);
     if (loading) return loading;
     if (!force && state === 'ready') return Promise.resolve(true);
+    var b = force ? null : bundled();
+    if (b && b.list.length) {
+      list = b.list; loadedAt = b.at; source = 'bundle'; state = 'ready'; error = ''; index(); sync();
+      return Promise.resolve(true);
+    }
     var cache = force ? null : store.get('huts-data', null);
     if (cache && cache.v === VERSION && Array.isArray(cache.list) && cache.list.length && Date.now() - cache.at < KEEP_MS) {
-      list = cache.list; loadedAt = cache.at; state = 'ready'; error = ''; index(); sync();
+      list = cache.list; loadedAt = cache.at; source = 'live'; state = 'ready'; error = ''; index(); sync();
       return Promise.resolve(true);
     }
     if (!force && failedAt && Date.now() - failedAt < 10 * 60000) return Promise.resolve(false);
     state = 'loading'; error = ''; renderUi();
     loading = overpass().then(normalize).then(function (all) {
       if (!all.length) throw new Error('leer');
-      list = all; loadedAt = Date.now(); state = 'ready'; failedAt = 0; index();
+      list = all; loadedAt = Date.now(); source = 'live'; state = 'ready'; failedAt = 0; index();
       store.set('huts-data', { v: VERSION, at: loadedAt, list: list });
       loading = null; sync(); L.emit('huts', 'loaded', true); return true;
     }).catch(function (e) {
@@ -13652,20 +13699,28 @@ window.ALPINAV_CONFIG = {
   function link(href, text, cls) { return el('a', { class: 'btn' + (cls ? ' ' + cls : ''), href: href, target: /^https?:/.test(href) ? '_blank' : null, rel: /^https?:/.test(href) ? 'noopener' : null, text: text }); }
   function open(h, lngLat) {
     if (!h) return;
-    var rows = [];
+    var rows = [], meals = h.meals || [], pay = h.pay || [];
     if (h.ele) rows.push(['Höhe', app.elevBoth(h.ele)]);
     if (h.operator) rows.push(['Betreiber', h.operator]);
+    if (h.owner) rows.push(['Besitzer', h.owner]);
+    if (h.warden) rows.push([h.kind === 'Biwak' ? 'Ansprechperson' : 'Hüttenwart', h.warden]);
     if (h.beds) rows.push(['Schlafplätze', String(h.beds)]);
     if (h.winter !== null && h.winter !== undefined) rows.push(['Winterraum', h.winter === false ? 'nein' : h.winter === true ? 'ja' : 'ja, ' + h.winter + ' Plätze']);
-    if (h.hours) rows.push(['Offen (laut OpenStreetMap)', h.hours]);
+    rows.push(['Offen', h.open || h.hours || (h.web || h.book ? 'nicht erfasst, siehe Website' : '')]);
+    rows.push(['Preis', h.price || (h.web || h.book ? 'auf der Website der Hütte' : '')]);
+    if (meals.length) rows.push(['Verpflegung', meals.join(', ')]);
+    if (h.water !== null && h.water !== undefined) rows.push(['Trinkwasser', h.water ? 'ja' : 'nein']);
+    if (pay.length) rows.push(['Bezahlen', pay.join(', ')]);
+    if (h.dog) rows.push(['Hunde', { yes: 'erlaubt', no: 'nicht erlaubt', leashed: 'an der Leine' }[h.dog]]);
     if (h.reservation) rows.push(['Reservation', { required: 'nötig', recommended: 'empfohlen', yes: 'möglich', no: 'nicht möglich' }[h.reservation]]);
     var contact = [];
     h.phones.forEach(function (p) { rows.push(['Telefon', p.shown]); contact.push(link('tel:' + p.tel, 'Anrufen' + (h.phones.length > 1 ? ' ' + p.shown : ''), 'primary')); });
     if (h.email) { rows.push(['E-Mail', h.email]); contact.push(link('mailto:' + h.email, 'E-Mail')); }
     if (h.web) contact.push(link(h.web, 'Website'));
     if (h.book && h.book !== h.web) contact.push(link(h.book, 'Reservieren'));
-    if (!h.phones.length && !h.email && !h.web) rows.push(['Kontakt', 'in OpenStreetMap nicht erfasst']);
-    var node = app.popNode(h.kind, h.name, rows, 'Quelle: OpenStreetMap. Kontakt und Öffnungszeiten vor dem Aufbruch bei der Hütte oder der SAC-Sektion prüfen.');
+    if (!h.phones.length && !h.email && !h.web) rows.push(['Kontakt', 'nicht erfasst']);
+    var node = app.popNode(h.kind, h.name, rows, 'OpenStreetMap' + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : ''));
+    if (app.hintLink) node.querySelector('.src').appendChild(app.hintLink('huetten'));
     var acts = node.querySelector('.pop-actions');
     contact.forEach(function (c) { acts.appendChild(c); });
     var T = root.AlpiTrails;
