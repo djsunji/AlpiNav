@@ -1,0 +1,56 @@
+# Bot für die Hütten: holt jede Woche die Berghütten und Biwaks der Schweiz aus OpenStreetMap (tools/huts_update.js),
+# legt die neue Liste als src/huts-data.js in den Zweig und baut die Online-Fassung neu.
+#
+# Zeitplan: jeden Montag um 04:23 UTC. GitHub startet geplante Läufe nur aus dem Standardzweig (main): bis dieser Zweig in main
+# gemischt ist, läuft der Bot nur, wenn sich das Skript oder diese Datei im Zweig ändert, oder von Hand unter «Actions».
+# QUELLE ist der Zweig, aus dem die Online-Fassung gebaut wird; nach dem Mischen in main hier main eintragen.
+name: Hütten auffrischen
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [claude/ausbau-wetter-routenplaner]
+    paths: [tools/huts_update.js, .github/workflows/huetten.yml]
+
+env:
+  QUELLE: claude/ausbau-wetter-routenplaner
+
+permissions:
+  contents: write
+
+concurrency:
+  group: huetten
+  cancel-in-progress: false
+
+jobs:
+  huetten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.QUELLE }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Hütten aus OpenStreetMap holen
+        id: holen
+        run: node tools/huts_update.js
+      - name: Liste prüfen
+        run: node tools/huts_update.js --check && node tests/huts.test.js
+      - name: Online-Fassung bauen
+        if: steps.holen.outputs.changed == '1'
+        run: python3 -I tools/build_html.py .
+      - name: Neue Liste einchecken
+        if: steps.holen.outputs.changed == '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/huts-data.js dist/AlpiNav.html
+          git commit -m "Hütten: Liste aus OpenStreetMap aufgefrischt"
+          git push origin HEAD:${{ env.QUELLE }}
+      - name: Online-Fassung veröffentlichen
+        if: steps.holen.outputs.changed == '1' && github.event_name != 'push'
+        run: sh tools/publish_pages.sh

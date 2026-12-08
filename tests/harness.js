@@ -38,6 +38,10 @@ async function open(opts = {}) {
   const store = Object.assign({}, STORE, opts.store || {});
   Object.keys(store).forEach(k => { if (store[k] === null) delete store[k]; });
   await page.addInitScript(o => { try { Object.keys(o).forEach(k => { if (localStorage.getItem('alpinav.' + k) === null) localStorage.setItem('alpinav.' + k, JSON.stringify(o[k])); }); } catch (e) { /* kein Speicher */ } }, store);
+  /* Hütten: statt der fest eingebauten Liste (src/huts-data.js, vom Bot aufgefrischt) die Beispieldaten, damit jede Prüfung dieselben Hütten
+   * hat. opts.huts === 'overpass': keine Liste, die App fragt Overpass; opts.huts === false: keine Liste, und die Abfrage scheitert. */
+  await page.addInitScript(o => { Object.defineProperty(window, 'AlpiHutsData', { configurable: true, get: () => o, set: () => {} }); },
+    opts.huts === 'overpass' || opts.huts === false ? null : { v: 1, at: '2026-12-01', elements: hutElements() });
   const log = { errors: [], warnings: [], requests: {}, external: [] };
   page.on('console', m => { const t = m.type(); if (t === 'error') log.errors.push(m.text()); else if (t === 'warning') log.warnings.push(m.text()); });
   page.on('pageerror', e => log.errors.push('PAGEERROR ' + e.message));
@@ -236,7 +240,8 @@ function webcamList() {
 function hutElements() {
   return [
     { type: 'node', id: 501, lat: 46.6594, lon: 8.0549, tags: { tourism: 'alpine_hut', name: 'Testhütte First', operator: 'SAC Sektion Grindelwald', ele: '2167', beds: '40',
-      phone: '+41 33 853 12 84', email: 'huette@example.ch', website: 'https://example.ch/huette', winter_room: 'yes', opening_hours: 'Jun-Oct', reservation: 'required' } },
+      phone: '+41 33 853 12 84', email: 'huette@example.ch', website: 'https://example.ch/huette', winter_room: 'yes', opening_hours: 'Jun-Oct', reservation: 'required',
+      'contact:person': 'Anna und Beat Muster', breakfast: 'yes', dinner: 'yes', 'payment:credit_cards': 'yes', 'payment:twint': 'yes', drinking_water: 'yes' } },
     { type: 'way', id: 502, center: { lat: 46.6386, lon: 8.0590 }, tags: { tourism: 'alpine_hut', name: 'Berghaus Bort', operator: 'Familie Muster', ele: '1570', 'contact:phone': '033 853 00 00', 'contact:website': 'www.example.org' } },
     { type: 'node', id: 503, lat: 46.6703, lon: 8.0592, tags: { tourism: 'wilderness_hut', name: 'Biwak am Grat', ele: '2380', capacity: '6' } },
     { type: 'node', id: 504, lat: 46.0200, lon: 7.7500, tags: { tourism: 'alpine_hut', ele: '3260' } },
