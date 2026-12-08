@@ -5,6 +5,9 @@
  * es gleich im Fenster auf der Karte, sonst führt ein Knopf zur Seite der Webcam. Die Liste bleibt eine Woche im Browser.
  * Die 360°-Panoramakameras von Roundshot sind eigens gekennzeichnet: aufgenommen wird jede, die OpenStreetMap mit einer Adresse
  * bei roundshot.com kennt, auch wenn die Adresse nur als Website des Orts eingetragen ist.
+ * Dazu kommt eine fest eingebaute Liste (webcams-data.js): Kameras der Skigebiete, Bergbahnen und Hütten und weitere Roundshot-
+ * Panoramen, die in OpenStreetMap fehlen. Sie ist auch da, wenn die beiden Dienste nicht antworten. Wo von einer Kamera nur das
+ * Gebiet bekannt ist, sagt ihr Fenster, dass der Standort ungefähr ist.
  * Das Aufbereiten der Antworten ist reine Rechnung und läuft auch unter Node. */
 (function (root, factory) {
   'use strict';
@@ -45,6 +48,7 @@
   }
   /* 360°-Panoramakamera von Roundshot (Seitz Phototechnik): die Adresse liegt bei roundshot.com */
   function isRoundshot(url) { return /^https?:\/\/(?:[\w\-]+\.)*roundshot\.(?:com|co)(?:[\/:?#]|$)/i.test(String(url || '')); }
+  function urlKey(url) { return String(url || '').replace(/^https?:\/\/(www\.)?/i, '').replace(/[\/?#]+$/, '').toLowerCase(); }          // dieselbe Adresse, wie auch immer geschrieben
   function tidy(s, max) { s = String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > max ? s.slice(0, max - 1).trim() + '…' : s; }
   function host(url) { var m = String(url).match(/^https?:\/\/(?:www\.)?([^\/:?#]+)/i); return m ? m[1].toLowerCase() : ''; }
   function direction(v) {                                    // «45», «NE» oder «45-90» -> Grad, sonst null
@@ -71,7 +75,7 @@
       var rsUrl = [t['contact:webcam'], t.webcam, t['webcam:url'], t.url, t.website, t['contact:website'], t.image].map(httpUrl).filter(isRoundshot)[0] || null;
       if (rsUrl) url = rsUrl;
       if (!url) return;
-      var key = url.replace(/^https?:\/\/(www\.)?/i, '').replace(/[\/?#]+$/, '').toLowerCase(), same = byUrl[key] || (byUrl[key] = []);
+      var key = urlKey(url), same = byUrl[key] || (byUrl[key] = []);
       // dieselbe Adresse an mehreren Dingen am selben Ort (Gebäude und Eingang, Berg- und Talstation): einmal genügt
       if (same.length >= 3 || same.some(function (q) { return L.hav([q.lon, q.lat], [lon, lat]) < 1.5; })) return;
       var kind = 'Webcam', pri = 4;
@@ -113,11 +117,40 @@
     (osm || []).forEach(function (c) { if (!out.some(function (m) { return m.src === 'mch' && L.hav([m.lon, m.lat], [c.lon, c.lat]) < 0.15; })) out.push(c); });
     return out;
   }
+  /* Die fest eingebauten Webcams (webcams-data.js) in dieselbe Form bringen. Je Zeile: Name, Länge, Breite, Adresse, Art, Höhe in m,
+   * 1 = Standort nur ungefähr, Bildadresse. Unbrauchbare Zeilen fallen weg. */
+  var LIST_KINDS = { Flugplatz: ['Flugplatz', 0], Pass: ['Pass', 1], 'Hütte': ['Berghütte', 2], Gipfel: ['Gipfel', 2], Bergbahn: ['Bergbahn', 3], Skigebiet: ['Skigebiet', 3],
+    Aussichtspunkt: ['Aussichtspunkt', 3], See: ['See', 4], Ort: ['Ort', 4], Hotel: ['Hotel', 5] };
+  function fromList(D) {
+    var out = [];
+    (D && Array.isArray(D.cams) ? D.cams : []).forEach(function (r, i) {
+      if (!Array.isArray(r)) return;
+      var name = tidy(r[0], 70), lon = +r[1], lat = +r[2], url = httpUrl(r[3]);
+      if (!name || !url || !inArea(lon, lat)) return;
+      var k = LIST_KINDS[r[4]] || ['Webcam', 4], rs = isRoundshot(url) ? 1 : 0, ele = +r[5], pic = r[7] ? httpUrl(r[7]) : null;
+      out.push({ id: 'lst/' + i, lon: Math.round(lon * 1e5) / 1e5, lat: Math.round(lat * 1e5) / 1e5, name: name, url: url, img: (pic ? imageOf(pic) : null) || imageOf(url), kind: k[0], pri: Math.max(0, k[1] - rs), rs: rs, dir: null,
+        ele: isFinite(ele) && ele > 100 && ele < 5000 ? Math.round(ele) : null, src: 'list', approx: r[6] ? 1 : 0 });
+    });
+    return out;
+  }
+  /* Die eingebauten Webcams zu denen der Dienste legen. Kennt ein Dienst die Kamera schon, bleibt dessen Eintrag (der Standort dort ist
+   * eingemessen): dieselbe Adresse im Umkreis von 3 km, oder derselbe Anbieter am selben Ort (bis 120 m). */
+  function addList(dyn, list) {
+    var out = (dyn || []).slice(), byKey = {}, n = out.length;
+    out.forEach(function (c) { var k = urlKey(c.url); (byKey[k] || (byKey[k] = [])).push(c); });
+    (list || []).forEach(function (c) {
+      var at = [c.lon, c.lat], h = host(c.url);
+      if ((byKey[urlKey(c.url)] || []).some(function (q) { return L.hav([q.lon, q.lat], at) < 3; })) return;
+      for (var i = 0; i < n; i++) if (Math.abs(out[i].lat - c.lat) < 0.002 && host(out[i].url) === h && L.hav([out[i].lon, out[i].lat], at) < 0.12) return;
+      out.push(c);
+    });
+    return out;
+  }
   /* Abfrage für Overpass: alles in der Umgebung der Schweiz, das die Adresse einer Webcam trägt */
   var QUERY = '[out:json][timeout:40][bbox:' + [AREA[1], AREA[0], AREA[3], AREA[2]].join(',') + '];(nwr["contact:webcam"];nwr["webcam"];nwr["webcam:url"];nwr["surveillance"="webcam"];' +
     'nwr["website"~"roundshot[.]com"];nwr["url"~"roundshot[.]com"];nwr["contact:website"~"roundshot[.]com"];nwr["image"~"roundshot[.]com"];);out tags center qt 5000;';
 
-  var api = { normalize: normalize, meteoswiss: meteoswiss, merge: merge, imageOf: imageOf, httpUrl: httpUrl, isRoundshot: isRoundshot, direction: direction, dirText: dirText, QUERY: QUERY };
+  var api = { normalize: normalize, meteoswiss: meteoswiss, merge: merge, fromList: fromList, addList: addList, urlKey: urlKey, imageOf: imageOf, httpUrl: httpUrl, isRoundshot: isRoundshot, direction: direction, dirText: dirText, QUERY: QUERY };
   if (!root.document) return api;
 
   /* ================= Anzeige im Browser ================= */
@@ -125,6 +158,7 @@
   var ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
   var MCH = 'https://data.geo.admin.ch/ch.meteoschweiz.messnetz-webcams/ch.meteoschweiz.messnetz-webcams_de.json';
   var KEEP_MS = 7 * 24 * 3600000, VERSION = 2, MIN_ZOOM = 7.5, BADGE_ZOOM = 8.6, BADGE_SIZE = 0.8, BADGE_OFFSET = [17, -17];
+  var BUILTIN = root.ALPINAV_WEBCAMS || { cams: [], checked: '' }, LIST = fromList(BUILTIN);          // die fest eingebaute Liste
   var saved = store.get('webcams', {}) || {};
   var prefs = { on: saved.on !== false };
   var app = null, map = null, cams = [], byId = {}, state = 'idle', error = '', loadedAt = 0, failedAt = 0, ui = {};
@@ -154,22 +188,31 @@
   function load(force) {
     if (!usable() || state === 'loading') return Promise.resolve(false);
     var cache = force ? null : store.get('webcams-data', null);
+    // im Browser bleibt nur, was die Dienste geliefert haben; die eingebaute Liste kommt bei jedem Start frisch dazu
     if (cache && cache.v === VERSION && Array.isArray(cache.cams) && cache.cams.length && Date.now() - cache.at < KEEP_MS) {
-      cams = cache.cams; loadedAt = cache.at; state = 'ready'; error = ''; index(); sync();
+      cams = addList(cache.cams, LIST); loadedAt = cache.at; state = 'ready'; error = ''; index(); sync();
       return Promise.resolve(true);
     }
     if (!force && failedAt && Date.now() - failedAt < 10 * 60000) return Promise.resolve(false);          // die offenen Dienste nicht bestürmen
     state = 'loading'; error = ''; renderUi();
     var mch = L.fetchJson(MCH, 20000).then(meteoswiss).catch(function () { return []; });
-    return Promise.all([overpass().then(normalize), mch]).then(function (res) {
-      var all = merge(res[0], res[1]);
-      if (!all.length) throw new Error('leer');
-      cams = all; loadedAt = Date.now(); state = 'ready'; failedAt = 0; index();
-      store.set('webcams-data', { v: VERSION, at: loadedAt, cams: cams.map(function (c) { return { id: c.id, lon: c.lon, lat: c.lat, name: c.name, url: c.url, img: c.img, kind: c.kind, pri: c.pri, rs: c.rs ? 1 : 0, dir: c.dir, ele: c.ele, src: c.src }; }) });
-      sync(); return true;
-    }).catch(function (e) {
-      failedAt = Date.now(); state = cams.length ? 'ready' : 'error';
-      error = 'Die Liste der Webcams ist im Moment nicht abrufbar' + (e && e.message ? ' (' + e.message + ')' : '') + '.';
+    var osm = overpass().then(normalize).then(function (l) { return { list: l }; }, function (e) { return { err: e || new Error('Fehler') }; });
+    return Promise.all([osm, mch]).then(function (res) {
+      var o = res[0], m = res[1], all = merge(o.list || [], m);
+      if (!o.err && all.length) {
+        loadedAt = Date.now(); state = 'ready'; failedAt = 0;
+        store.set('webcams-data', { v: VERSION, at: loadedAt, cams: all.map(function (c) { return { id: c.id, lon: c.lon, lat: c.lat, name: c.name, url: c.url, img: c.img, kind: c.kind, pri: c.pri, rs: c.rs ? 1 : 0, dir: c.dir, ele: c.ele, src: c.src }; }) });
+        cams = addList(all, LIST); index();
+        sync(); return true;
+      }
+      // OpenStreetMap antwortet nicht: nichts merken, damit der nächste Start es wieder versucht. Was schon da war, bleibt; sonst zeigt die
+      // Karte die Wetterkameras von MeteoSchweiz und die eingebaute Liste.
+      failedAt = Date.now();
+      var why = o.err ? (o.err.message ? ' (' + o.err.message + ')' : '') : ' (leer)';
+      if (!loadedAt) { cams = addList(m, LIST); index(); }
+      state = cams.length ? 'ready' : 'error';
+      error = !cams.length ? 'Die Liste der Webcams ist im Moment nicht abrufbar' + why + '.' :
+        'OpenStreetMap ist im Moment nicht abrufbar' + why + (loadedAt ? '.' : ': gezeigt ' + (m.length ? 'werden die Wetterkameras von MeteoSchweiz und die eingebaute Liste.' : 'wird die eingebaute Liste.'));
       sync(); return false;
     });
   }
@@ -251,9 +294,11 @@
   }
   function open(c) {
     if (!c) return;
-    var rows = [['Kamera', c.rs ? 'Roundshot, 360°-Panorama' : ''], ['Blick', dirText(c.dir)], ['Höhe', c.ele !== null && c.ele !== undefined ? int(c.ele) + ' m (' + int(Math.round(c.ele * L.M2FT / 10) * 10) + ' ft)' : ''], ['Adresse', host(c.url)]];
+    var rows = [['Kamera', c.rs ? 'Roundshot, 360°-Panorama' : ''], ['Blick', dirText(c.dir)], ['Höhe', c.ele !== null && c.ele !== undefined ? int(c.ele) + ' m (' + int(Math.round(c.ele * L.M2FT / 10) * 10) + ' ft)' : ''], ['Adresse', host(c.url)],
+      ['Standort', c.approx ? 'ungefähr: bekannt ist nur das Gebiet' : '']];
     var node = app.popNode(c.kind === 'Webcam' ? 'Webcam' : 'Webcam · ' + c.kind, c.name, rows,
-      c.src === 'mch' ? 'Quelle: MeteoSchweiz.' : 'Standort und Adresse: OpenStreetMap-Mitwirkende. Das Bild stammt vom Betreiber der Webcam.');
+      c.src === 'mch' ? 'Quelle: MeteoSchweiz.' : c.src === 'list' ? 'Standort und Adresse: von AlpiNav zusammengetragen' + (BUILTIN.checked ? ', Stand ' + L.localDay(Date.parse(BUILTIN.checked + 'T12:00:00Z')) : '.') + ' Das Bild stammt vom Betreiber der Webcam.' :
+        'Standort und Adresse: OpenStreetMap-Mitwirkende. Das Bild stammt vom Betreiber der Webcam.');
     fill(node, c);
     app.openPopup([c.lon, c.lat], node, 15);
   }
@@ -262,14 +307,14 @@
   }
 
   /* ---------- Bedienung ---------- */
-  function stateOf() { return { on: prefs.on, state: state, error: error, count: cams.length, roundshot: cams.filter(function (c) { return c.rs; }).length, at: loadedAt, usable: usable() }; }
+  function stateOf() { return { on: prefs.on, state: state, error: error, count: cams.length, roundshot: cams.filter(function (c) { return c.rs; }).length, builtin: cams.filter(function (c) { return c.src === 'list'; }).length, at: loadedAt, usable: usable() }; }
   function rsText(n) { return !n ? '' : n === 1 ? ', davon 1 Roundshot-Panorama (Symbol mit Ring)' : ', davon ' + int(n) + ' Roundshot-Panoramen (Symbol mit Ring)'; }
   function renderUi() {
     if (!ui.box) return;
     ui.on.checked = prefs.on;
     ui.note.className = 'small ' + (state === 'error' ? 'bad' : 'muted');
     ui.note.textContent = !usable() ? 'Im Artefakt gibt es keine Webcams.' : !prefs.on ? '' : state === 'loading' ? 'Die Liste der Webcams wird geladen …' : state === 'error' ? error :
-      state === 'ready' ? int(cams.length) + ' Webcams' + rsText(stateOf().roundshot) + ', Stand ' + L.localDay(loadedAt) + ' Sichtbar ab einer mittleren Zoomstufe; ein Klick auf das Kamerasymbol öffnet die Webcam.' + (error ? ' ' + error : '') : '';
+      state === 'ready' ? int(cams.length) + ' Webcams' + rsText(stateOf().roundshot) + (loadedAt ? ', Stand ' + L.localDay(loadedAt) : '.') + ' Sichtbar ab einer mittleren Zoomstufe; ein Klick auf das Kamerasymbol öffnet die Webcam.' + (error ? ' ' + error : '') : '';
     ui.reload.hidden = !usable() || !prefs.on || state === 'loading' || state === 'idle';
   }
   function buildUi() {

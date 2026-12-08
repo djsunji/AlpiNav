@@ -150,6 +150,10 @@ async function open(opts = {}) {
   log.firebase = await mockFirebase(context, opts, count);
 
   // ALPINAV_FILE=dist/AlpiNav.html prüft die gebaute Einzeldatei statt der Entwicklungsseite
+  // Die fest eingebaute Liste der Webcams (webcams-data.js) wächst mit jeder Recherche: in den Prüfungen ist sie darum leer, damit die Zahlen
+  // feststehen. opts.webcamList 'test': vier Beispielzeilen (siehe webcamList), 'real': die echte Liste. Die Seite kann den Wert nicht überschreiben.
+  if (opts.webcamList !== 'real') await page.addInitScript(d => { Object.defineProperty(window, 'ALPINAV_WEBCAMS', { value: d, writable: false, configurable: false }); },
+    opts.webcamList === 'test' ? webcamList() : { checked: '', found: 0, cams: [] });
   const file = opts.file || (process.env.ALPINAV_FILE ? path.resolve(ROOT, process.env.ALPINAV_FILE) : path.join(ROOT, 'src', 'index.html'));
   await page.goto(opts.url ? opts.url + (opts.hash || '') : 'file://' + file + (opts.hash || ''));
   await page.waitForFunction(() => window.AlpiNavApp && window.AlpiNavApp.map, null, { timeout: 30000 });
@@ -215,6 +219,16 @@ function commonsPages(lat) {
     14: page(14, 'Karte First.png', P.b1[0], P.b1[1], 'image/png', 'D. Karte', 'CC BY-SA 3.0'),
     15: page(15, 'Ohne Ort.jpg', null, null, 'image/jpeg', 'E. Ohne', 'CC BY 4.0')
   } } };
+}
+/* Fest eingebaute Webcams für die Prüfungen: eine im Skigebiet mit Bild, ein Roundshot-Panorama mit ungefährem Standort, eine, die
+ * OpenStreetMap schon kennt (dieselbe Adresse an der First), und eine mit unbrauchbarer Adresse */
+function webcamList() {
+  return { checked: '2026-12-07', found: 6, cams: [
+    ['Testgebiet Hörnli', 9.6800, 46.7800, 'https://www.example.org/webcams/hoernli', 'Skigebiet', 2511, 0, 'https://cams.example.org/hoernli/aktuell.jpg'],
+    ['Testgebiet Tal', 9.6900, 46.7700, 'https://testgebiet.roundshot.com/tal/', 'Ort', 0, 1, ''],
+    ['First (schon in OpenStreetMap)', 8.0560, 46.6620, 'https://first.roundshot.com', 'Bergbahn', 2166, 0, ''],
+    ['Böse Adresse', 9.7000, 46.7600, 'javascript:alert(1)', 'Ort', 0, 0, '']
+  ] };
 }
 /* Klettersteige, wie Overpass sie liefert: Wege mit ihrem Verlauf */
 /* Hütten aus OpenStreetMap, wie Overpass sie liefert (out tags center): zwei Hütten und ein Biwak beim Wanderwegnetz der Testwelt,
@@ -472,7 +486,8 @@ async function mockWeather(context, opts, count, log) {
     if (off) return route.abort('failed');
     return route.fulfill({ status: 200, contentType: 'text/csv', headers: head, body: obsCsv(Date.now(), opts) });
   });
-  // Webcams aus OpenStreetMap: drei Overpass-Dienste. opts.webcams === false: alle fallen aus, opts.overpassFirst === false: nur der erste.
+  // Webcams aus OpenStreetMap: drei Overpass-Dienste. opts.webcams === false: alle fallen aus (und MeteoSchweiz), opts.overpassAll === false: alle
+  // drei, opts.overpassFirst === false: nur der erste.
   await context.route(/https:\/\/(overpass-api\.de|overpass\.private\.coffee|overpass\.kumi\.systems)\/.*/, route => {
     const first = /overpass-api\.de/.test(route.request().url());
     const body = route.request().postData() || '';
@@ -501,7 +516,7 @@ async function mockWeather(context, opts, count, log) {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: opts.apOsm === 'empty' ? [] : airportOsm() }) });
     }
     count(first ? 'overpass' : 'overpass-2');
-    if (opts.webcams === false || (first && opts.overpassFirst === false)) return route.abort('failed');
+    if (opts.webcams === false || opts.overpassAll === false || (first && opts.overpassFirst === false)) return route.abort('failed');          // overpassAll === false: alle drei, MeteoSchweiz antwortet
     if (route.request().method() !== 'POST' || !/^data=/.test(body) || !/contact%3Awebcam/.test(body)) return route.fulfill({ status: 400, contentType: 'text/plain', headers: head, body: 'bad request' });
     return route.fulfill({ status: 200, contentType: 'application/json', headers: head, body: JSON.stringify({ version: 0.6, generator: 'Test', elements: webcamElements() }) });
   });
@@ -696,4 +711,4 @@ async function colorsAt(page, pts) {
 }
 
 module.exports = { open, settle, colorsAt, ROOT, metarSet, FIREBASE, webcamElements, webcamsMch, airspaces3d, ferrataElements, hutElements, wanderland, STATIONS,
-  trailRoutes, trailClosures, trailOsm, commonsPages };
+  trailRoutes, trailClosures, trailOsm, commonsPages, webcamList };

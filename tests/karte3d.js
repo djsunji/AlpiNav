@@ -1,5 +1,5 @@
 /* Lufträume und Wetter in 3D, eigene Position, Webcams, Kartenmenü und Kartenbild im Browser prüfen:
- *   node tests/karte3d.js [raum|zeiger|gps|menue|handy]
+ *   node tests/karte3d.js [raum|zeiger|gps|menue|handy|kameras]
  * Alle Dienste sind durch feste Antworten ersetzt (siehe harness.js): die Lufträume des BAZL, die Liste der Webcams aus
  * OpenStreetMap und von MeteoSchweiz, das Wettermodell, der Standort des Geräts und ein GPS-Empfänger an einem seriellen
  * Anschluss. Die Geländehöhen kommen von den offenen AWS-Kacheln. */
@@ -616,6 +616,84 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
       await page.waitForFunction(() => window.AlpiWebcams.state().state !== 'loading' && window.AlpiWebcams.state().state !== 'idle', null, { timeout: 30000 }).catch(() => {});
       const s = await page.evaluate(() => window.AlpiWebcams.state());
       check('Fällt der erste Dienst aus, antwortet der zweite; ohne die Liste von MeteoSchweiz bleiben die acht aus OpenStreetMap', s.state === 'ready' && s.count === 8 && log.requests.overpass === 1 && log.requests['overpass-2'] === 1, [s, log.requests]);
+      await browser.close();
+    }
+  }
+
+  /* ================= Webcams: die fest eingebaute Liste ================= */
+  if (want('kameras')) {
+    const C = require('../src/webcams.js');
+    const camState = page => page.evaluate(() => ({ st: window.AlpiWebcams.state(), ids: window.AlpiWebcams.list().map(c => c.id), note: document.querySelector('#webcams-box p').textContent,
+      src: (window.AlpiNavApp.map.getSource('webcams') ? window.AlpiNavApp.map.getSource('webcams').serialize().data.features.length : -1) }));
+    const ready = page => page.waitForFunction(() => window.AlpiWebcams.state().state !== 'loading' && window.AlpiWebcams.state().state !== 'idle', null, { timeout: 30000 }).catch(() => {});
+    {
+      const { browser, page, log } = await open({ mapterhorn: 'aws', webcamList: 'test' });
+      await ready(page); await still(page);
+      let c = await camState(page);
+      check('Die eingebaute Liste kommt zu den Webcams der Dienste: zwölf statt zehn; was OpenStreetMap schon kennt oder unbrauchbar ist, fehlt', c.st.state === 'ready' && c.st.count === 12 && c.st.builtin === 2 && c.st.roundshot === 2 &&
+        c.ids.includes('lst/0') && c.ids.includes('lst/1') && !c.ids.includes('lst/2') && !c.ids.includes('lst/3') && c.src === 12, c);
+      check('Der Hinweis zählt sie mit', /^12 Webcams, davon 2 Roundshot-Panoramen \(Symbol mit Ring\), Stand /.test(c.note), c.note);
+      const cache = await stored(page, 'webcams-data');
+      check('Im Browser bleibt nur, was die Dienste geliefert haben', cache && cache.cams.length === 10 && !cache.cams.some(x => /^lst\//.test(x.id)), cache && cache.cams.map(x => x.id));
+      await jump(page, { center: [9.685, 46.775], zoom: 12.2, pitch: 0, bearing: 0 });
+      const drawn = await page.evaluate(() => { const map = window.AlpiNavApp.map, r = map.getContainer().getBoundingClientRect(); return map.queryRenderedFeatures({ layers: ['webcams'] }).filter(f => /^lst\//.test(f.properties.id))
+        .map(f => { const p = map.project(f.geometry.coordinates); return { id: f.properties.id, rs: f.properties.rs, x: p.x + r.left, y: p.y + r.top }; }); });
+      check('Beide stehen als Kamerasymbol auf der Karte, das Panorama mit Ring', drawn.length === 2 && drawn.find(d => d.id === 'lst/0').rs === 0 && drawn.find(d => d.id === 'lst/1').rs === 1, drawn);
+      const d0 = drawn.find(d => d.id === 'lst/0');
+      if (d0) await page.mouse.click(d0.x, d0.y);
+      await page.waitForFunction(() => { const i = document.querySelector('.maplibregl-popup-content .cam-img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 15000 }).catch(() => {});
+      let txt = await pop(page);
+      console.log('        Fenster:', txt);
+      check('Ein Klick öffnet die Kamera: Art, Name, Höhe, Adresse und woher die Angaben stammen', /^Webcam · Skigebiet Testgebiet Hörnli Höhe 2’511 m \(8’240 ft\) Adresse example\.org Standort und Adresse: von AlpiNav zusammengetragen, Stand 7\.12\. Das Bild stammt vom Betreiber der Webcam\./.test(txt || '') &&
+        !/ungefähr/.test(txt), txt);
+      const pic = await page.evaluate(() => { const i = document.querySelector('.maplibregl-popup-content .cam-img'), a = document.querySelector('.maplibregl-popup-content .cam-open'); return { src: i && i.src, ok: !!(i && i.complete && i.naturalWidth > 0),
+        href: a && a.href, text: a && a.textContent.trim(), rel: a && a.rel, target: a && a.target }; });
+      check('Das Bild aus der Liste erscheint im Fenster, der Knopf öffnet die Seite der Webcam', pic.ok && pic.src === 'https://cams.example.org/hoernli/aktuell.jpg' && pic.href === 'https://www.example.org/webcams/hoernli' &&
+        pic.text === 'Webcam öffnen' && /noopener/.test(pic.rel) && pic.target === '_blank', pic);
+      await page.evaluate(() => window.AlpiWebcams.open('lst/1'));
+      await page.waitForTimeout(400);
+      txt = await pop(page);
+      const btn = await page.evaluate(() => { const a = document.querySelector('.maplibregl-popup-content .cam-open'); return a ? a.textContent.trim() + ' ' + a.href : null; });
+      check('Ist nur das Gebiet bekannt, sagt es das Fenster; ein Roundshot-Panorama heisst auch so', /^Webcam · Ort Testgebiet Tal Kamera Roundshot, 360°-Panorama Adresse testgebiet\.roundshot\.com Standort ungefähr: bekannt ist nur das Gebiet /.test(txt || '') &&
+        btn === 'Panorama öffnen https://testgebiet.roundshot.com/tal/', [txt, btn]);
+      await shot(page, 'k1-eingebaute-webcam');
+      noErrors(log, 'Eingebaute Webcams: keine Fehler in der Konsole');
+      await browser.close();
+    }
+    // die Dienste fallen aus: die eingebaute Liste ist trotzdem da
+    {
+      const { browser, page, log } = await open({ mapterhorn: 'aws', webcamList: 'test', webcams: false });
+      await ready(page); await still(page);
+      const c = await camState(page);
+      console.log('        ohne Dienste:', c.note);
+      check('Antworten OpenStreetMap und MeteoSchweiz nicht, zeigt die Karte die eingebaute Liste, und der Hinweis sagt es', c.st.state === 'ready' && c.st.count === 3 && c.st.builtin === 3 && c.st.at === 0 && c.src === 3 &&
+        /^3 Webcams, davon 2 Roundshot-Panoramen \(Symbol mit Ring\)\. Sichtbar ab einer mittleren Zoomstufe; .* OpenStreetMap ist im Moment nicht abrufbar \(.+\): gezeigt wird die eingebaute Liste\.$/.test(c.note) &&
+        log.requests.overpass >= 1 && (await stored(page, 'webcams-data')) === null, [c, log.requests]);
+      check('«Liste neu laden» bleibt als Knopf da', await page.evaluate(() => !document.getElementById('webcams-reload').hidden), null);
+      await browser.close();
+    }
+    // nur OpenStreetMap fällt aus: die Wetterkameras von MeteoSchweiz bleiben
+    {
+      const { browser, page } = await open({ mapterhorn: 'aws', webcamList: 'test', overpassAll: false });
+      await ready(page); await still(page);
+      const c = await camState(page);
+      console.log('        ohne OpenStreetMap:', c.note);
+      check('Fällt nur OpenStreetMap aus, bleiben die Wetterkameras von MeteoSchweiz und die eingebaute Liste', c.st.state === 'ready' && c.st.count === 5 && c.st.builtin === 3 && c.ids.filter(i => /^mch\//.test(i)).length === 2 &&
+        /OpenStreetMap ist im Moment nicht abrufbar \(.+\): gezeigt werden die Wetterkameras von MeteoSchweiz und die eingebaute Liste\.$/.test(c.note) && (await stored(page, 'webcams-data')) === null, c);
+      await browser.close();
+    }
+    // die echte Liste
+    {
+      const D = require('../src/webcams-data.js'), real = C.fromList(D), all = C.addList(C.merge(C.normalize(require('./harness').webcamElements()), C.meteoswiss(require('./harness').webcamsMch())), real);
+      const { browser, page, log } = await open({ mapterhorn: 'aws', webcamList: 'real' });
+      await ready(page); await still(page);
+      const c = await camState(page);
+      console.log('        echte Liste:', JSON.stringify(c.st), 'erwartet', all.length);
+      check('Die echte Liste lädt ganz: über 300 Kameras zusätzlich, so viele wie nachgerechnet', c.st.state === 'ready' && c.st.builtin >= 300 && c.st.count === all.length && c.st.builtin === all.length - 10 && c.src === all.length, [c.st, all.length]);
+      await jump(page, { center: [7.5084, 47.2541], zoom: 12.5, pitch: 0, bearing: 0 });
+      const ws = await page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['webcams', 'webcams-badge'] }).map(f => f.properties.name + ':' + f.properties.rs));
+      check('Auf dem Weissenstein steht das Roundshot-Panorama der Seilbahn', ws.includes('Seilbahn Weissenstein:1'), ws);
+      noErrors(log, 'Echte Liste: keine Fehler in der Konsole');
       await browser.close();
     }
   }
