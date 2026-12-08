@@ -393,15 +393,19 @@ function airspaces3d(layer) {
   return [];
 }
 /* Flugplatz Bern-Belp bei OpenStreetMap (Overpass): der Rollweg A mit seiner Mittellinie in zwei Stücken, eine Zufahrt ohne Namen zum
- * Vorfeld, dazu Terminal, ein Hangar mit Namen, der Tower als Punkt und das Vorfeld mit Namen; ein Hangar weit ausserhalb der Anlage */
+ * Vorfeld, die Pisten 14/32 und 14R/32L (Gras) mit ihrer Lage, dazu Terminal, ein Hangar mit Namen, der Tower als Punkt und das Vorfeld mit Namen; ein Hangar weit ausserhalb der Anlage */
 function airportOsm() {
   const A = VTW.AIRPORT, mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], c = f => mid(f.coords[0], f.coords[2]);
   const t = A.taxi.coords, a = mid(t[0], t[1]), b = mid(t[2], t[3]), m = mid(a, b), geom = pts => pts.map(q => ({ lon: +q[0].toFixed(7), lat: +q[1].toFixed(7) }));
+  const r = A.runway.coords, g = A.grass.coords;
   const at = f => ({ lon: +c(f)[0].toFixed(7), lat: +c(f)[1].toFixed(7) });
   return [
     { type: 'way', id: 9001, tags: { aeroway: 'taxiway', ref: 'A', surface: 'asphalt' }, geometry: geom([a, m]) },
     { type: 'way', id: 9002, tags: { aeroway: 'taxiway', ref: 'A' }, geometry: geom([m, b]) },
     { type: 'way', id: 9003, tags: { aeroway: 'taxiway' }, geometry: geom([m, c(A.apron)]) },
+    { type: 'way', id: 9020, tags: { aeroway: 'runway', ref: '14/32', surface: 'asphalt', length: '1730' }, geometry: geom([mid(r[0], r[1]), mid(r[2], r[3])]) },
+    { type: 'way', id: 9021, tags: { aeroway: 'runway', ref: '14R/32L', surface: 'grass', length: '650' }, geometry: geom([mid(g[2], g[3]), mid(g[0], g[1])]) },          // andersherum gezeichnet
+    { type: 'way', id: 9022, tags: { aeroway: 'runway', ref: 'H1', surface: 'grass' }, geometry: geom([c(A.apron), c(A.terminal)]) },          // Helikopterfeld ohne Pistennummern
     { type: 'way', id: 9010, tags: { aeroway: 'terminal', building: 'yes', name: 'Terminal' }, center: at(A.terminal) },
     { type: 'way', id: 9011, tags: { building: 'hangar', name: 'Hangar 3' }, center: at(A.hangar) },
     Object.assign({ type: 'node', id: 9012, tags: { man_made: 'tower', service: 'aircraft_control' } }, at(A.tower)),

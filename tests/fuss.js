@@ -486,12 +486,13 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     // ---------- Beläge, Markierungen und Namen ----------
     const skin = await page.evaluate(() => { const m = window.AlpiNavApp.map, pp = (l, k) => m.getPaintProperty(l, k);
       return { runway: pp('ap3d-runway', 'fill-pattern'), taxi: pp('ap3d-taxiway', 'fill-pattern'), apron: pp('ap3d-apron', 'fill-pattern'), grass: pp('ap3d-grass', 'fill-pattern'), bld: JSON.stringify(pp('ap3d-bld', 'fill-extrusion-pattern')),
-        images: ['ap3d-asphalt', 'ap3d-tarmac', 'ap3d-concrete', 'ap3d-turf', 'ap3d-wall', 'ap3d-wall-glass', 'ap3d-wall-tower', 'ap3d-sign'].filter(n => !m.hasImage(n)), stacks: window.AlpiNavApp.drapeStacks() }; });
+        images: ['ap3d-asphalt', 'ap3d-tarmac', 'ap3d-concrete', 'ap3d-turf', 'ap3d-wall', 'ap3d-wall-hangar', 'ap3d-wall-glass', 'ap3d-wall-tower', 'ap3d-sign'].filter(n => !m.hasImage(n)), stacks: window.AlpiNavApp.drapeStacks() }; });
     check('Beläge statt blosser Farben: Asphalt auf der Piste, heller Asphalt auf dem Rollweg, Beton auf dem Vorfeld, Gras auf der Graspiste', skin.runway === 'ap3d-asphalt' && skin.taxi === 'ap3d-tarmac' && skin.apron === 'ap3d-concrete' && skin.grass === 'ap3d-turf' && skin.images.length === 0 && a.textures, skin);
     check('Die Flächen bleiben ein einziger Stapel auf dem Gelände', skin.stacks === 1, skin.stacks);
     const marks = await page.evaluate(() => { const o = {}; window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-bars'] }).forEach(f => { o[f.properties.kind] = (o[f.properties.kind] || 0) + 1; }); return o; });
     check('Auf der Piste: Schwellenstreifen an beiden Enden und Aufsetzpunkte', marks.threshold >= 12 && marks.aim >= 2, marks);
-    check('Name der Piste aus den Flugplatzdaten, die Graspiste mit ihrer eigenen Länge', JSON.stringify(d.rwyNames) === JSON.stringify(['Piste 14/32 · 1’730 m · Asphalt', 'Graspiste 14/32 · ca. 650 m']), d.rwyNames);
+    check('Pistennummern so gross, wie die Piste breit ist', await page.evaluate(() => /"get","k"/.test(JSON.stringify(window.AlpiNavApp.map.getLayoutProperty('ap3d-labels', 'text-size')))), null);
+    check('Name der Piste aus den Flugplatzdaten, die Graspiste mit ihren eigenen Nummern und ihrer Länge aus OpenStreetMap', JSON.stringify(d.rwyNames) === JSON.stringify(['Piste 14/32 · 1’730 m · Asphalt', 'Graspiste 14R/32L · 650 m']), d.rwyNames);
     const names = () => page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-names'] }).map(f => ({ t: f.properties.t, r: Math.round(f.properties.r), a: f.properties.a })).filter((f, i, all) => all.findIndex(g => g.t === f.t) === i).sort((x, y) => x.t < y.t ? -1 : 1));
     const n0 = await names();
     console.log('        Namen der Pisten:', JSON.stringify(n0));
@@ -501,8 +502,12 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const taxi = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { line: m.queryRenderedFeatures({ layers: ['ap3d-taxi-line'] }).map(f => f.properties.ref), signs: m.queryRenderedFeatures({ layers: ['ap3d-signs'] }).map(f => f.properties.ref),
       icon: m.getLayoutProperty('ap3d-signs', 'icon-image'), color: m.getPaintProperty('ap3d-taxi-line', 'line-color') }; });
     check('Gelbe Mittellinie auf dem Rollweg, Schild «A» in Gelb auf Schwarz', taxi.line.includes('A') && taxi.signs.includes('A') && taxi.icon === 'ap3d-sign' && taxi.color === '#f2c21a', taxi);
+    const shown = await page.evaluate(() => window.AlpiAirports3D.state().shownSigns);
+    check('Schilder nur in der Nähe der Kartenmitte, höchstens 14', shown >= 1 && shown <= 14, shown);
     check('Namen aus OpenStreetMap: Tower, Terminal, Hangar 3 und Vorfeld Süd; was ausserhalb der Anlage liegt, fehlt', JSON.stringify(d.poi) === JSON.stringify(['Tower', 'Terminal', 'Hangar 3', 'Vorfeld Süd']), d.poi);
     check('Jedes Gebäude trägt seine Fassade: Hangar, Terminal und Tower', JSON.stringify(d.kinds) === JSON.stringify(['hangar', 'terminal', 'tower']) && /ap3d-wall-tower/.test(skin.bld) && /ap3d-wall-glass/.test(skin.bld), [d.kinds, skin.bld]);
+    const tops = await page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-top'] }).map(f => f.properties.c + ':' + f.properties.b + '-' + f.properties.h).filter((v, i, a) => a.indexOf(v) === i).sort());
+    check('Glatte Dächer auf den Gebäuden, der Tower mit dunkler Kanzel; das Wohnhaus daneben bleibt flach', tops.length >= 4 && tops.includes('#3b5068:20.5-25.3') && d.buildings === 3, [tops, d.buildings]);
     const osm = await stored(page, 'ap3d-osm');
     check('Eine Abfrage bei OpenStreetMap im Umkreis des Flugplatzes, im Browser aufbewahrt', log.requests['ap-osm'] === 1 && /around:162[45],46\.91274,7\.49882/.test(log.apOsm || '') && osm && osm.items && osm.items.LSZB && osm.items.LSZB.taxi.length === 3 && osm.items.LSZB.names.length === 5, [log.requests['ap-osm'], log.apOsm, osm]);
     check('Quelle der Rollwege genannt', await page.evaluate(() => /Rollwege und Namen der Gebäude: © OpenStreetMap/.test(document.querySelector('.maplibregl-ctrl-attrib').textContent)), null);
@@ -516,6 +521,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     await jump(page, { center: [7.5045, 46.9125], zoom: 15.5, pitch: 60, bearing: -40 });
     const poi = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { t: m.queryRenderedFeatures({ layers: ['ap3d-poi'] }).map(f => f.properties.t + ':' + f.properties.hb).sort(), off: JSON.stringify(m.getLayoutProperty('ap3d-poi', 'text-offset')) }; });
     check('Namen über den Gebäuden, je nach Höhe gehoben; das Vorfeld am Boden', ['Hangar 3:1', 'Terminal:1', 'Tower:3', 'Vorfeld Süd:-1'].every(t => poi.t.includes(t)), poi);
+    check('Steil von der Seite steht der Name der Piste aufrecht', await page.evaluate(() => window.AlpiNavApp.map.getLayoutProperty('ap3d-names', 'text-pitch-alignment')) === 'viewport', null);
     const bld = await page.evaluate(() => window.AlpiNavApp.map.queryRenderedFeatures({ layers: ['ap3d-bld'] }).map(f => f.properties.class + ':' + f.properties.h).sort());
     check('Gebäude stehen in 3D mit ihrer Höhe: Terminal, Hangar und Turm', bld.includes('building:14') && bld.includes('building:11') && bld.includes('tower:26'), bld);
     const order = await page.evaluate(() => window.AlpiNavApp.map.getLayersOrder());
@@ -523,6 +529,8 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     // Flächen und Linien liegen im Stapel am Boden unter den Routen, Gebäude und Namen darüber (app.drapeBefore)
     check('Die Flächen liegen unter den Routen und den Zeichen der Flugplätze, Gebäude und Namen darüber', io('ap3d-runway') > 0 && io('ap3d-runway') < io('airports') && (io('route-glow') < 0 || (io('ap3d-center') < io('route-glow') && io('ap3d-bld') > io('route-glow'))) && io('ap3d-labels') > io('ap3d-center'), order.filter(l => /ap3d|airports|route-glow/.test(l)));
     await shot(page, 'f5-flugplatz-3d');
+    await jump(page, { center: [7.5045, 46.9125], zoom: 13.5, pitch: 0, bearing: 0 });
+    check('Weiter weg keine Schilder der Rollwege', await page.evaluate(() => window.AlpiAirports3D.state().shownSigns) === 0, null);
     await page.evaluate(() => window.AlpiAirports3D.set(false));
     await page.waitForTimeout(200);
     check('Ausschalten nimmt Pisten, Gebäude, Schilder und Namen weg und wird gemerkt', (await vis(page, 'ap3d-runway')) === 'none' && (await vis(page, 'ap3d-bld')) === 'none' && (await vis(page, 'ap3d-signs')) === 'none' && (await vis(page, 'ap3d-poi')) === 'none' && (await vis(page, 'ap3d-names')) === 'none' && (await vis(page, 'ap3d-taxi-line')) === 'none' && (await stored(page, 'ap3d')).on === false, null);

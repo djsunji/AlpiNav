@@ -13876,11 +13876,29 @@ window.ALPINAV_CONFIG = {
     for (var i = 1; i < ring.length; i++) { var p = P.to(ring[i - 1]), q = P.to(ring[i]); a += p[0] * q[1] - q[0] * p[1]; }
     return Math.abs(a / 2);
   }
+  /* Abstand eines Punkts zu einem Linienzug in Metern */
+  function lineGap(c, pts) {
+    var P = local(c[1]), p = P.to(c), best = Infinity;
+    for (var i = 1; i < pts.length; i++) {
+      var a = P.to(pts[i - 1]), b = P.to(pts[i]), dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+      var t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+      best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+    }
+    return best;
+  }
+  /* Piste aus OpenStreetMap ({ id: '14R/32L', len, surface, pts }) im Format der Flugplatzdaten: hdg ist die Richtung der ersten Nummer */
+  function osmRunway(r) {
+    var P = local(r.pts[0][1]), a = P.to(r.pts[0]), b = P.to(r.pts[r.pts.length - 1]);
+    var hdg = (Math.atan2(b[0] - a[0], b[1] - a[1]) / RAD + 360) % 360, n = parseInt(r.id, 10) * 10;
+    if (Math.abs(((hdg - n) % 360 + 540) % 360 - 180) > 90) hdg = (hdg + 180) % 360;
+    return { id: r.id, hdg: Math.round(hdg * 10) / 10, len_m: r.len > 0 ? r.len : NaN, surface: r.surface || '', pts: r.pts };
+  }
   /* Markierungen der Pisten als GeoJSON.
    * lines: Mittellinie (unterbrochen gezeichnet). bars: weisse Flächen, auf breiten Pisten die Schwellenstreifen wie in Wirklichkeit, auf
    * schmalen ein Balken, dazu ab 800 m die Aufsetzpunkte. labels: die beiden Nummern. names: ein Name je Piste («Piste 14/32 · 1’730 m ·
    * Asphalt»), der neben der Piste liegt, auf der Seite, wo kein Rollweg und kein Vorfeld ist.
-   * known: Pisten aus den Flugplatzdaten ({ id: '14/32', hdg: 138, len_m, surface }), other: die übrigen Flächen der Anlage als Ringe */
+   * known: Pisten aus den Flugplatzdaten ({ id: '14/32', hdg: 138, len_m, surface }) und aus OpenStreetMap (dazu pts, ihre Lage),
+   * other: die übrigen Flächen der Anlage als Ringe */
   function markings(rws, known, other) {
     var lines = [], bars = [], labels = [], names = [], taken = [];
     rws.forEach(function (r) {
@@ -13889,14 +13907,19 @@ window.ALPINAV_CONFIG = {
       var at = function (s, w) { return P.from([a[0] + ux * s + nx * w, a[1] + uy * s + ny * w]); };
       var quad = function (s0, s1, w0, w1, kind) { bars.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[at(s0, w0), at(s1, w0), at(s1, w1), at(s0, w1), at(s0, w0)]] }, properties: { kind: kind } }); };
       var nums = [designator(r.bearing), designator(r.bearing + 180)], exact = null;
-      (known || []).some(function (k) {
-        var p = String(k.id || '').match(/^(\d{2})[LRC]?\/(\d{2})[LRC]?$/); if (!p || !isFinite(k.hdg)) return false;
+      // Zuerst Pisten mit Lage (aus OpenStreetMap): so trägt eine Graspiste neben der Hartbelagpiste ihre eigenen Nummern (14R/32L)
+      var list = (known || []).filter(function (k) { return k && k.pts; }).concat((known || []).filter(function (k) { return k && !k.pts; }));
+      list.some(function (k) {
+        var p = String(k.id || '').match(/^(\d{2}[LRC]?)\/(\d{2}[LRC]?)$/); if (!p || !isFinite(k.hdg)) return false;
         var d = Math.abs(((k.hdg - r.bearing) % 360 + 540) % 360 - 180), rev = Math.abs(d - 180) <= 12;
         if (d > 12 && !rev) return false;
+        if (k.pts && lineGap(r.center, k.pts) > Math.max(45, r.width * 1.2)) return false;
         nums = rev ? [p[2], p[1]] : [p[1], p[2]];
+        var src = k;          // Länge und Belag der Hauptpiste kennen die Flugplatzdaten genauer
+        if (k.pts) list.some(function (o) { if (!o.pts && o.id === k.id) { src = o; return true; } return false; });
         // Länge und Belag aus den Flugplatzdaten gelten nur für die Piste, zu der sie gehören: eine Graspiste neben der Hartbelagpiste trägt dieselben Nummern, aber nicht deren Länge
-        var grass = /gras/i.test(k.surface || '');
-        if (taken.indexOf(k) < 0 && (!k.surface || grass !== hard) && isFinite(k.len_m) && Math.abs(k.len_m - r.len) <= Math.max(120, k.len_m * 0.12)) { exact = k; taken.push(k); }
+        var grass = /gras/i.test(src.surface || '');
+        if (taken.indexOf(src) < 0 && (!src.surface || grass !== hard) && isFinite(src.len_m) && Math.abs(src.len_m - r.len) <= Math.max(120, src.len_m * 0.12)) { exact = src; taken.push(src); }
         return true;
       });
       if (hard) {
@@ -13915,8 +13938,10 @@ window.ALPINAV_CONFIG = {
           [[ad, ad + al], [r.len - ad - al, r.len - ad]].forEach(function (s) { quad(s[0], s[1], ai, ai + aw, 'aim'); quad(s[0], s[1], -ai - aw, -ai, 'aim'); });
         }
         // Nummer am Anfang jeder Richtung: in Richtung bearing liest man sie vom hinteren Ende aus
-        labels.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at(inset, 0) }, properties: { t: nums[0], rot: r.bearing } });
-        labels.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at(r.len - inset, 0) }, properties: { t: nums[1], rot: (r.bearing + 180) % 360 } });
+        // Grösse wie gemalt: die Nummer füllt gut die Hälfte der Pistenbreite und ragt nie über den Rand
+        var k = Math.round(Math.max(0.35, Math.min(1.4, r.width / 45)) * 100) / 100;
+        labels.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at(inset, 0) }, properties: { t: nums[0], rot: r.bearing, k: k } });
+        labels.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at(r.len - inset, 0) }, properties: { t: nums[1], rot: (r.bearing + 180) % 360, k: k } });
       }
       // Name neben der Piste: die erste Stelle, an der nichts anderes liegt
       var half = r.width / 2, best = null;
@@ -13950,6 +13975,7 @@ window.ALPINAV_CONFIG = {
   function osmQuery(lat, lon, radius) {
     var ar = '(around:' + Math.round(radius) + ',' + (+lat).toFixed(5) + ',' + (+lon).toFixed(5) + ')';
     return '[out:json][timeout:25];way["aeroway"~"^(taxiway|taxilane)$"]' + ar + ';out tags geom 1500;' +
+      'way["aeroway"="runway"]' + ar + ';out tags geom 40;' +
       'nwr["aeroway"~"^(terminal|hangar|tower|control_tower|apron)$"]' + ar + ';out tags center 300;' +
       'nwr["building"~"^(hangar|terminal)$"]' + ar + ';out tags center 300;' +
       'nwr["man_made"="tower"]["service"="aircraft_control"]' + ar + ';out tags center 20;';
@@ -13979,18 +14005,28 @@ window.ALPINAV_CONFIG = {
   /* Antwort von Overpass ordnen.
    * -> { taxi: [{ ref, lane, pts }] Mittellinien, signs: [{ ref, lon, lat }] Stellen für die Schilder der Rollwege,
    *      names: [{ kind: 'tower' | 'terminal' | 'hangar' | 'apron', name, own, lon, lat }] } */
+  function osmLine(e) {
+    var pts = [];
+    (Array.isArray(e.geometry) ? e.geometry : []).forEach(function (g) {
+      if (!g || !isFinite(g.lon) || !isFinite(g.lat)) return;
+      var c = [r5(+g.lon), r5(+g.lat)], q = pts[pts.length - 1];
+      if (!q || q[0] !== c[0] || q[1] !== c[1]) pts.push(c);
+    });
+    return pts;
+  }
+  var SURFACE = { asphalt: 'Asphalt', concrete: 'Beton', 'concrete:plates': 'Beton', paved: 'Hartbelag', grass: 'Gras' };
   function osmDetail(elements) {
-    var taxi = [], names = [], signs = [], ids = {};
+    var taxi = [], names = [], signs = [], rwys = [], ids = {};
     (elements || []).forEach(function (e) {
       var t = e && e.tags; if (!t) return;
       var id = e.type + '/' + e.id; if (ids[id]) return; ids[id] = true;
+      if (e.type === 'way' && t.aeroway === 'runway') {          // Nummern der Pisten, wie sie auf der Piste stehen (14R/32L), mit Lage
+        var line = osmLine(e), m = String(t.ref || '').toUpperCase().replace(/\s+/g, '').match(/^(\d{2}[LRC]?)[\/-](\d{2}[LRC]?)$/);
+        if (line.length >= 2 && m) rwys.push({ id: m[1] + '/' + m[2], len: +t.length > 0 ? Math.round(+t.length) : 0, surface: SURFACE[t.surface] || '', pts: line });
+        return;
+      }
       if (e.type === 'way' && (t.aeroway === 'taxiway' || t.aeroway === 'taxilane')) {
-        var pts = [];
-        (Array.isArray(e.geometry) ? e.geometry : []).forEach(function (g) {
-          if (!g || !isFinite(g.lon) || !isFinite(g.lat)) return;
-          var c = [r5(+g.lon), r5(+g.lat)], q = pts[pts.length - 1];
-          if (!q || q[0] !== c[0] || q[1] !== c[1]) pts.push(c);
-        });
+        var pts = osmLine(e);
         if (pts.length < 2) return;
         var ref = String(t.ref || '').toUpperCase().replace(/\s+/g, '');
         taxi.push({ ref: t.aeroway === 'taxiway' && /^[A-Z0-9]{1,6}$/.test(ref) ? ref : '', lane: t.aeroway === 'taxilane' ? 1 : 0, pts: pts });
@@ -14015,7 +14051,7 @@ window.ALPINAV_CONFIG = {
         signs.push({ ref: it.w.ref, lon: r5(p[0]), lat: r5(p[1]) });
       }
     });
-    return { taxi: taxi, signs: signs.slice(0, 120), names: names.slice(0, 40) };
+    return { taxi: taxi, signs: signs.slice(0, 120), names: names.slice(0, 40), rwys: rwys.slice(0, 12) };
   }
   /* Linienzug für den Speicher des Browsers: ganze Zahlen (1e-5 Grad), jeder Punkt als Abstand zum vorigen */
   function pack(pts) { var out = [], px = 0, py = 0; pts.forEach(function (c) { var x = Math.round(c[0] * 1e5), y = Math.round(c[1] * 1e5); out.push(x - px, y - py); px = x; py = y; }); return out; }
@@ -14061,21 +14097,21 @@ window.ALPINAV_CONFIG = {
     });
     return out;
   }
-  var api = { runways: runways, markings: markings, designator: designator, tilePolys: tilePolys, bboxOfRings: bboxOfRings, stripeCount: stripeCount, inRing: inRing, pointOn: pointOn,
+  var api = { runways: runways, markings: markings, designator: designator, lineGap: lineGap, osmRunway: osmRunway, tilePolys: tilePolys, bboxOfRings: bboxOfRings, stripeCount: stripeCount, inRing: inRing, pointOn: pointOn,
     ringArea: ringArea, upright: upright, osmQuery: osmQuery, osmDetail: osmDetail, pack: pack, unpack: unpack };
   if (!root.document) return api;
 
   /* ================= Anzeige im Browser ================= */
   var store = L.store;
   var VT_URL = [0, 1, 2, 3, 4].map(function (i) { return 'https://vectortiles' + i + '.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/'; });
-  var FROM = 11, DETAIL_FROM = 12, OSM_FROM = 13.3, TZ = 14, BOLD = 'KlokanTech Noto Sans Bold';
-  var OSM_KEEP = 30 * 24 * 3600000, OSM_MAX = 16, OSM_ITEM = 40000, OSM_ALL = 400000, OSM_V = 1, OSM_RETRY = 10 * 60000;
+  var FROM = 11, DETAIL_FROM = 12, OSM_FROM = 13.3, TZ = 14, BOLD = 'KlokanTech Noto Sans Bold', PAD_NEAR = 100;
+  var OSM_KEEP = 30 * 24 * 3600000, OSM_MAX = 16, OSM_ITEM = 40000, OSM_ALL = 400000, OSM_V = 2, OSM_RETRY = 10 * 60000;
   var EMPTY = { type: 'FeatureCollection', features: [] };
-  var SOURCES = { bld: 'ap3d-bld', lines: 'ap3d-marks', bars: 'ap3d-bars', labels: 'ap3d-labels', taxi: 'ap3d-taxi', signs: 'ap3d-signs', poi: 'ap3d-poi' };
-  var LAYERS = ['ap3d-apron', 'ap3d-taxiway', 'ap3d-grass', 'ap3d-grass-edge', 'ap3d-runway', 'ap3d-runway-edge', 'ap3d-taxi-line', 'ap3d-bars', 'ap3d-center', 'ap3d-labels', 'ap3d-names', 'ap3d-bld', 'ap3d-signs', 'ap3d-poi'];
+  var SOURCES = { bld: 'ap3d-bld', top: 'ap3d-top', lines: 'ap3d-marks', bars: 'ap3d-bars', labels: 'ap3d-labels', taxi: 'ap3d-taxi', poi: 'ap3d-poi' };
+  var LAYERS = ['ap3d-apron', 'ap3d-taxiway', 'ap3d-grass', 'ap3d-grass-edge', 'ap3d-runway', 'ap3d-runway-edge', 'ap3d-taxi-line', 'ap3d-bars', 'ap3d-center', 'ap3d-labels', 'ap3d-names', 'ap3d-bld', 'ap3d-top', 'ap3d-signs', 'ap3d-poi'];
   var saved = store.get('ap3d', {}) || {};
   var prefs = { on: saved.on !== false };
-  var app = null, map = null, detail = {}, busy = 0, flipKey = null, pitchQ = -1, lastOrient = 0;
+  var app = null, map = null, detail = {}, busy = 0, flipKey = null, pitchQ = -1, lastOrient = 0, nameAlign = 'map', signKey = null, shownSigns = 0, SIGNS_MAX = 14;
 
   function usable() { return !!app && !app.artifact; }
   function air() { return !app || !app.mode || app.mode() === 'luft'; }
@@ -14089,7 +14125,7 @@ window.ALPINAV_CONFIG = {
     for (var i = 0; i < n; i++) { x.fillStyle = colors[Math.floor(r() * colors.length)]; x.fillRect(Math.floor(r() * (w - size) * 2) / 2, Math.floor(r() * (h - size) * 2) / 2, size, size); }
   }
   function textures() {
-    var S = 64, all = ['ap3d-asphalt', 'ap3d-tarmac', 'ap3d-concrete', 'ap3d-turf', 'ap3d-wall', 'ap3d-wall-glass', 'ap3d-wall-tower', 'ap3d-sign'];
+    var S = 64, all = ['ap3d-asphalt', 'ap3d-tarmac', 'ap3d-concrete', 'ap3d-turf', 'ap3d-wall', 'ap3d-wall-hangar', 'ap3d-wall-glass', 'ap3d-wall-tower', 'ap3d-sign'];
     var have = function () { return all.every(function (n) { return map.hasImage(n); }); };
     if (have()) return true;
     if (!app.addIcon || !app.drawIcon) return false;
@@ -14108,33 +14144,29 @@ window.ALPINAV_CONFIG = {
         speckle(x, w, h, 22, 130, ['rgba(0,0,0,0.07)', 'rgba(255,255,255,0.08)'], 1);
         speckle(x, w, h, 23, 12, ['rgba(0,0,0,0.045)', 'rgba(255,255,255,0.05)'], 3);
       });
-      tex('ap3d-concrete', '#c7ccd4', function (x, w, h) {          // Vorfeld: Betonplatten mit Fugen
-        speckle(x, w, h, 31, 420, ['rgba(255,255,255,0.16)', 'rgba(71,85,105,0.09)'], 0.5);
-        speckle(x, w, h, 32, 60, ['rgba(71,85,105,0.06)', 'rgba(255,255,255,0.10)'], 1.5);
-        x.fillStyle = 'rgba(71,85,105,0.30)';
-        [0, 32].forEach(function (v) { x.fillRect(v, 0, 0.5, h); x.fillRect(0, v, w, 0.5); });
-        x.fillStyle = 'rgba(255,255,255,0.22)';
-        [0.5, 32.5].forEach(function (v) { x.fillRect(v, 0, 0.5, h); x.fillRect(0, v, w, 0.5); });
+      tex('ap3d-concrete', '#c9ced5', function (x, w, h) {          // Vorfeld: heller Beton, ohne Fugenraster (es stünde in jeder Zoomstufe anders da)
+        speckle(x, w, h, 31, 420, ['rgba(255,255,255,0.14)', 'rgba(71,85,105,0.07)'], 0.5);
+        speckle(x, w, h, 32, 60, ['rgba(71,85,105,0.05)', 'rgba(255,255,255,0.08)'], 1.5);
       });
-      tex('ap3d-turf', '#84b663', function (x, w, h) {          // Graspiste: kurz gemähtes Gras
-        speckle(x, w, h, 41, 520, ['rgba(38,92,30,0.20)', 'rgba(214,236,160,0.20)', 'rgba(60,120,40,0.14)'], 0.5);
-        speckle(x, w, h, 42, 170, ['rgba(38,92,30,0.12)', 'rgba(214,236,160,0.13)'], 1);
-        speckle(x, w, h, 43, 16, ['rgba(38,92,30,0.07)', 'rgba(230,240,170,0.07)'], 3.5);
+      tex('ap3d-turf', '#8cb46d', function (x, w, h) {          // Graspiste: kurz gemähtes Gras
+        speckle(x, w, h, 41, 520, ['rgba(38,92,30,0.16)', 'rgba(214,236,160,0.16)', 'rgba(60,120,40,0.10)'], 0.5);
+        speckle(x, w, h, 42, 170, ['rgba(38,92,30,0.09)', 'rgba(214,236,160,0.10)'], 1);
       });
-      tex('ap3d-wall', '#e5e0d6', function (x, w, h) {          // Hangar und übrige Gebäude: Blech mit Rippen
-        for (var i = 0; i < w; i += 4) { x.fillStyle = 'rgba(71,60,40,0.10)'; x.fillRect(i, 0, 1, h); x.fillStyle = 'rgba(255,255,255,0.30)'; x.fillRect(i + 1, 0, 1, h); }
-        x.fillStyle = 'rgba(71,60,40,0.13)'; x.fillRect(0, 0, w, 0.5); x.fillRect(0, 32, w, 0.5);
+      // Fassaden: nur die Wände tragen ein Muster, die Dächer deckt eine eigene, glatte Ebene (ap3d-top)
+      tex('ap3d-wall', '#e6e2da', function (x, w, h) {          // übrige Gebäude der Anlage: verputzt, Fensterreihen
+        for (var j = 6; j < h; j += 16) for (var i = 2; i < w; i += 8) { x.fillStyle = 'rgba(51,65,85,0.20)'; x.fillRect(i, j, 4, 4); }
       });
-      tex('ap3d-wall-glass', '#9db4c7', function (x, w, h) {          // Terminal: Glas mit Sprossen und Deckenbändern
+      tex('ap3d-wall-hangar', '#e2e0da', function (x, w, h) {          // Hangar: Blech mit feinen Rippen
+        for (var i = 0; i < w; i += 4) { x.fillStyle = 'rgba(71,60,40,0.06)'; x.fillRect(i, 0, 1, h); x.fillStyle = 'rgba(255,255,255,0.16)'; x.fillRect(i + 1, 0, 1, h); }
+      });
+      tex('ap3d-wall-glass', '#b4c6d4', function (x, w, h) {          // Terminal: Glas mit Sprossen und Deckenbändern
         var r = rnd(51), i, j;
-        for (i = 0; i < w; i += 8) for (j = 0; j < h; j += 16) { x.fillStyle = 'rgba(' + (r() < 0.5 ? '255,255,255' : '30,58,90') + ',' + (0.04 + r() * 0.10).toFixed(3) + ')'; x.fillRect(i, j, 8, 16); }
-        x.fillStyle = 'rgba(51,65,85,0.55)'; for (i = 0; i < w; i += 8) x.fillRect(i, 0, 0.5, h);
-        x.fillStyle = 'rgba(241,245,249,0.85)'; for (j = 0; j < h; j += 16) x.fillRect(0, j, w, 2);
+        for (i = 0; i < w; i += 8) for (j = 0; j < h; j += 16) { x.fillStyle = 'rgba(' + (r() < 0.5 ? '255,255,255' : '30,58,90') + ',' + (0.03 + r() * 0.06).toFixed(3) + ')'; x.fillRect(i, j, 8, 16); }
+        x.fillStyle = 'rgba(51,65,85,0.22)'; for (i = 0; i < w; i += 8) x.fillRect(i, 0, 0.5, h);
+        x.fillStyle = 'rgba(241,245,249,0.55)'; for (j = 0; j < h; j += 16) x.fillRect(0, j, w, 1.5);
       });
-      tex('ap3d-wall-tower', '#d3dae3', function (x, w, h) {          // Tower: heller Schaft mit Fensterbändern
-        x.fillStyle = 'rgba(40,62,84,0.72)'; for (var j = 4; j < h; j += 16) x.fillRect(0, j, w, 5);
-        x.fillStyle = 'rgba(255,255,255,0.35)'; for (j = 4; j < h; j += 16) x.fillRect(0, j, w, 0.5);
-        x.fillStyle = 'rgba(71,85,105,0.14)'; for (var i = 0; i < w; i += 16) x.fillRect(i, 0, 0.5, h);
+      tex('ap3d-wall-tower', '#e9edf1', function (x, w, h) {          // Tower: heller Schaft mit schmalen Fenstern
+        x.fillStyle = 'rgba(40,62,84,0.30)'; for (var j = 6; j < h; j += 16) for (var i = 6; i < w; i += 16) x.fillRect(i, j, 3, 5);
       });
       if (!map.hasImage('ap3d-sign')) {          // Schild eines Rollwegs: gelbe Schrift auf Schwarz mit gelbem Rand, wächst mit dem Text
         var box = function (x, px, py, w, h, r) { x.beginPath(); x.moveTo(px + r, py); x.arcTo(px + w, py, px + w, py + h, r); x.arcTo(px + w, py + h, px, py + h, r); x.arcTo(px, py + h, px, py, r); x.arcTo(px, py, px + w, py, r); x.closePath(); };
@@ -14164,9 +14196,9 @@ window.ALPINAV_CONFIG = {
     var skin = function (image, color, opacity) { return tex ? { 'fill-pattern': image, 'fill-opacity': opacity } : { 'fill-color': color, 'fill-opacity': opacity }; };
     map.addLayer(Object.assign({ id: 'ap3d-apron', type: 'fill', filter: cls(['apron']), paint: skin('ap3d-concrete', '#c9ced6', 0.92) }, base), under);
     map.addLayer(Object.assign({ id: 'ap3d-taxiway', type: 'fill', filter: cls(['taxiway']), paint: skin('ap3d-tarmac', '#9aa3ad', 0.96) }, base), under);
-    map.addLayer(Object.assign({ id: 'ap3d-grass', type: 'fill', filter: cls(['runway_grass']), paint: skin('ap3d-turf', '#8fbf6a', 0.96) }, base), under);
+    map.addLayer(Object.assign({ id: 'ap3d-grass', type: 'fill', filter: cls(['runway_grass']), paint: skin('ap3d-turf', '#8fbf6a', 0.78) }, base), under);
     map.addLayer(Object.assign({ id: 'ap3d-grass-edge', type: 'line', filter: cls(['runway_grass']), layout: { 'line-join': 'miter' },
-      paint: { 'line-color': '#f8fafc', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.5, 14, 1.1, 17, 2.4], 'line-dasharray': [2.5, 2.5] } }, base), under);
+      paint: { 'line-color': '#f8fafc', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.4, 14, 0.8, 17, 1.8], 'line-dasharray': [3, 3] } }, base), under);
     map.addLayer(Object.assign({ id: 'ap3d-runway', type: 'fill', filter: cls(['runway']), paint: skin('ap3d-asphalt', '#4b5563', 1) }, base), under);
     map.addLayer(Object.assign({ id: 'ap3d-runway-edge', type: 'line', filter: cls(['runway']), layout: { 'line-join': 'miter' },
       paint: { 'line-color': '#f8fafc', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 14, 1.4, 17, 3] } }, base), under);
@@ -14177,6 +14209,7 @@ window.ALPINAV_CONFIG = {
     map.addSource('ap3d-taxi', { type: 'geojson', data: EMPTY, attribution: 'Rollwege und Namen der Gebäude: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' });
     map.addSource('ap3d-signs', { type: 'geojson', data: EMPTY });
     map.addSource('ap3d-poi', { type: 'geojson', data: EMPTY });
+    map.addSource('ap3d-top', { type: 'geojson', data: EMPTY });
     map.addSource('ap3d-bld', { type: 'geojson', data: EMPTY, attribution: 'Flugplätze und Gebäude: © <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>' });
     // gelbe Mittellinie der Rollwege: sie führt wie in Wirklichkeit bis auf die Piste, die weissen Markierungen liegen darüber
     map.addLayer({ id: 'ap3d-taxi-line', type: 'line', source: 'ap3d-taxi', minzoom: 13.2, layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -14189,7 +14222,7 @@ window.ALPINAV_CONFIG = {
     var top = app.drapeBefore ? app.drapeBefore() : under;
     var halo = { 'text-color': '#f8fafc', 'text-halo-color': 'rgba(15,23,42,0.86)', 'text-halo-width': 1.4 };
     map.addLayer({ id: 'ap3d-labels', type: 'symbol', source: 'ap3d-labels', minzoom: 13,
-      layout: { 'text-field': ['get', 't'], 'text-font': [BOLD], 'text-size': exp2(7, 110), 'text-rotate': ['get', 'rot'], 'text-rotation-alignment': 'map', 'text-pitch-alignment': 'map',
+      layout: { 'text-field': ['get', 't'], 'text-font': [BOLD], 'text-size': ['interpolate', ['exponential', 2], ['zoom'], 13, ['*', 1.9, ['get', 'k']], 17, ['*', 30.4, ['get', 'k']]], 'text-rotate': ['get', 'rot'], 'text-rotation-alignment': 'map', 'text-pitch-alignment': 'map',
         'text-allow-overlap': true, 'text-ignore-placement': true, 'text-anchor': 'bottom' },
       paint: { 'text-color': '#f8fafc' } }, top);
     // Name der Piste: liegt neben ihr am Boden und liest sich entlang der Piste
@@ -14199,13 +14232,16 @@ window.ALPINAV_CONFIG = {
         'text-rotation-alignment': 'map', 'text-pitch-alignment': 'map', 'text-allow-overlap': true, 'text-ignore-placement': true },
       paint: halo }, top);
     // Gebäude: über den Flächen und Linien am Boden, unter den Markierungen der App
-    var faces = tex ? { 'fill-extrusion-pattern': ['match', ['get', 'kind'], 'tower', 'ap3d-wall-tower', 'terminal', 'ap3d-wall-glass', 'ap3d-wall'] }
-      : { 'fill-extrusion-color': ['match', ['get', 'kind'], 'tower', '#cbd5e1', 'terminal', '#b9cbd9', '#e7e2d9'] };
+    var faces = tex ? { 'fill-extrusion-pattern': ['match', ['get', 'kind'], 'tower', 'ap3d-wall-tower', 'terminal', 'ap3d-wall-glass', 'hangar', 'ap3d-wall-hangar', 'ap3d-wall'] }
+      : { 'fill-extrusion-color': ['match', ['get', 'kind'], 'tower', '#e2e8f0', 'terminal', '#b9cbd9', '#e7e2d9'] };
     map.addLayer({ id: 'ap3d-bld', type: 'fill-extrusion', source: 'ap3d-bld', minzoom: 12.5,
       paint: Object.assign(faces, { 'fill-extrusion-height': ['coalesce', ['get', 'h'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'b'], 0], 'fill-extrusion-opacity': 0.94, 'fill-extrusion-vertical-gradient': true }) }, top);
+    // Dächer glatt in eigener Farbe (das Muster der Wände läge sonst auch auf dem Dach), beim Tower die dunkle, etwas breitere Kanzel
+    map.addLayer({ id: 'ap3d-top', type: 'fill-extrusion', source: 'ap3d-top', minzoom: 12.5,
+      paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.94, 'fill-extrusion-vertical-gradient': true } }, top);
     // Schilder der Rollwege und Namen der Gebäude stehen aufrecht zum Betrachter
-    map.addLayer({ id: 'ap3d-signs', type: 'symbol', source: 'ap3d-signs', minzoom: 13.6,
-      layout: Object.assign({ 'text-field': ['get', 'ref'], 'text-font': [BOLD], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.6, 9, 17, 13], 'text-padding': 3, 'symbol-sort-key': ['get', 'n'] },
+    map.addLayer({ id: 'ap3d-signs', type: 'symbol', source: 'ap3d-signs', minzoom: 14,
+      layout: Object.assign({ 'text-field': ['get', 'ref'], 'text-font': [BOLD], 'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9, 17, 12], 'text-padding': 8, 'symbol-sort-key': ['get', 'n'] },
         tex ? { 'icon-image': 'ap3d-sign', 'icon-text-fit': 'both', 'icon-text-fit-padding': [1.5, 4, 0.5, 4] } : {}),
       paint: { 'text-color': '#fde047', 'text-halo-color': '#111827', 'text-halo-width': tex ? 0 : 2 } }, top);
     map.addLayer({ id: 'ap3d-poi', type: 'symbol', source: 'ap3d-poi', minzoom: 13.8,
@@ -14235,11 +14271,28 @@ window.ALPINAV_CONFIG = {
     if (key !== flipKey) { flipKey = key; map.getSource('ap3d-names').setData({ type: 'FeatureCollection', features: list }); }
     var q = Math.round(Math.sin(map.getPitch() * RAD) * 5) / 5;
     if (q !== pitchQ && map.getLayer('ap3d-poi')) { pitchQ = q; map.setLayoutProperty('ap3d-poi', 'text-offset', poiOffset()); }
+    // Flach von der Seite gesehen wäre der Name am Boden kaum zu lesen: dann steht er aufrecht, liegt aber weiter entlang der Piste
+    var align = map.getPitch() > 45 ? 'viewport' : 'map';
+    if (align !== nameAlign && map.getLayer('ap3d-names')) {          // aufrecht stehende Namen dürfen sich nicht überdecken
+      nameAlign = align; map.setLayoutProperty('ap3d-names', 'text-pitch-alignment', align);
+      map.setLayoutProperty('ap3d-names', 'text-allow-overlap', align === 'map'); map.setLayoutProperty('ap3d-names', 'text-ignore-placement', align === 'map');
+    }
+    nearSigns();
+  }
+  /* Schilder der Rollwege nur in der Nähe der Kartenmitte, die nächsten zuerst: auf grossen Flughäfen wären es sonst Hunderte */
+  function nearSigns() {
+    if (!map.getSource('ap3d-signs')) return;
+    var c = map.getCenter(), z = map.getZoom(), reach = Math.min(2.5, 0.3 * Math.pow(2, 17 - z)), here = [c.lng, c.lat];
+    var list = z < 14 ? [] : collect('signs').map(function (f) { return { f: f, km: L.hav(here, f.geometry.coordinates) }; })
+      .filter(function (it) { return it.km <= reach; }).sort(function (x, y) { return x.km - y.km; }).slice(0, SIGNS_MAX).map(function (it) { return it.f; });
+    var key = list.map(function (f) { return f.properties.icao + f.properties.n; }).join('|');
+    if (key !== signKey) { signKey = key; shownSigns = list.length; map.getSource('ap3d-signs').setData({ type: 'FeatureCollection', features: list }); }
   }
   function orientSoon() { var t = Date.now(); if (t - lastOrient > 140) { lastOrient = t; orient(); } }
   function publish() {
     if (!map.getSource('ap3d-bld')) return;
     Object.keys(SOURCES).forEach(function (k) { map.getSource(SOURCES[k]).setData({ type: 'FeatureCollection', features: collect(k) }); });
+    signKey = null;
     orient();
   }
 
@@ -14260,17 +14313,66 @@ window.ALPINAV_CONFIG = {
   function centroid(ring) { var x = 0, y = 0; ring.forEach(function (c) { x += c[0]; y += c[1]; }); return [x / ring.length, y / ring.length]; }
   function reachKm(a) { return Math.max(1.1, ((a.rwy && a.rwy.len_m) || 1200) / 1000 * 0.65 + 0.5); }
   function pt(c, props) { return { type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: props }; }
+  /* Liegt ein Punkt auf oder höchstens dist Meter neben einer der Flächen? Flächen in Metern mit Rahmen, damit nur wenige geprüft werden */
+  function padsNear(polys, lat0, dist) {
+    var P = local(lat0), pads = polys.map(function (p) {
+      var r = p.ring.map(P.to), b = [Infinity, Infinity, -Infinity, -Infinity];
+      r.forEach(function (q) { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); });
+      return { r: r, b: [b[0] - dist, b[1] - dist, b[2] + dist, b[3] + dist] };
+    });
+    return function (c) {
+      var q = P.to(c);
+      return pads.some(function (pd) {
+        if (!inside(q, pd.b)) return false;
+        if (inRing(q, pd.r)) return true;
+        for (var i = 1; i < pd.r.length; i++) {
+          var a = pd.r[i - 1], e = pd.r[i], dx = e[0] - a[0], dy = e[1] - a[1], l2 = dx * dx + dy * dy;
+          var t = l2 > 0 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2)) : 0;
+          if (Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy) <= dist) return true;
+        }
+        return false;
+      });
+    };
+  }
+  /* Glatte Dächer in eigener Farbe, beim Tower die dunkle Kanzel (etwas breiter als der Schaft) mit hellem Dach */
+  var ROOF = { terminal: '#e3e8ee', hangar: '#cdd3da', tower: '#cbd5e1', '': '#d9d5ce' };
+  function roofs(bld, icao) {
+    var out = [], shape = function (f, s, b, h, c) {
+      var ring = f.geometry.coordinates[0], m = centroid(ring.slice(0, -1));
+      out.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [s === 1 ? ring : ring.map(function (p) { return [m[0] + (p[0] - m[0]) * s, m[1] + (p[1] - m[1]) * s]; })] },
+        properties: { icao: icao, b: Math.round(b * 10) / 10, h: Math.round(h * 10) / 10, c: c } });
+    };
+    bld.forEach(function (f) {
+      var p = f.properties;
+      if (p.kind === 'tower' && p.h >= 12) {
+        shape(f, 1.2, Math.max(p.b, p.h - 5.5), p.h - 0.7, '#3b5068');          // Kanzel aus Glas
+        shape(f, 1.26, p.h - 0.7, p.h - 0.2, '#e2e8f0');          // vorstehendes Dach
+      }
+      shape(f, 1, p.h, p.h + 0.35, ROOF[p.kind] || ROOF['']);
+    });
+    return out;
+  }
   /* Gebäude, Rollwege und Namen eines Flugplatzes aus dem, was geladen ist: die Flächen von swisstopo, dazu die Auskunft von OpenStreetMap */
   function dress(a, d) {
     var o = d.osm, f = d.f;
     var named = ((o && o.names) || []).filter(function (n) { return !d.area || inside([n.lon, n.lat], d.area); });
     named.forEach(function (n) { n.h = 0; });
-    f.bld = d.near.map(function (p) {
+    // Nummern und Namen der Pisten: aus den Flugplatzdaten, dazu die Pisten von OpenStreetMap, sobald sie da sind
+    var mk = markings(d.rws || [], (a.rwy ? [a.rwy] : []).concat(((o && o.rwys) || []).map(osmRunway)), d.others || []);
+    f.lines = mk.lines; f.bars = mk.bars; f.labels = mk.labels; f.names = mk.names;
+    d.names = mk.labels.map(function (l) { return l.properties.t; }); d.rwyNames = mk.names.map(function (l) { return l.properties.t; });
+    // Gebäude der Anlage: am Vorfeld oder an einem Rollweg, dazu jedes, das OpenStreetMap als Tower, Terminal oder Hangar kennt
+    var own = d.near.concat((d.cand || []).filter(function (p) {
+      return d.near.indexOf(p) < 0 && named.some(function (n) { return n.kind !== 'apron' && inRing([n.lon, n.lat], p.ring); });
+    }));
+    f.bld = own.map(function (p) {
       var h = +p.props.render_height, b = +p.props.render_min_height, kind = p.props.class === 'tower' ? 'tower' : '';
       h = isFinite(h) && h > 0 ? h : 8;
       named.some(function (n) { if (n.kind === 'apron' || !inRing([n.lon, n.lat], p.ring)) return false; kind = n.kind; n.h = Math.max(n.h, h); return true; });
       return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [p.ring] }, properties: { icao: a.icao, class: p.props.class || 'building', kind: kind, h: h, b: isFinite(b) && b > 0 ? b : 0 } };
     });
+    f.top = roofs(f.bld, a.icao);
+    d.buildings = f.bld.length;
     f.taxi = ((o && o.taxi) || []).map(function (w) { return { type: 'Feature', geometry: { type: 'LineString', coordinates: w.pts }, properties: { icao: a.icao, ref: w.ref, lane: w.lane } }; });
     f.signs = ((o && o.signs) || []).map(function (s, i) { return pt([s.lon, s.lat], { icao: a.icao, ref: s.ref, n: i }); });
     f.poi = named.map(function (n, i) {
@@ -14298,17 +14400,19 @@ window.ALPINAV_CONFIG = {
       var area = bboxOfRings(aero.map(function (p) { return p.ring; }));
       if (area) { var m = 0.0025; area = [area[0] - m * 1.45, area[1] - m, area[2] + m * 1.45, area[3] + m]; }          // rund 250 m um die Anlage
       var rws = runways(aero.filter(function (p) { return p.props.class === 'runway' || p.props.class === 'runway_grass'; }).map(function (p) { return { cls: p.props.class, ring: p.ring }; }));
-      var mk = markings(rws, a.rwy ? [a.rwy] : [], aero.map(function (p) { return p.ring; }));
       var seen = {};
-      d.near = !area ? [] : bld.filter(function (p) {
+      d.cand = !area ? [] : bld.filter(function (p) {
         var c = centroid(p.ring), k = c[0].toFixed(6) + ',' + c[1].toFixed(6);
         if (seen[k] || !inside(c, area)) return false;
         seen[k] = true; return true;
       });
-      d.aero = aero; d.area = area;
-      d.f = { lines: mk.lines, bars: mk.bars, labels: mk.labels, names: mk.names };
+      // Nur was zur Anlage gehört: Wohnhäuser und Werkhallen im Dorf daneben bleiben flach auf der Karte
+      var near = padsNear(aero.filter(function (p) { return p.props.class === 'apron' || p.props.class === 'taxiway'; }), a.lat, PAD_NEAR);
+      d.near = d.cand.filter(function (p) { return p.props.class === 'tower' || near(centroid(p.ring)); });
+      d.aero = aero; d.area = area; d.rws = rws; d.others = aero.map(function (p) { return p.ring; });
+      d.f = {};
       dress(a, d);
-      d.state = 'ready'; d.runways = rws.length; d.buildings = d.near.length; d.names = mk.labels.map(function (l) { return l.properties.t; }); d.rwyNames = mk.names.map(function (l) { return l.properties.t; });
+      d.state = 'ready'; d.runways = rws.length;
       busy--; publish(); L.emit('ap3d', 'detail', a.icao);
       setTimeout(look, 0);
       return d;
@@ -14321,7 +14425,7 @@ window.ALPINAV_CONFIG = {
   if (!osmCache || osmCache.v !== OSM_V || !osmCache.items || typeof osmCache.items !== 'object') osmCache = { v: OSM_V, items: {} };
   function osmSave(icao, o) {
     var it = { at: Date.now(), taxi: o.taxi.map(function (w) { return [w.ref, w.lane, pack(w.pts)]; }), signs: o.signs.map(function (s) { return [s.ref, s.lon, s.lat]; }),
-      names: o.names.map(function (n) { return [n.kind, n.name, n.own, n.lon, n.lat]; }) };
+      names: o.names.map(function (n) { return [n.kind, n.name, n.own, n.lon, n.lat]; }), rwys: (o.rwys || []).map(function (r) { return [r.id, r.len, r.surface, pack(r.pts)]; }) };
     var size = function (v) { try { return JSON.stringify(v).length; } catch (e) { return Infinity; } };
     if (size(it) > OSM_ITEM) return;          // sehr grosse Flugplätze werden jedes Mal neu geholt
     osmCache.items[icao] = it;
@@ -14338,7 +14442,9 @@ window.ALPINAV_CONFIG = {
     try {
       return { taxi: it.taxi.map(function (w) { return { ref: String(w[0] || ''), lane: w[1] ? 1 : 0, pts: unpack(w[2]) }; }),
         signs: it.signs.map(function (s) { return { ref: String(s[0]), lon: +s[1], lat: +s[2] }; }),
-        names: it.names.map(function (n) { return { kind: String(n[0]), name: String(n[1]), own: n[2] ? 1 : 0, lon: +n[3], lat: +n[4] }; }).filter(function (n) { return PRI[n.kind] !== undefined; }) };
+        names: it.names.map(function (n) { return { kind: String(n[0]), name: String(n[1]), own: n[2] ? 1 : 0, lon: +n[3], lat: +n[4] }; }).filter(function (n) { return PRI[n.kind] !== undefined; }),
+        rwys: (Array.isArray(it.rwys) ? it.rwys : []).map(function (r) { return { id: String(r[0]), len: +r[1] || 0, surface: String(r[2] || ''), pts: unpack(r[3] || []) }; })
+          .filter(function (r) { return /^\d{2}[LRC]?\/\d{2}[LRC]?$/.test(r.id) && r.pts.length >= 2; }) };
     } catch (e) { return null; }
   }
   function loadOsm(a, d) {
@@ -14392,7 +14498,7 @@ window.ALPINAV_CONFIG = {
       d[k] = { state: x.state, runways: x.runways, buildings: x.buildings, names: x.names, rwyNames: x.rwyNames, osm: x.osmState, osmFrom: x.osmFrom, taxi: (f.taxi || []).length,
         signs: (f.signs || []).map(function (s) { return s.properties.ref; }), poi: (f.poi || []).map(function (s) { return s.properties.t; }), kinds: (f.bld || []).map(function (s) { return s.properties.kind; }).filter(Boolean).sort() };
     });
-    return { on: prefs.on, busy: busy, detail: d, layers: !!(map && map.getLayer('ap3d-apron')), textures: !!(map && map.hasImage('ap3d-asphalt') && map.hasImage('ap3d-wall')) };
+    return { on: prefs.on, busy: busy, detail: d, shownSigns: shownSigns, layers: !!(map && map.getLayer('ap3d-apron')), textures: !!(map && map.hasImage('ap3d-asphalt') && map.hasImage('ap3d-wall')) };
   };
   api.set = set;
   api.load = function (icao) { var a = (app && app.data && app.data.airports || []).filter(function (x) { return x.icao === icao; })[0]; return a ? loadDetail(a) : Promise.resolve(null); };

@@ -52,6 +52,29 @@ t('Markierungen: Mittellinie, Schwellenstreifen nach der Breite, Aufsetzpunkte, 
   const st = mk.bars.find(f => f.properties.kind === 'threshold').geometry.coordinates[0];
   assert.ok(Math.abs(dist(st[0], st[1]) - 30) < 0.5 && dist(st[1], st[2]) < 2.5, [dist(st[0], st[1]), dist(st[1], st[2])].join(' x '));
 });
+t('Pistennummern aus OpenStreetMap: jede Piste mit ihrer Lage, die Graspiste daneben mit eigenen Nummern; gemalt so gross, wie die Piste breit ist', () => {
+  const { aero, rws } = rwsAt(14);
+  const g = W.AIRPORT.grass.coords, r = W.AIRPORT.runway.coords, mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const way = (id, tags, pts) => ({ type: 'way', id, tags, geometry: pts.map(c => ({ lon: c[0], lat: c[1] })) });
+  const o = A.osmDetail([
+    way(1, { aeroway: 'runway', ref: '14/32', surface: 'asphalt', length: '1730' }, [mid(r[0], r[1]), mid(r[2], r[3])]),
+    way(2, { aeroway: 'runway', ref: '14r - 32l', surface: 'grass' }, [mid(g[2], g[3]), mid(g[0], g[1])]),          // andersherum gezeichnet
+    way(3, { aeroway: 'runway', ref: 'H1' }, [[7.50, 46.91], [7.501, 46.911]]),          // Helikopterfeld: keine Pistennummern
+    way(4, { aeroway: 'runway', ref: '09/27' }, [[7.50, 46.91]])          // ohne Verlauf
+  ]);
+  assert.deepStrictEqual(o.rwys.map(x => x.id + ':' + x.len + ':' + x.surface), ['14/32:1730:Asphalt', '14R/32L:0:Gras']);
+  const known = o.rwys.map(A.osmRunway);
+  assert.ok(known.every(k => Math.abs(k.hdg - 138) < 3), 'Richtung der ersten Nummer, gleich wie die Linie gezeichnet ist: ' + known.map(k => k.hdg));
+  const mk = A.markings(rws, [{ id: '14/32', len_m: 1730, hdg: 138, surface: 'Asphalt' }].concat(known), aero.map(p => p.ring));
+  assert.deepStrictEqual(mk.names.map(n => n.properties.t), ['Piste 14/32 · 1’730 m · Asphalt', 'Graspiste 14R/32L · ca. 650 m'], 'Länge und Belag der Hauptpiste aus den Flugplatzdaten');
+  assert.deepStrictEqual(mk.labels.map(l => l.properties.t), ['14', '32']);
+  // eine Piste aus OpenStreetMap, die weit weg liegt, gibt keine Nummern
+  const far = A.osmRunway({ id: '15/33', len: 0, surface: '', pts: [[7.60, 46.95], [7.61, 46.94]] });
+  assert.deepStrictEqual(A.markings(rws, [far]).labels.map(l => l.properties.t), ['14', '32']);
+  assert.ok(A.lineGap(rws[0].center, known[0].pts) < 5 && A.lineGap(rws[1].center, known[0].pts) > 45);
+  // Grösse der Nummern: nach der Breite der Piste (40 m), nie über den Rand
+  assert.ok(mk.labels.every(l => Math.abs(l.properties.k - 40 / 45) < 0.05), JSON.stringify(mk.labels.map(l => l.properties.k)));
+});
 t('Schmale oder kurze Piste: ein Balken je Schwelle, keine Aufsetzpunkte', () => {
   const ring = (cx, cy, w, len) => { const kx = 111320 * Math.cos(cy * Math.PI / 180), ky = 110574, a = len / 2 / kx, b = w / 2 / ky; return [[cx - a, cy - b], [cx + a, cy - b], [cx + a, cy + b], [cx - a, cy + b], [cx - a, cy - b]]; };
   const rws = A.runways([{ cls: 'runway', ring: ring(8.2, 46.8, 12, 600) }]);
@@ -116,8 +139,8 @@ t('OpenStreetMap: Rollwege mit Namen und Mittellinie, Schilder in Abständen', (
   assert.deepStrictEqual(o.signs.map(s => s.ref).sort(), ['A', 'B1', 'C', 'C', 'C', 'C'], JSON.stringify(o.signs));
   const a = o.signs.find(s => s.ref === 'A');
   assert.ok(Math.abs(a.lon - (7.5 + 250 * k)) < 2e-5 && a.lat === 46.9, 'Schild in der Mitte des längeren Stücks: ' + JSON.stringify(a));
-  assert.deepStrictEqual(A.osmDetail(null), { taxi: [], signs: [], names: [] });
-  assert.deepStrictEqual(A.osmDetail([{ type: 'way', id: 9 }, null, { type: 'node', id: 3, tags: { aeroway: 'windsock' }, lon: 7, lat: 46 }]), { taxi: [], signs: [], names: [] });
+  assert.deepStrictEqual(A.osmDetail(null), { taxi: [], signs: [], names: [], rwys: [] });
+  assert.deepStrictEqual(A.osmDetail([{ type: 'way', id: 9 }, null, { type: 'node', id: 3, tags: { aeroway: 'windsock' }, lon: 7, lat: 46 }]), { taxi: [], signs: [], names: [], rwys: [] });
 });
 t('OpenStreetMap: Namen von Tower, Terminal, Hangars und Vorfeldern, das Wichtigste zuerst, nichts doppelt', () => {
   const els = [
@@ -139,7 +162,7 @@ t('OpenStreetMap: Namen von Tower, Terminal, Hangars und Vorfeldern, das Wichtig
 });
 t('Abfrage bei OpenStreetMap: Umkreis um den Flugplatz; Linienzüge für den Speicher verlustarm verpackt', () => {
   const q = A.osmQuery(46.91274, 7.49882, 1624.4);
-  assert.ok(/^\[out:json\]\[timeout:25\];/.test(q) && (q.match(/\(around:1624,46\.91274,7\.49882\)/g) || []).length === 4 && /taxiway\|taxilane/.test(q) && /out tags geom/.test(q) && /out tags center/.test(q), q);
+  assert.ok(/^\[out:json\]\[timeout:25\];/.test(q) && (q.match(/\(around:1624,46\.91274,7\.49882\)/g) || []).length === 5 && /taxiway\|taxilane/.test(q) && /way\["aeroway"="runway"\]/.test(q) && /out tags geom/.test(q) && /out tags center/.test(q), q);
   const pts = [[7.50401, 46.91502], [7.50533, 46.91411], [7.49988, 46.91977]];
   assert.deepStrictEqual(A.unpack(A.pack(pts)), pts);
   assert.ok(JSON.stringify(A.pack(pts)).length < JSON.stringify(pts).length);

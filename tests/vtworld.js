@@ -31,7 +31,8 @@ const TRAILS = {
   G: path(107, 'hiking', [P.g0, P.c1, P.g1])
 };
 
-/* Flugplatz Bern-Belp (LSZB), vereinfacht: Piste 14/32 und Graspiste, ein Rollweg, ein Vorfeld, drei Gebäude mit Höhe */
+/* Flugplatz Bern-Belp (LSZB), vereinfacht: Piste 14/32 und Graspiste, ein Rollweg, ein Vorfeld, drei Gebäude der Anlage mit Höhe und
+ * ein Wohnhaus daneben */
 const rect = (cx, cy, w, h, ang) => {          // Rechteck um cx/cy, Breite/Länge in m, Drehung in Grad (0 = Nord)
   const kx = 111320 * Math.cos(cy * Math.PI / 180), ky = 110574, a = ang * Math.PI / 180, out = [];
   [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].forEach(([x, y]) => {
@@ -47,8 +48,9 @@ const AIRPORT = {
   taxi: { type: 'polygon', id: 203, coords: rect(7.5040, 46.9150, 18, 900, 138), props: { class: 'taxiway' } },
   apron: { type: 'polygon', id: 204, coords: rect(7.5065, 46.9128, 180, 120, 48), props: { class: 'apron' } },
   terminal: { type: 'polygon', id: 301, coords: rect(7.5080, 46.9120, 70, 30, 48), props: { class: 'building', render_height: 14, render_min_height: 0 } },
-  hangar: { type: 'polygon', id: 302, coords: rect(7.5045, 46.9105, 50, 40, 48), props: { class: 'building', render_height: 11, render_min_height: 0 } },
-  tower: { type: 'polygon', id: 303, coords: rect(7.5092, 46.9133, 8, 8, 48), props: { class: 'tower', render_height: 26, render_min_height: 0 } }
+  hangar: { type: 'polygon', id: 302, coords: rect(7.50268, 46.91662, 50, 40, 48), props: { class: 'building', render_height: 11, render_min_height: 0 } },          // am Rollweg
+  tower: { type: 'polygon', id: 303, coords: rect(7.5092, 46.9133, 8, 8, 48), props: { class: 'tower', render_height: 26, render_min_height: 0 } },
+  house: { type: 'polygon', id: 304, coords: rect(7.4905, 46.9100, 14, 10, 20), props: { class: 'building', render_height: 7, render_min_height: 0 } }          // Wohnhaus weit weg von Vorfeld und Rollweg
 };
 
 function world() {
@@ -58,7 +60,7 @@ function world() {
       { type: 'line', id: 151, coords: [[7.4900, 46.9050], [7.5150, 46.9200]], props: { class: 'secondary' } }
     ]),
     aeroway: [AIRPORT.runway, AIRPORT.grass, AIRPORT.taxi, AIRPORT.apron].map(f => Object.assign({ minzoom: 11 }, f)),
-    building: [AIRPORT.terminal, AIRPORT.hangar, AIRPORT.tower].map(f => Object.assign({ minzoom: 13 }, f))
+    building: [AIRPORT.terminal, AIRPORT.hangar, AIRPORT.tower, AIRPORT.house].map(f => Object.assign({ minzoom: 13 }, f))
   };
 }
 
