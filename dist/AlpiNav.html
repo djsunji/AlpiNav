@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de">
 <!--
-  AlpiNav – VFR-Karte Schweiz in 3D. Eigenständige Datei, gebaut am 2026-12-08.
+  AlpiNav – VFR-Karte Schweiz in 3D. Eigenständige Datei, gebaut am 2026-12-09.
   Nicht für die Navigation. Karten und Daten: swisstopo, BAZL, VBS, BAFU (geo.admin.ch); Gelände: Mapterhorn.
   Enthält MapLibre GL JS (BSD-3-Clause), Noto Sans und Plus Jakarta Sans (SIL OFL 1.1), Lizenztexte im Info-Reiter.
 -->
@@ -10,7 +10,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#16232d">
-<meta name="generator" content="AlpiNav 2026-12-08">
+<meta name="generator" content="AlpiNav 2026-12-09">
 <title>AlpiNav – VFR-Karte Schweiz in 3D</title>
 <script>
 /* Farbschema vor dem ersten Zeichnen setzen, damit nichts aufblitzt */
@@ -12615,11 +12615,11 @@ window.ALPINAV_CONFIG = {
  *
  * Zu Fuss zeigt die Karte das Wanderwegnetz von swisstopo mit den drei Kategorien der Signalisation: gelb Wanderweg, weiss-rot-weiss
  * Bergwanderweg, weiss-blau-weiss Alpinwanderweg. Die Linien kommen als Vektordaten aus der Basiskarte von swisstopo (Ebene
- * «transportation», Merkmal sac_scale). So lässt sich jeder Abschnitt antippen: AlpiNav rechnet Länge, Höhenmeter, höchsten Punkt und
- * Wanderzeit aus der Linie und dem Gelände. Zwei Punkte im Netz ergeben eine geplante Wanderung, den kürzesten Weg auf den gewählten
+ * «transportation», Merkmal sac_scale). So lässt sich jeder Weg antippen: AlpiNav folgt ihm über die Verzweigungen bis zu seinen Enden
+ * und rechnet Länge, Höhenmeter, höchsten Punkt und Wanderzeit aus der Linie und dem Gelände. Zwei Punkte im Netz ergeben eine geplante Wanderung, den kürzesten Weg auf den gewählten
  * Kategorien. Antwortet der Vektordienst nicht, zeigt das Kartenbild der Wanderwege von swisstopo das Netz, dann ohne diese Angaben.
  * Dazu Klettersteige aus OpenStreetMap (Overpass) und die Wanderrouten von Wanderland Schweiz (ASTRA und SchweizMobil, über
- * geo.admin.ch) für das Suchfenster. Netz, Abschnitte, kürzester Weg, Höhenmeter und Wanderzeit sind reine Rechnung und laufen auch
+ * geo.admin.ch) für das Suchfenster. Netz, Wege, kürzester Weg, Höhenmeter und Wanderzeit sind reine Rechnung und laufen auch
  * unter Node. */
 (function (root, factory) {
   'use strict';
@@ -12989,6 +12989,72 @@ window.ALPINAV_CONFIG = {
     fwd.forEach(function (s) { add(oriented(E[s.e], s.from)); });
     return { pts: pts, km: lengthKm(pts), kind: kind, at: at };
   }
+  /* Der ganze Weg um einen Treffer, so wie man ihm im Gelände folgt: wo nur er weitergeht, auch um eine Ecke; an einer Verzweigung
+   * geradeaus, wenn das nächste Stück höchstens TURN_MAX Grad von der Richtung davor abweicht und die beiden Stücke einander die geradeste
+   * Fortsetzung sind (sonst gehört das Stück zu einem Weg, der dort durchläuft, und dieser Weg endet). Die Richtung zählt auf den ersten
+   * DIR_M Metern nach dem Knoten, damit kleine Knicke an der Verzweigung nicht zählen. Schluss ist an einem Ende, wo die Kategorie
+   * wechselt oder nach TRAIL_KM. { pts, km, kind, at, ends: [Knoten am Anfang, am Ende], parts: [{ km, mid }] je Stück, cut } */
+  var TURN_MAX = 60, DIR_M = 40, TRAIL_KM = 60;
+  function heading(g, pts) {          // Einheitsvektor (Meter) vom ersten Punkt einer Linie bis DIR_M Meter weiter
+    var a = g.P(pts[0]), prev = a, end = a, acc = 0;
+    for (var i = 1; i < pts.length; i++) {
+      var q = g.P(pts[i]), d = Math.hypot(q[0] - prev[0], q[1] - prev[1]);
+      if (acc + d >= DIR_M && d > 0) { var t = (DIR_M - acc) / d; end = [prev[0] + (q[0] - prev[0]) * t, prev[1] + (q[1] - prev[1]) * t]; break; }
+      acc += d; prev = q; end = q;
+    }
+    var vx = end[0] - a[0], vy = end[1] - a[1], l = Math.hypot(vx, vy);
+    return l > 0 ? [vx / l, vy / l] : null;
+  }
+  function trail(g, hit, opts) {
+    opts = opts || {};
+    var ok = kindOk(opts), E = g.edges, e0 = E[hit.e], kind = e0.kind, used = {}, km = e0.km, maxKm = opts.maxKm || TRAIL_KM, cut = false, dirs = {};
+    used[hit.e] = true;
+    function away(ei, n) { var k = ei + '@' + n; if (!(k in dirs)) dirs[k] = heading(g, oriented(E[ei], n)); return dirs[k]; }
+    function bend(n, i, j) {          // Abweichung von geradeaus zwischen zwei Stücken am Knoten n, in Grad (0: gerade durch)
+      var u = away(i, n), v = away(j, n);
+      if (!u || !v) return 180;
+      return 180 - Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))) / RAD;
+    }
+    function best(n, i, ways) {
+      var b = null, bd = Infinity;
+      ways.forEach(function (r) { if (r.e === i) return; var d = bend(n, i, r.e); if (d < bd) { bd = d; b = r; } });
+      return b ? { r: b, d: bd } : null;
+    }
+    function walk(n, from) {
+      var out = [];
+      for (var guard = 0; guard < 20000; guard++) {
+        var ways = g.adj[n].filter(function (r) { return ok(E[r.e].kind); }), next = null;
+        if (ways.length === 2) next = ways[0].e === from ? ways[1] : ways[0];
+        else if (ways.length > 2) {
+          var b = best(n, from, ways), back = b && b.d <= TURN_MAX ? best(n, b.r.e, ways) : null;
+          if (back && back.r.e === from) next = b.r;
+        }
+        if (!next || next.e === from || used[next.e] || E[next.e].kind !== kind) break;
+        if (km + E[next.e].km > maxKm) { cut = true; break; }
+        used[next.e] = true; km += E[next.e].km; out.push({ e: next.e, from: n }); from = next.e; n = next.to;
+      }
+      return { steps: out, end: n };
+    }
+    var back = walk(e0.a, hit.e), fwd = walk(e0.b, hit.e), pts = [], parts = [], at = 0;
+    function add(list) { parts.push({ km: lengthKm(list), mid: middle(list) }); if (pts.length) list = list.slice(1); Array.prototype.push.apply(pts, list); }
+    for (var i = back.steps.length - 1; i >= 0; i--) { var eb = E[back.steps[i].e]; add(oriented(eb, eb.a === back.steps[i].from ? eb.b : eb.a)); at += eb.km; }
+    add(e0.pts); at += hit.along;
+    fwd.steps.forEach(function (s) { add(oriented(E[s.e], s.from)); });
+    return { pts: pts, km: lengthKm(pts), kind: kind, at: at, ends: [back.end, fwd.end], parts: parts, cut: cut };
+  }
+  /* Enden des Wegs, die an einer Kachelgrenze der Stufe z aufhören, ohne dass es dort weitergeht: hinter der Grenze fehlt vielleicht nur
+   * die Kachel. Gibt die Kacheln [x, y], die an diese Enden stossen (zwei, an einer Ecke vier). */
+  function openEnds(g, sec, z, opts) {
+    var ok = kindOk(opts), n = Math.pow(2, z), out = [];
+    sec.ends.forEach(function (ni) {
+      if (g.adj[ni].filter(function (r) { return ok(g.edges[r.e].kind); }).length > 1) return;          // dort geht es anders weiter
+      var c = g.nodes[ni].c, fx = L.mercX(c[0]) * n, fy = L.mercY(c[1]) * n, x = Math.round(fx), y = Math.round(fy);
+      var onX = Math.abs(fx - x) < 1e-6, onY = Math.abs(fy - y) < 1e-6;
+      if (!onX && !onY) return;
+      (onX ? [x - 1, x] : [Math.floor(fx)]).forEach(function (tx) { (onY ? [y - 1, y] : [Math.floor(fy)]).forEach(function (ty) { out.push([tx, ty]); }); });
+    });
+    return out;
+  }
   /* Kürzester Weg von Treffer A nach Treffer B (Dijkstra), nur über Wege der erlaubten Kategorien.
    * { pts, km, parts: [{ kind, km }] } oder null */
   function route(g, A, B, opts) {
@@ -13315,7 +13381,7 @@ window.ALPINAV_CONFIG = {
     distToLine: distToLine, thin: thin, sliceLine: sliceLine, trimLine: trimLine, season: season, snowText: snowText, DEMANDS: DEMANDS,
     routesOf: routesOf, closuresOf: closuresOf, osmFacts: osmFacts, signEnds: signEnds, photosOf: photosOf,
     decodeMvt: decodeMvt, geomLines: geomLines, tileLines: tileLines, clipToTile: clipToTile, tilesFor: tilesFor,
-    graph: graph, nearest: nearest, section: section, route: route,
+    graph: graph, nearest: nearest, section: section, trail: trail, openEnds: openEnds, route: route,
     resample: resample, climb: climb, walkHours: walkHours, measure: measure, reverseMeasure: reverseMeasure, hoursText: hoursText, kmText: kmText };
   if (!root.document) return api;
 
@@ -13474,26 +13540,27 @@ window.ALPINAV_CONFIG = {
   }
 
   /* ---------- Netz aus der Karte (angetippter Abschnitt) oder aus eigenen Kacheln (geplante Wanderung) ---------- */
-  function mapPieces() {
-    var src = app.swisstopoVt ? app.swisstopoVt() : null;
-    if (!src || !map.getSource(src)) return [];
+  function mapPieces() {          // { pieces, z, tiles: { 'x/y': true } der Kacheln mit Wegen }
+    var src = app.swisstopoVt ? app.swisstopoVt() : null, none = { pieces: [], z: 0, tiles: {} };
+    if (!src || !map.getSource(src)) return none;
     var feats = [];
-    try { feats = map.querySourceFeatures(src, { sourceLayer: 'transportation', filter: vtFilter(kindsOn()) }); } catch (e) { return []; }
+    try { feats = map.querySourceFeatures(src, { sourceLayer: 'transportation', filter: vtFilter(kindsOn()) }); } catch (e) { return none; }
     var want = Math.max(0, Math.min(14, Math.floor(map.getZoom()))), zs = {};
     feats.forEach(function (f) { if (f._z !== undefined) zs[f._z] = (zs[f._z] || 0) + 1; });
     var have = Object.keys(zs).map(Number), z = zs[want] ? want : have.length ? Math.max.apply(null, have) : undefined;
-    var pieces = [];
+    var pieces = [], tiles = {};
     feats.forEach(function (f) {
       if (f._z !== z) return;
       var kind = f.properties && f.properties.sac_scale;
       if (!KIND[kind]) return;
+      if (f._x !== undefined) tiles[f._x + '/' + f._y] = true;
       linesOf(f.geometry).forEach(function (l) {
         if (!l || l.length < 2) return;
         var parts = f._x !== undefined ? clipToTile(l, f._z, f._x, f._y) : [l];
         parts.forEach(function (p) { pieces.push({ coords: p, kind: kind }); });
       });
     });
-    return pieces;
+    return { pieces: pieces, z: z === undefined ? 0 : z, tiles: tiles };
   }
   var tileCache = {}, tileOrder = [];
   function tilePieces(z, x, y) {
@@ -13526,6 +13593,40 @@ window.ALPINAV_CONFIG = {
       return graph(pieces);
     });
   }
+  /* Den Weg über die Kacheln der Karte hinaus verfolgen: an den offenen Enden die fehlenden Kacheln holen (je ein Block von 3 × 3 um die
+   * Kachel hinter der Grenze), das Netz neu bauen und den Weg von derselben Stelle aus neu verfolgen, bis kein Ende mehr an einer
+   * fehlenden Kachel hängt. Gerechnet wird auf Stufe 13 oder gröber: zeigt die Karte Stufe 14, holt AlpiNav die grösseren Kacheln der
+   * Stufe 13 (weniger Anfragen für denselben Weg). Höchstens TRAIL_TILES Kacheln; reicht das nicht, heisst der Weg «partial». */
+  var TRAIL_TILES = 48;
+  function completeTrail(g0, hit0, sec0, mp, opts) {
+    var z = Math.min(mp.z, 13), same = z === mp.z, kind = sec0.kind, seed = middle(g0.edges[hit0.e].pts);
+    var pieces = same ? mp.pieces.slice() : [], have = {}, failed = {}, count = 0, last = sec0;
+    if (same) Object.keys(mp.tiles).forEach(function (k) { have[k] = true; count++; });
+    function block(list) {
+      var out = [], seen = {};
+      list.forEach(function (t) { for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) { var k = (t[0] + dx) + '/' + (t[1] + dy); if (!seen[k]) { seen[k] = true; out.push([t[0] + dx, t[1] + dy]); } } });
+      return out;
+    }
+    function round(list) {
+      var add = [];
+      list.forEach(function (t) { var k = t[0] + '/' + t[1]; if (!have[k] && count < TRAIL_TILES) { have[k] = true; count++; add.push(t); } });
+      if (!add.length) { last.partial = true; return Promise.resolve(last); }
+      return Promise.all(add.map(function (t) { return tilePieces(z, t[0], t[1]).catch(function () { failed[t[0] + '/' + t[1]] = true; return []; }); })).then(function (all) {
+        all.forEach(function (p) { Array.prototype.push.apply(pieces, p); });
+        var g = graph(pieces), hit = nearest(g, seed[0], seed[1], 25, { kinds: [kind] });
+        if (!hit) { last.partial = true; return last; }
+        var sec = trail(g, hit, opts), ends = openEnds(g, sec, z, opts), miss = ends.filter(function (t) { return !have[t[0] + '/' + t[1]]; });
+        last = sec;
+        if (!miss.length) { if (ends.some(function (t) { return failed[t[0] + '/' + t[1]]; })) sec.partial = true; return sec; }
+        return round(block(miss));
+      });
+    }
+    // erste Runde: auf derselben Stufe die Blöcke hinter den offenen Enden, sonst die gröberen Kacheln unter dem bekannten Stück
+    if (same) return round(block(openEnds(g0, sec0, z, opts).filter(function (t) { return !have[t[0] + '/' + t[1]]; })));
+    var b = [180, 90, -180, -90];
+    sec0.pts.forEach(function (c) { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[0]); b[3] = Math.max(b[3], c[1]); });
+    return round(tilesFor(b, z).map(function (t) { return [t[1], t[2]]; }));
+  }
   function metersPerPixel(lat) { return 40075016.686 * Math.cos(lat * RAD) / (512 * Math.pow(2, map.getZoom())); }
   function heights(pts) {
     var D = root.AlpiDem;
@@ -13537,11 +13638,11 @@ window.ALPINAV_CONFIG = {
     return heights(s.pts).then(function (h) { return measure(s.dist, h); });
   }
 
-  /* ---------- Angetippter Abschnitt ----------
+  /* ---------- Angetippter Weg ----------
    * Das Fenster zeigt sofort, was die Karte selbst weiss (Kategorie, Länge, Lage), und füllt sich dann: Höhenmeter aus dem Gelände, der Name
    * und die Wanderrouten (Wanderland Schweiz, OpenStreetMap), gemeldete Sperrungen und Umleitungen, die Saison nach der Höhe mit der Schneehöhe
    * aus dem Wettermodell, Besonderheiten laut OpenStreetMap und Fotos aus Wikimedia Commons. Jede Quelle für sich: fällt eine aus, bleibt
-   * der Rest. Die Karte fährt dabei so, dass der ganze Abschnitt im Bild steht. */
+   * der Rest. Die Karte fährt dabei so, dass der ganze Weg im Bild steht. */
   var IDENTIFY = 'https://api3.geo.admin.ch/rest/services/all/MapServer/identify';
   var COMMONS = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggsnamespace=6&ggslimit=40&prop=coordinates%7Cimageinfo&colimit=40' +
     '&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=330&iiextmetadatafilter=Artist%7CLicenseShortName';
@@ -13586,7 +13687,7 @@ window.ALPINAV_CONFIG = {
   }
   /* Die Wege von OpenStreetMap entlang einer Linie (bis 14 m daneben) mit ihren Angaben, dazu die Wanderrouten, zu denen sie gehören */
   function osmAlong(pts) {
-    var line = thin(pts, 28).map(function (p) { return r5(p[1]) + ',' + r5(p[0]); }).join(','), a = pts[0], b = pts[pts.length - 1];
+    var line = thin(pts, Math.max(28, Math.min(90, Math.round(lengthKm(pts) * 10)))).map(function (p) { return r5(p[1]) + ',' + r5(p[0]); }).join(','), a = pts[0], b = pts[pts.length - 1];
     var post = function (p) { return 'node(around:220,' + r5(p[1]) + ',' + r5(p[0]) + ')["information"="guidepost"]["name"];'; };
     return overpass(0, '[out:json][timeout:25];way(around:14,' + line + ')["highway"];out tags geom 40;rel(bw)["route"~"^(hiking|foot)$"];out tags 25;(' + post(a) + post(b) + ');out body 12;', 30000);
   }
@@ -13692,7 +13793,7 @@ window.ALPINAV_CONFIG = {
     var o = I.osm, out = [el('p', { class: 'tsacline' }, [el('b', { text: 'SAC-Wanderskala ' + (o && o.sacText ? o.sacText : KIND[I.sec.kind].sac) }), o && o.sacText ? ' (laut OpenStreetMap)' : ' (für die Kategorie)']), DEMANDS[I.sec.kind] || ''];
     if (o) {
       var bits = o.marks.concat(o.hazards);
-      if (bits.length) out.push('Laut OpenStreetMap auf diesem Abschnitt: ' + bits.join(', ') + '.');
+      if (bits.length) out.push('Laut OpenStreetMap auf diesem Weg: ' + bits.join(', ') + '.');
       if (o.seasonal) out.push('Laut OpenStreetMap ' + o.seasonal + '.');
       if (o.closed) out.push(el('p', { class: 'tsnow', text: 'Laut OpenStreetMap ' + o.closed + '.' }));
     }
@@ -13735,23 +13836,45 @@ window.ALPINAV_CONFIG = {
     list.forEach(function (p) { var t = (p.by || 'unbekannt') + (p.license ? ' (' + p.license + ')' : ''); if (who.indexOf(t) < 0) who.push(t); });
     return [strip, el('p', { class: 'muted', text: 'Aufgenommen am Weg oder nahe daran. Fotos: ' + who.join('; ') + ', über Wikimedia Commons. Ein Klick öffnet das Bild dort.' })];
   }
-  /* Die Karte so stellen, dass der ganze Abschnitt im Bild steht, mit Platz für das Fenster; Blickrichtung und Neigung bleiben */
+  /* Stellen für die Abfrage der Wanderrouten: die Mitten der längsten Stücke des Wegs, je rund 3 km eine, höchstens vier, in der
+   * Reihenfolge des Wegs */
+  function spotsOf(sec) {
+    var parts = (sec.parts || []).map(function (p, i) { return { km: p.km, mid: p.mid, i: i }; }), k = Math.max(1, Math.min(4, Math.round(sec.km / 3)));
+    if (!parts.length) return [middle(sec.pts)];
+    return parts.sort(function (a, b) { return b.km - a.km; }).slice(0, k).sort(function (a, b) { return a.i - b.i; }).map(function (p) { return p.mid; });
+  }
+  /* Die Karte so stellen, dass der ganze Weg im Bild steht, mit Platz für das Fenster; Blickrichtung und Neigung bleiben */
   /* Die Karte rückt den Abschnitt in das freie Feld neben der Auskunft, am Bild gemessen (über Gelände und in geneigter Ansicht).
    * Hinaus so weit wie nötig, hinein höchstens anderthalb Stufen: ein kurzes Wegstück soll die Karte nicht weit hineinziehen. */
   function focusSection(pts) {
     if (!app.cam || !app.cam.frame || pts.length < 2) return;
     app.cam.frame(thin(pts, 90), { rect: app.cardFree, maxZoom: Math.min(15.5, Math.max(13.5, map.getZoom() + 1.5)) }, 1300);
   }
+  /* Antippen zeigt den ganzen Weg (trail). Reicht er über die Kacheln hinaus, welche die Karte geladen hat, steht die Hervorhebung des
+   * bekannten Stücks sofort; AlpiNav holt die fehlenden Kacheln und öffnet das Fenster, sobald der Weg ganz ist, spätestens nach
+   * TRAIL_WAIT ms mit dem, was bis dahin bekannt ist. */
+  var TRAIL_WAIT = 6000;
   function openSection(lngLat, tolM) {          // tolM: so weit darf der Weg vom Punkt weg sein (ohne: 14 Bildpunkte in der Mitte des Bilds)
     if (!usable() || !map.getLayer('trails-vt-casing') || raster()) return false;
-    var pieces = mapPieces(); if (!pieces.length) return false;
-    var g = graph(pieces), hit = nearest(g, lngLat.lng, lngLat.lat, tolM || Math.max(8, 14 * metersPerPixel(lngLat.lat)), { kinds: kindsOn() });
+    var mp = mapPieces(); if (!mp.pieces.length) return false;
+    var opts = { kinds: kindsOn() }, g = graph(mp.pieces), hit = nearest(g, lngLat.lng, lngLat.lat, tolM || Math.max(8, 14 * metersPerPixel(lngLat.lat)), opts);
     if (!hit) return false;
-    var sec = section(g, hit, { kinds: kindsOn() }), my = ++selSeq, at = { lng: hit.c[0], lat: hit.c[1] };
+    var sec = trail(g, hit, opts), my = ++selSeq, at = { lng: hit.c[0], lat: hit.c[1] };
+    if (!openEnds(g, sec, mp.z, opts).some(function (t) { return !mp.tiles[t[0] + '/' + t[1]]; })) { showTrail(sec, at, my); return true; }
+    sel = { sec: sec, at: at, m: null, info: null, busy: true };
+    showSel(sec.pts);
+    L.emit('trails', 'tracing', true);
+    var shown = false, show = function (s) { if (shown || my !== selSeq) return; shown = true; clearTimeout(timer); showTrail(s, at, my); };
+    var timer = setTimeout(function () { sec.partial = true; show(sec); }, TRAIL_WAIT);
+    completeTrail(g, hit, sec, mp, opts).then(show, function () { sec.partial = true; show(sec); });
+    return true;
+  }
+  function showTrail(sec, at, my) {
     var I = { sec: sec, at: at, m: null, ends: endNames(sec.pts), near: nearName(at.lng, at.lat), routes: null, osm: null, closures: null, photos: null, snow: null, state: {} };
     sel = { sec: sec, at: at, m: null, info: I };
     showSel(sec.pts);
-    var node = app.popNode('', sectionTitle(I), [], 'Abschnitt bis zur nächsten Verzweigung, Zeit ohne Pausen. ');
+    var node = app.popNode('', sectionTitle(I), [], (sec.partial || sec.cut ? 'Der Weg in dieser Kategorie, soweit er sich verfolgen liess (er geht weiter)' : 'Der ganze Weg in dieser Kategorie') +
+      ', an Verzweigungen geradeaus weiter. Zeit ohne Pausen. ');
     if (app.hintLink) node.querySelector('.src').appendChild(app.hintLink('wandern'));
     node.classList.add('pop-trail', 'tk-' + sec.kind);
     var kindBox = node.querySelector('.kind'), h4 = node.querySelector('h4'), dl = node.querySelector('dl'), extra = node.querySelector('.pop-extra'), acts = node.querySelector('.pop-actions');
@@ -13795,11 +13918,13 @@ window.ALPINAV_CONFIG = {
     });
     var pRoutes = Promise.resolve();
     if (!app.swisstopo || app.swisstopo()) {
-      // Name und Wanderrouten: Wanderland Schweiz in der Mitte des Abschnitts, eine Route folgt ihm ganz oder gar nicht
-      var mid = middle(sec.pts);
-      pRoutes = identify('ch.astra.wanderland', [mid], 22).then(function (res) { if (!live()) return; I.routes = routesOf(res).slice(0, 12); done('routes', true); }, function () { if (live()) done('routes', false); });
-      // Sperrungen und Umleitungen entlang des Abschnitts, ohne die Enden: dort beginnen die Nachbarwege
-      identify('ch.astra.wanderland-sperrungen_umleitungen', thin(trimLine(sec.pts, 0.04), 40), 22).then(function (res) {
+      // Wanderrouten von Wanderland Schweiz: je rund 3 km des Wegs eine Abfrage in der Mitte eines der längsten Stücke, also weit weg von
+      // den Verzweigungen (entlang der ganzen Linie kämen auch die Routen dazu, die den Weg nur kreuzen)
+      pRoutes = Promise.all(spotsOf(sec).map(function (c) { return identify('ch.astra.wanderland', [c], 22); })).then(function (all) {
+        if (!live()) return; I.routes = routesOf([].concat.apply([], all)).slice(0, 12); done('routes', true);
+      }, function () { if (live()) done('routes', false); });
+      // Sperrungen und Umleitungen entlang des Wegs, ohne die Enden: dort beginnen die Nachbarwege
+      identify('ch.astra.wanderland-sperrungen_umleitungen', thin(trimLine(sec.pts, 0.04), Math.max(40, Math.min(120, Math.round(sec.km * 8)))), 22).then(function (res) {
         if (!live()) return;
         I.closures = closuresOf(res);
         if (I.closures.length) setBox(box.closed, I.closures.some(function (c) { return c.closed; }) ? 'Sperrung gemeldet' : 'Umleitung gemeldet', closureLines(I.closures), 'warn');
@@ -13810,7 +13935,7 @@ window.ALPINAV_CONFIG = {
     // OpenStreetMap: Name, genaue Schwierigkeit, Sicherungen, Gefahrenstellen, Routen
     var pOsm = osmAlong(trimLine(sec.pts, 0.03)).then(function (els) { if (!live()) return; I.osm = osmFacts(els, sec.pts); done('osm', true); }, function () { if (live()) done('osm', false); });
     // Titel und Zeilen erst setzen, wenn beide Quellen für den Namen geantwortet haben: so wechselt der Titel nur einmal
-    var named = function () { if (!live()) return; facts(); setBox(box.hazard, 'Anforderungen und Gefahren', hazardLines(I)); setBox(box.routes, 'Wanderrouten über diesen Abschnitt', routeLines(I)); L.emit('trails', 'named', true); };
+    var named = function () { if (!live()) return; facts(); setBox(box.hazard, 'Anforderungen und Gefahren', hazardLines(I)); setBox(box.routes, 'Wanderrouten auf diesem Weg', routeLines(I)); L.emit('trails', 'named', true); };
     pRoutes.then(function () { return pOsm; }).then(named, named);
     photosNear(sec.pts).then(function (list) { if (!live()) return; I.photos = list; setBox(box.photos, 'Fotos', photoLines(list)); done('photos', true); }, function () { if (live()) done('photos', false); });
     return true;
@@ -14348,7 +14473,7 @@ window.ALPINAV_CONFIG = {
   api.reload = function () { return load(true); };
   api.showFerrata = showFerrata; api.findRoutes = findRoutes; api.showRoute = showRoute; api.hideRoute = hideRoute;
   api.openSection = openSection; api.planEnd = planEnd; api.clearPlan = clearPlan; api.reversePlan = reversePlan; api.computePlan = computePlan;
-  api.net = function () { var p = mapPieces(); return graph(p); };
+  api.net = function () { return graph(mapPieces().pieces); };
   return api;
 });
 </script>

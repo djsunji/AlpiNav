@@ -197,8 +197,8 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     let txt = await pop(page);
     console.log('        Abschnitt:', txt);
     console.log('        gemessen:', JSON.stringify(s.section));
-    check('Antippen zeigt den Abschnitt bis zur nächsten Verzweigung: Bergwanderweg, Länge wie nachgerechnet', s.section && s.section.kind === 'mountain_hiking' && Math.abs(s.section.km - kmB) < 0.02 &&
-      /^Bergwanderweg T\d/.test(txt || '') && txt.indexOf('Länge ' + T.kmText(s.section.km)) >= 0, [s.section, kmB, txt]);
+    check('Antippen zeigt den ganzen Weg: der Bergwanderweg endet an beiden Enden, wo die Kategorie wechselt; Länge wie nachgerechnet', s.section && s.section.kind === 'mountain_hiking' && Math.abs(s.section.km - kmB) < 0.02 &&
+      /^Bergwanderweg T\d/.test(txt || '') && txt.indexOf('Länge ' + T.kmText(s.section.km)) >= 0 && /Der ganze Weg in dieser Kategorie, an Verzweigungen geradeaus weiter\. Zeit ohne Pausen\./.test(txt), [s.section, kmB, txt]);
     const I = s.section.info;
     check('Der Titel ist der Name des Wegs aus OpenStreetMap, davor das Zeichen der Kategorie mit der Schwierigkeit, darunter der Verlauf und die Wanderrouten von Wanderland Schweiz',
       I.title === 'Firstweg' && /^Bergwanderweg T3 Firstweg Berghaus Bort – Testhütte First 1 Via Alpina 38 ViaBerna \(Schynige Platte - Grindelwald, First\) Länge /.test(txt),
@@ -209,14 +209,14 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Kopf und Kacheln: Zeichen weiss-rot-weiss, Schwierigkeit, Routen als Marken; sechs Kacheln mit Symbol, gleich darunter das Profil', head.sw === 'Zeichen weiss-rot-weiss' && head.sac === 'T3' &&
       head.chips === '1Via Alpina|38ViaBerna (Schynige Platte - Grindelwald, First)' && head.tiles === 'Länge*|Wanderzeit*|Aufstieg*|Abstieg*|Höchster Punkt*|Tiefster Punkt*' &&
       head.order === 'tstats-box|tprof|src|pop-extra', head);
-    check('Die Abfragen gehen an den richtigen Ort: Routen in der Mitte des Abschnitts, Sperrungen und OpenStreetMap entlang des Wegs ohne die Enden', log.trail && log.trail.routes && log.trail.routes.n === 1 &&
+    check('Die Abfragen gehen an den richtigen Ort: Routen an einer Stelle mitten auf dem Weg, Sperrungen und OpenStreetMap entlang des Wegs ohne die Enden', log.trail && log.trail.routes && log.trail.routes.n === 1 &&
       T.distToLine(log.trail.routes.mid, secB) < 3 && log.trail.closed.n >= 3 && T.distToLine(log.trail.closed.mid, secB) < 3 && /esriGeometryPolyline/.test(log.trail.closed.url) && /returnGeometry=false/.test(log.trail.closed.url) &&
       /way\(around:14,46\.6\d+,8\.05\d+/.test(log.trail.osm.query) && /rel\(bw\)\["route"~"\^\(hiking\|foot\)\$"\]/.test(log.trail.osm.query) && log.trail.commons.radius >= 400 && log.trail.commons.radius <= 2500 &&
       Math.abs(log.trail.commons.lat - 46.649) < 0.004 && /origin=\*/.test(log.trail.commons.url), log.trail);
     let bx = await boxes(page);
     console.log('        Kästen:', JSON.stringify(bx));
-    check('Wanderrouten über den Abschnitt: beide Routen von Wanderland mit Nummer, dazu die regionale Route aus OpenStreetMap, die doppelte nur einmal', bx.routes && !bx.routes.warn &&
-      /^Wanderrouten über diesen Abschnitt 1 Via Alpina zeigen 38 ViaBerna \(Schynige Platte - Grindelwald, First\) zeigen In OpenStreetMap ausserdem: Bärentrek \(regional\)\.$/.test(bx.routes.text) &&
+    check('Wanderrouten auf dem Weg: beide Routen von Wanderland mit Nummer, dazu die regionale Route aus OpenStreetMap, die doppelte nur einmal', bx.routes && !bx.routes.warn &&
+      /^Wanderrouten auf diesem Weg 1 Via Alpina zeigen 38 ViaBerna \(Schynige Platte - Grindelwald, First\) zeigen In OpenStreetMap ausserdem: Bärentrek \(regional\)\.$/.test(bx.routes.text) &&
       I.routes.map(r => r.id).join() === '1.01,38.15' && I.osm.routes.join() === 'Bärentrek,Via Alpina', [bx.routes, I.routes, I.osm]);
     check('Keine Sperrung gemeldet: das steht da, mit Quelle und Uhrzeit, ohne Warnfarbe', bx.closed && !bx.closed.warn && /^Keine Sperrung oder Umleitung gemeldet \(SchweizMobil und Kantone, Stand \d\d:\d\d Uhr\)\.$/.test(bx.closed.text) &&
       I.closures.length === 0, [bx.closed, I.closures]);
@@ -227,7 +227,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       I.snow === 0.42 && log.requests.openmeteo >= 1, [bx.season, sea, I.snow, m.max]);
     check('Anforderungen der Kategorie und was OpenStreetMap am Weg kennt: Sicherungen, Leiter, undeutliche Wegspur, Steinschlag; der kreuzende Weg zählt nicht', bx.hazard &&
       bx.hazard.text.indexOf('Anforderungen und Gefahren SAC-Wanderskala T3, anspruchsvolles Bergwandern (laut OpenStreetMap) ' + T.DEMANDS.mountain_hiking) === 0 &&
-      /Laut OpenStreetMap auf diesem Abschnitt: Sicherungen \(Ketten, Tritte\), Leiter, Wegspur stellenweise undeutlich, Steinschlag\.$/.test(bx.hazard.text) && !/Lawinenzug|gesperrt/.test(bx.hazard.text) &&
+      /Laut OpenStreetMap auf diesem Weg: Sicherungen \(Ketten, Tritte\), Leiter, Wegspur stellenweise undeutlich, Steinschlag\.$/.test(bx.hazard.text) && !/Lawinenzug|gesperrt/.test(bx.hazard.text) &&
       I.osm.name === 'Firstweg' && I.osm.sac.join() === '3,3', [bx.hazard, I.osm]);
     let fr = await frame(page, secB);          // gemessen, bevor die Auskunft für die Fotos gerollt wird
     const lazy = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tphotos img')).map(i => i.loading + ':' + (i.complete && i.naturalWidth > 0)).join());
@@ -291,7 +291,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const order = await page.evaluate(() => Array.from(document.querySelectorAll('.mapcard .tinfo')).filter(b => !b.hidden).map(b => b.getAttribute('data-box')).join());
     check('Nur der sichere Verweis ist ein Link, der andere fällt weg; die Sperrung steht vor Saison und Gefahren', cLinks.join() === 'https://example.org/sperrung-first-grat|_blank|noopener noreferrer' && order === 'closed,season,hazard', [cLinks, order]);
     check('Gefahren am Alpinwanderweg: zuerst die SAC-Stufe laut OpenStreetMap, dann die Anforderungen der Kategorie, schlecht sichtbare Wegspur, nur im Sommer', bx.hazard && bx.hazard.text.indexOf('Anforderungen und Gefahren SAC-Wanderskala T4, Alpinwandern (laut OpenStreetMap) ' + T.DEMANDS.alpine_hiking) === 0 &&
-      /Laut OpenStreetMap auf diesem Abschnitt: Wegspur schlecht sichtbar\. Laut OpenStreetMap nur im Sommer\.$/.test(bx.hazard.text) && ID.osm.seasonal === 'nur im Sommer', [bx.hazard, ID.osm]);
+      /Laut OpenStreetMap auf diesem Weg: Wegspur schlecht sichtbar\. Laut OpenStreetMap nur im Sommer\.$/.test(bx.hazard.text) && ID.osm.seasonal === 'nur im Sommer', [bx.hazard, ID.osm]);
     check('Ohne Route und ohne Foto bleiben diese Kästen weg', bx.routes === null && bx.photos === null && ID.photos.length === 0, [bx.routes, bx.photos, ID.photos]);
     fr = await frame(page, secD);
     console.log('        Bild vorher und nachher:', JSON.stringify(beforeD), JSON.stringify(fr));
@@ -343,6 +343,29 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     check('Ohne Bergwanderwege: nur gelbe Wege, über Waldspitz-Abzweig, länger', s.plan.res && s.plan.res.parts.map(x => x.kind).join() === 'hiking' && Math.abs(s.plan.res.km - kmACE) < 0.03, [s.plan.res, kmACE]);
     await page.click('label.hk-row:has(#trails-kind-mountain_hiking)');
     await until(page, () => { const p = window.AlpiTrails.state().plan; return !p.busy && (p.res || p.err); }, null, 30000);
+
+    // ---------- der ganze Weg: über Verzweigungen hinweg und über die geladenen Kacheln hinaus ----------
+    await page.evaluate(() => window.AlpiTrails.clearPlan());
+    const kmAC = T.lengthKm(VTW.TRAILS.A.coords) + T.lengthKm(VTW.TRAILS.C.coords), pA = [P.a2[0] + (P.j1[0] - P.a2[0]) * 0.6, P.a2[1] + (P.j1[1] - P.a2[1]) * 0.6];
+    await jump(page, { center: [8.0545, 46.6375], zoom: 16.8, pitch: 0, bearing: 0 });
+    // was die Karte selbst geladen hat, reicht nicht für den ganzen Weg
+    const seen0 = await page.evaluate(ll => { const T = window.AlpiTrails, g = T.net(), o = { kinds: T.state().kinds }, h = T.nearest(g, ll[0], ll[1], 30, o); return h ? T.trail(g, h, o).km : null; }, pA);
+    const vt0 = log.requests.vt || 0;
+    await clickAt(page, pA);
+    await until(page, () => { const s = window.AlpiTrails.state().section; return !!(s && s.m && s.info); }, null, 25000);
+    await framed(page);
+    s = await S(page);
+    txt = await pop(page);
+    const whole = await page.evaluate(() => { const f = window.AlpiNavApp.map.getSource('trails-sel').serialize().data.features; return f.length === 1 ? f[0].geometry.coordinates : null; });
+    const fw = await frame(page, [P.grindelwald, P.waldspitz]);
+    console.log('        ganzer Weg:', JSON.stringify({ seen0, km: s.section.km, kmAC, n: whole && whole.length, vt: (log.requests.vt || 0) - vt0 }));
+    check('Ein Stück Wanderweg angetippt, von dem die Karte nur einen Teil geladen hat: AlpiNav holt die Kacheln dahinter und zeigt den ganzen gelben Weg von Grindelwald über Bort und den Waldspitz-Abzweig bis Waldspitz',
+      seen0 !== null && seen0 < kmAC - 0.5 && s.section.kind === 'hiking' && Math.abs(s.section.km - kmAC) < 0.03 && whole && Math.abs(T.lengthKm(whole) - s.section.km) < 0.001 &&
+      txt.indexOf('Länge ' + T.kmText(s.section.km)) >= 0 && /Der ganze Weg in dieser Kategorie, an Verzweigungen geradeaus weiter/.test(txt), [seen0, s.section && s.section.km, kmAC, txt.slice(0, 200)]);
+    check('Die Karte zeigt danach den ganzen Weg neben der Auskunft', !fw.framing && fw.card && fw.x0 > fw.left + 20 && fw.x1 < fw.card.l - 10 && fw.y0 > 60 && fw.y1 < fw.h - 50, fw);
+    await shot(page, 'f3-ganzer-weg');
+    await page.evaluate(() => window.AlpiNavApp.closePopup());
+    await still(page);
 
     // ---------- Hütten ----------
     await page.evaluate(() => window.AlpiTrails.clearPlan());

@@ -69,6 +69,55 @@ t('Ein anderer Weg derselben Kategorie, der weitergeht, verlängert den Abschnit
   near(e.km, km(TR.E.coords), 0.003, 'E von J2 bis First');
 });
 
+const ALL = { kinds: ['hiking', 'mountain_hiking', 'alpine_hiking'] };
+const mix = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+
+t('Der ganze Weg: an Verzweigungen geradeaus weiter, solange die Kategorie bleibt; von beiden Enden aus derselbe', () => {
+  [14, 13, 12].forEach(z => {
+    const { g } = netAt(z), at = p => T.nearest(g, p[0], p[1], 40, ALL);
+    const a = T.trail(g, at(mix(P.grindelwald, P.a1, 0.5)), ALL), c = T.trail(g, at(mix(P.j2, P.waldspitz, 0.5)), ALL);
+    assert.strictEqual(a.kind, 'hiking');
+    near(a.km, km(TR.A.coords) + km(TR.C.coords), 0.006, 'z' + z + ' A über Bort und den Waldspitz-Abzweig bis Waldspitz');
+    near(c.km, a.km, 0.001, 'z' + z + ' von Waldspitz aus derselbe Weg');
+    const ends = [a.pts[0], a.pts[a.pts.length - 1]].map(p => Math.min(km([p, P.grindelwald]), km([p, P.waldspitz])));
+    assert.ok(ends.every(d => d < 0.01), 'z' + z + ' Enden in Grindelwald und Waldspitz: ' + ends);
+    assert.ok(!a.cut && T.openEnds(g, a, z, ALL).length === 0, 'z' + z + ' ganz, ohne offene Enden');
+    near(a.parts.reduce((s, p) => s + p.km, 0), a.km, 0.001, 'z' + z + ' Stücke');
+  });
+});
+
+t('Wo ein anderer Weg gerade durchläuft oder die Kategorie wechselt, endet der Weg', () => {
+  [14, 13].forEach(z => {
+    const { g } = netAt(z), tr = p => T.trail(g, T.nearest(g, p[0], p[1], 40, ALL), ALL);
+    near(tr(mix(P.b1, P.b2, 0.5)).km, km(TR.B.coords), 0.003, 'z' + z + ' B: rot zwischen Gelb und Blau');
+    near(tr(mix(P.d1, P.grat, 0.5)).km, km(TR.D.coords), 0.003, 'z' + z + ' D: blau bis zum Grat');
+    near(tr(P.e1).km, km(TR.E.coords), 0.003, 'z' + z + ' E: an J2 läuft C gerade durch, an der First beginnen Rot und Blau');
+    near(tr(mix(P.f0, P.fEnd, 0.4)).km, km(TR.F.coords), 0.003, 'z' + z + ' F: mündet in A, das dort gerade durchläuft');
+    near(tr(mix(P.g0, P.c1, 0.5)).km, km(TR.G.coords), 0.003, 'z' + z + ' G: kreuzt C und geht selbst geradeaus weiter');
+  });
+});
+
+t('Ein Rundweg endet, wo er sich schliesst; ein zu langer Weg wird gekürzt und so markiert', () => {
+  const o = [8.1, 46.7], d = 0.004, ring = [o, [o[0] + d, o[1]], [o[0] + d, o[1] + d], [o[0], o[1] + 1.5 * d]];
+  const g = T.graph([{ coords: [ring[0], ring[1], ring[2]], kind: 'hiking' }, { coords: [ring[2], ring[3], ring[0]], kind: 'hiking' }]);
+  const r = T.trail(g, T.nearest(g, ring[1][0], ring[1][1] + 0.001, 30));
+  near(r.km, km(ring.concat([ring[0]])), 0.001, 'einmal rundherum');
+  assert.ok(!r.cut, 'nicht gekürzt');
+  const { g: g2 } = netAt(14), s = T.trail(g2, T.nearest(g2, ...mix(P.grindelwald, P.a1, 0.5), 40, ALL), Object.assign({ maxKm: 2 }, ALL));
+  assert.ok(s.cut && s.km <= 2 + 1e-9 && s.km > 1, JSON.stringify({ km: s.km, cut: s.cut }));
+});
+
+t('Offene Enden: hört der Weg an einer Kachelgrenze auf, hinter der die Kachel fehlt, nennt openEnds die Kacheln dort', () => {
+  const z = 14, box = [P.j1[0] - 0.0005, P.j1[1] - 0.0005, P.j1[0] + 0.0005, P.j1[1] + 0.0005], loaded = {};
+  T.tilesFor(box, z).forEach(x => { loaded[x[1] + '/' + x[2]] = true; });
+  const part = netAt(z, box), s = T.trail(part.g, T.nearest(part.g, ...mix(P.j1, P.a2, 0.05), 40, ALL), ALL);
+  const open = T.openEnds(part.g, s, z, ALL), miss = open.filter(x => !loaded[x[0] + '/' + x[1]]);
+  assert.ok(s.km < km(TR.A.coords) + km(TR.C.coords) - 1 && miss.length >= 2, JSON.stringify({ km: s.km, open, loaded }));
+  const full = netAt(z), f = T.trail(full.g, T.nearest(full.g, ...mix(P.j1, P.a2, 0.05), 40, ALL), ALL);
+  near(f.km, km(TR.A.coords) + km(TR.C.coords), 0.006, 'mit allen Kacheln der ganze Weg');
+  assert.strictEqual(T.openEnds(full.g, f, z, ALL).length, 0);
+});
+
 t('Kürzester Weg: über die Kategorien, die erlaubt sind; Teile nach Kategorie', () => {
   [14, 13, 12].forEach(z => {
     const { g } = netAt(z);
