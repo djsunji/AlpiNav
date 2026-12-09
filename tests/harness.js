@@ -23,7 +23,8 @@ const TILE_WHITE = fs.readFileSync(path.join(__dirname, 'tile_white.png'));
 
 async function open(opts = {}) {
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-  const browser = await chromium.launch({
+  // opts.browser: ein schon offener Browser (zweite Seite in eigenem Kontext, etwa für den Live-Standort: wer teilt und wer zusieht)
+  const browser = opts.browser || await chromium.launch({
     executablePath: CHROME, headless: true,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl',
       '--allow-file-access-from-files'].concat(proxy ? ['--proxy-server=' + proxy] : [])
@@ -161,7 +162,10 @@ async function open(opts = {}) {
   const file = opts.file || (process.env.ALPINAV_FILE ? path.resolve(ROOT, process.env.ALPINAV_FILE) : path.join(ROOT, 'src', 'index.html'));
   await page.goto(opts.url ? opts.url + (opts.hash || '') : 'file://' + file + (opts.hash || ''));
   await page.waitForFunction(() => window.AlpiNavApp && window.AlpiNavApp.map, null, { timeout: 30000 });
-  await page.waitForFunction(() => window.AlpiNavApp.map.loaded() && document.getElementById('splash').hidden, null, { timeout: 90000 }).catch(() => log.errors.push('TIMEOUT map.loaded'));
+  // opts.ready 'app': nur warten, bis die App steht, nicht bis alle Kacheln da sind (für Seiten, die gleich nah und schräg heranfliegen:
+  // das zeichnet der Software-Renderer hier mit kaum einem Bild pro Sekunde)
+  if (opts.ready === 'app') await page.waitForFunction(() => document.getElementById('splash').hidden, null, { timeout: 90000 }).catch(() => log.errors.push('TIMEOUT splash'));
+  else await page.waitForFunction(() => window.AlpiNavApp.map.loaded() && document.getElementById('splash').hidden, null, { timeout: 90000 }).catch(() => log.errors.push('TIMEOUT map.loaded'));
   return { browser, context, page, log };
 }
 
@@ -575,7 +579,10 @@ async function mockWeather(context, opts, count, log) {
  * state.offline = true lässt alle Anfragen ins Leere laufen. */
 const FIREBASE = { apiKey: 'nur-fuer-tests-kein-echter-schluessel-01', projectId: 'alpinav-test' };          // erfunden, bewusst nicht in der Form eines echten Schlüssels
 async function mockFirebase(context, opts, count) {
-  const state = { users: {}, refresh: {}, ids: {}, docs: {}, mails: [], calls: [], offline: false, firestore: opts.firestore || 'ok', seq: 0 };
+  // opts.firebaseState: derselbe Zustand wie in einer anderen Seite (gleiches Firebase-Projekt). shares: Live-Standorte, clock: Zeit des Servers
+  // gegenüber Date.now() in ms, shareRules: 'neu' (Regeln mit dem Live-Standort) oder 'alt' (ohne: jeder Zugriff auf shares scheitert)
+  const state = opts.firebaseState || { users: {}, refresh: {}, ids: {}, docs: {}, mails: [], calls: [], offline: false, firestore: opts.firestore || 'ok', seq: 0,
+    shares: {}, shareLog: [], clock: 0, shareRules: opts.shareRules || 'neu' };
   const head = { 'access-control-allow-origin': '*' };
   const json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', headers: head, body: JSON.stringify(body) });
   const err = (route, status, message, st) => json(route, status, { error: { code: status, message, status: st || 'INVALID_ARGUMENT' } });
@@ -625,6 +632,8 @@ async function mockFirebase(context, opts, count) {
     count('firestore');
     if (state.offline) return route.abort('failed');
     const req = route.request(), url = new URL(req.url()), method = req.method();
+    const sh = decodeURIComponent(url.pathname).match(/^\/v1\/projects\/([^/]+)\/databases\/\(default\)\/documents\/shares(?:\/([^/]+))?$/);
+    if (sh) return shareRoute(route, req, url, method, sh);
     const m = decodeURIComponent(url.pathname).match(/^\/v1\/projects\/([^/]+)\/databases\/\(default\)\/documents\/users\/([^/]+)\/routes(?:\/([^/]+))?$/);
     state.calls.push('fs:' + method);
     if (!m || m[1] !== FIREBASE.projectId) return err(route, 404, 'Project not found.', 'NOT_FOUND');
@@ -649,7 +658,60 @@ async function mockFirebase(context, opts, count) {
     if (method === 'DELETE' && m[3]) { delete col[m[3]]; return json(route, 200, {}); }
     return err(route, 400, 'Bad request.');
   });
+  /* Live-Standort: shares/{id}, mit den Regeln aus account.js (RULES) nachgebaut. Lesen geht ohne Anmeldung, aber nur einzelne Einträge,
+   * deren Ende (until) noch nicht erreicht ist. Fehlt der Eintrag, sagen die Regeln nein (403), wie bei Firestore. */
+  const SHARE_KEYS = ['v', 'owner', 'name', 'lat', 'lon', 'acc', 'alt', 'at', 'seen', 'until'];
+  const tsOf = f => (f && typeof f.timestampValue === 'string' ? Date.parse(f.timestampValue) : NaN);
+  const validShare = (d, uid) => Object.keys(d).every(k => SHARE_KEYS.indexOf(k) >= 0) && d.owner && d.owner.stringValue === uid
+    && d.name && typeof d.name.stringValue === 'string' && d.name.stringValue.length <= 40 && isFinite(tsOf(d.until));
+  function shareRoute(route, req, url, method, sh) {
+    const id = sh[2] || url.searchParams.get('documentId') || '', now = Date.now() + state.clock;
+    const tok = (req.headers()['authorization'] || '').replace(/^Bearer /, ''), uid = tok ? state.ids[tok] : null;
+    const mask = url.searchParams.getAll('updateMask.fieldPaths');
+    state.shareLog.push({ method, id, auth: !!uid, mask, at: now });
+    if (sh[1] !== FIREBASE.projectId) return err(route, 404, 'Project not found.', 'NOT_FOUND');
+    if (url.searchParams.has('key') && url.searchParams.get('key') !== FIREBASE.apiKey) return err(route, 400, 'API key not valid. Please pass a valid API key.');
+    if (state.firestore === 'missing') return err(route, 404, 'The database (default) does not exist for project ' + sh[1] + '.', 'NOT_FOUND');
+    if (tok && !uid) return err(route, 401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
+    const deny = () => err(route, 403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED');
+    if (state.shareRules !== 'neu' || state.firestore === 'denied') return deny();
+    const doc = state.shares[id], name = `projects/${sh[1]}/databases/(default)/documents/shares/${id}`;
+    const out = d => ({ name, fields: d.fields, createTime: d.created, updateTime: d.updated });
+    let body = {}; try { body = JSON.parse(req.postData() || '{}'); } catch (e) { body = {}; }
+    if (method === 'GET' && sh[2]) return doc && tsOf(doc.fields.until) > now ? json(route, 200, out(doc)) : deny();
+    if (method === 'GET') return deny();          // auflisten lassen die Regeln nicht zu
+    if (method === 'POST' && !sh[2]) {
+      if (!/^[A-Za-z0-9_-]{20,40}$/.test(id) || !body.fields) return err(route, 400, 'Invalid document id or payload.');
+      const until = tsOf(body.fields.until);
+      if (!uid || !validShare(body.fields, uid) || !(until > now) || !(until < now + 725 * 60000)) return deny();
+      if (doc) return err(route, 409, 'Document already exists: ' + name, 'ALREADY_EXISTS');
+      const t = new Date(now).toISOString();
+      state.shares[id] = { fields: body.fields, created: t, updated: t };
+      return json(route, 200, out(state.shares[id]));
+    }
+    if (method === 'PATCH' && sh[2]) {
+      if (!body.fields) return err(route, 400, 'Invalid JSON payload received.');
+      if (!uid || !doc) return deny();          // ohne Eintrag wäre es ein Anlegen, und dafür fehlen die Felder
+      const merged = Object.assign({}, doc.fields);
+      (mask.length ? mask : Object.keys(body.fields)).forEach(k => { if (k in body.fields) merged[k] = body.fields[k]; else delete merged[k]; });
+      if (doc.fields.owner.stringValue !== uid || !(tsOf(doc.fields.until) > now) || !validShare(merged, uid) || tsOf(merged.until) !== tsOf(doc.fields.until)) return deny();
+      doc.fields = merged; doc.updated = new Date(now).toISOString();
+      return json(route, 200, out(doc));
+    }
+    if (method === 'DELETE' && sh[2]) {
+      if (!uid || !doc || doc.fields.owner.stringValue !== uid) return deny();
+      delete state.shares[id];
+      return json(route, 200, {});
+    }
+    return err(route, 400, 'Bad request.');
+  }
   // Kurzformen für die Tests
+  state.share = id => {
+    const d = state.shares[id]; if (!d) return null;
+    const o = {};
+    Object.keys(d.fields).forEach(k => { const f = d.fields[k]; o[k] = 'timestampValue' in f ? Date.parse(f.timestampValue) : 'stringValue' in f ? f.stringValue : 'integerValue' in f ? +f.integerValue : +f.doubleValue; });
+    return o;
+  };
   state.routesOf = emailAddr => { const u = state.users[String(emailAddr).toLowerCase()]; const col = u ? (state.docs[u.uid] || {}) : {}; return Object.keys(col).map(id => Object.assign({ id }, JSON.parse(col[id].json.stringValue), { updated: +col[id].updated.integerValue })); };
   state.put = (emailAddr, route) => { const u = state.users[String(emailAddr).toLowerCase()]; (state.docs[u.uid] = state.docs[u.uid] || {})[route.id] = { name: { stringValue: route.name }, updated: { integerValue: String(route.updated) }, json: { stringValue: JSON.stringify(route) } }; };
   state.drop = (emailAddr, id) => { const u = state.users[String(emailAddr).toLowerCase()]; if (u && state.docs[u.uid]) delete state.docs[u.uid][id]; };

@@ -178,6 +178,20 @@
       throw fail('store', storeText(r));
     });
   }
+  /* Ein Aufruf der Datenbank mit der Anmeldung dieses Kontos, für andere Teile der App (Live-Standort, share.js).
+   * path: der Teil nach documents/. Fehler tragen kind und, bei einer Antwort, status. */
+  function fsRequest(method, path, body, retried) {
+    if (!session || !cfg) return Promise.reject(fail('signedout', 'Nicht angemeldet.'));
+    return token(retried).then(function (t) {
+      var head = { Authorization: 'Bearer ' + t };
+      if (body) head['Content-Type'] = 'application/json';
+      return request(FS + encodeURIComponent(cfg.projectId) + '/databases/(default)/documents/' + path, { method: method, headers: head, body: body ? JSON.stringify(body) : undefined });
+    }).then(function (r) {
+      if (r.ok) return r.body;
+      if (r.status === 401 && !retried) return fsRequest(method, path, body, true);
+      var e = fail('store', storeText(r)); e.status = r.status; throw e;
+    });
+  }
   function firebaseBackend(s) {
     return { kind: 'firebase', uid: s.uid, where: 'in deinem Konto', tag: 'Konto',
       list: function () {
@@ -550,8 +564,23 @@
     return box;
   }
   /* Sicherheitsregeln für Firestore: jede Person liest und schreibt nur unter ihrer eigenen Kennung */
+  /* Regeln: eigene Routen nur für die eigene Person; ein geteilter Live-Standort (shares/{Kennung}) ist ohne Anmeldung lesbar, aber nur
+   * einzeln mit seiner Kennung und nur bis zu seinem Ende; schreiben darf ihn nur, wer ihn angelegt hat, mit einem Ende in höchstens 12 Stunden */
   var RULES = ["rules_version = '2';", 'service cloud.firestore {', '  match /databases/{database}/documents {', '    match /users/{uid}/{document=**} {',
-    '      allow read, write: if request.auth != null && request.auth.uid == uid;', '    }', '  }', '}'].join('\n');
+    '      allow read, write: if request.auth != null && request.auth.uid == uid;', '    }',
+    '    match /shares/{id} {',
+    '      function valid(d) {',
+    "        return d.keys().hasOnly(['v', 'owner', 'name', 'lat', 'lon', 'acc', 'alt', 'at', 'seen', 'until'])",
+    '          && d.owner == request.auth.uid && d.name is string && d.name.size() <= 40 && d.until is timestamp;',
+    '      }',
+    '      allow get: if resource.data.until > request.time;',
+    '      allow create: if request.auth != null && valid(request.resource.data) && request.resource.data.until > request.time',
+    "        && request.resource.data.until < request.time + duration.value(725, 'm');",
+    '      allow update: if request.auth != null && resource.data.owner == request.auth.uid && resource.data.until > request.time',
+    '        && valid(request.resource.data) && request.resource.data.until == resource.data.until;',
+    '      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;',
+    '    }',
+    '  }', '}'].join('\n');
   function setupBox() {
     var key = el('input', { type: 'text', name: 'apiKey', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '100', placeholder: 'AIza…' });
     var pid = el('input', { type: 'text', name: 'projectId', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '30', placeholder: 'mein-projekt-12345' });
@@ -560,7 +589,7 @@
         el('li', null, ['In der ', el('a', { href: 'https://console.firebase.google.com/', target: '_blank', rel: 'noopener', text: 'Firebase-Konsole' }), ' ein Projekt anlegen. Der kostenlose Tarif genügt, Google Analytics braucht es nicht.']),
         el('li', { text: 'Unter «Authentication» (im Bereich «Security») im Register «Sign-in method» den Anbieter «Email/Password» einschalten und speichern.' }),
         el('li', { text: 'Unter «Firestore» (im Bereich «Databases & Storage») eine Datenbank erstellen: Standort in Europa, zum Beispiel europe-west6 (Zürich), und «Production mode».' }),
-        el('li', null, ['Im Register «Rules» der Datenbank diese Regeln einsetzen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen.',
+        el('li', null, ['Im Register «Rules» der Datenbank diese Regeln einsetzen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen, und ein geteilter Live-Standort ist nur über seinen Link lesbar, solange die Freigabe läuft.',
           el('pre', { class: 'rules', id: 'acct-rules', tabindex: '0', text: RULES }),
           el('button', { class: 'btn', type: 'button', id: 'acct-rules-copy', text: 'Regeln kopieren', onclick: function () {
             L.copyText(RULES).then(function (ok) { say(ok ? 'good' : 'warn', ok ? 'Die Regeln sind in der Zwischenablage.' : 'Kopieren ist hier nicht möglich. Markiere die Regeln von Hand.'); });
@@ -661,6 +690,9 @@
     tag: function () { return remote ? remote.tag : 'Konto'; },
     status: function () { return { kind: status.kind, text: status.text, at: status.at }; },
     routes: { list: listRoutes, save: saveRoute, remove: removeRoute },
-    sync: sync, signIn: signIn, signOut: signOut, resetPassword: resetPassword, backupText: backupText, restore: restore
+    sync: sync, signIn: signIn, signOut: signOut, resetPassword: resetPassword, backupText: backupText, restore: restore,
+    /* für den Live-Standort (share.js): Projekt, Schlüssel und Person dieses Kontos, und ein angemeldeter Aufruf der Datenbank */
+    firebase: function () { return cfg && session ? { projectId: cfg.projectId, apiKey: cfg.apiKey, uid: session.uid } : null; },
+    fsRequest: fsRequest
   };
 })();

@@ -1877,3 +1877,80 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
 .mm-types { gap: 10px 8px; }
 .mm-type .mm-name { font-size: 12px; }
 @media (max-width: 760px) { .mapmenu { width: auto; } .mm-tile .mm-ic { max-width: none; } }
+
+/* ---------- Live-Standort teilen (Reiter «Wandern») und ansehen (Leiste oben, Punkt auf der Karte) ---------- */
+:root { --live: #d81b60; --live-ring: rgba(216, 27, 96, .38); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --live: #ff6f9c; } }
+:root[data-theme="dark"] { --live: #ff6f9c; }
+.share-intro { margin: 0 0 10px; color: var(--ink-2); line-height: 1.45; }
+.share-need { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.share-need .btn { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+.share-form .fields input { width: 168px; text-align: left; font-family: var(--f-body); font-size: 13.5px; font-weight: 400; }
+.share-privacy { margin-top: 12px; line-height: 1.45; }
+.share-privacy ul { display: grid; gap: 5px; margin: 6px 0 6px; padding-left: 18px; }
+.share-privacy .hint-link { font-size: 12px; }
+.share-ok { margin-top: 8px; }
+.share-ok label span, .share-active .checks label span { line-height: 1.35; }
+.share-form .row .btn, .share-active .row .btn { flex: 1 1 auto; }
+.share-state { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; }
+.share-sub { margin: 4px 0 0 17px; line-height: 1.4; }
+.share-sub.bad { color: var(--bad); font-weight: 600; }
+.share-link { margin-top: 10px; }
+.share-link input {
+  width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-2);
+  font: 12px var(--f-mono); color: var(--ink-2); text-overflow: ellipsis;
+}
+.share-active .checks { margin-top: 8px; }
+.share-active > p.small.muted:last-child { margin: 10px 0 0; line-height: 1.4; }
+.share-msg { margin: 8px 0 0; font-weight: 600; line-height: 1.4; }
+.share-msg:empty { display: none; }
+.share-msg.good { color: var(--good); }
+.share-msg.warn { color: var(--warn); }
+.share-msg.bad { color: var(--bad); }
+.sec-x .wx-flag.live { background: color-mix(in srgb, var(--live) 14%, var(--paper)); color: var(--live); }
+
+.lv-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); }
+.lv-dot.on { background: var(--live); animation: lv-ping 1.8s ease-out infinite; }
+.lv-dot.wait { animation: gps-pulse 1.4s ease-in-out infinite; }
+.lv-dot.stale { background: var(--warn); }
+.lv-dot.bad { background: var(--bad); }
+.sec-x .wx-flag .lv-dot { width: 7px; height: 7px; }
+@keyframes lv-ping { 0% { box-shadow: 0 0 0 0 var(--live-ring); } 70%, 100% { box-shadow: 0 0 0 7px rgba(216, 27, 96, 0); } }
+
+.live-view {
+  position: absolute; z-index: 9; top: 68px; left: calc(var(--left) + (100% - var(--left)) / 2); transform: translateX(-50%);
+  width: max-content; max-width: min(520px, calc(100% - var(--left) - 24px));
+  display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 13px; border-radius: 18px; border-left: 4px solid var(--live);
+  background: var(--glass-strong); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow);
+  color: var(--ink); font-size: 13px;
+}
+.live-view .lv-text { display: grid; min-width: 0; line-height: 1.3; }
+.live-view .lv-text strong { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-view .lv-line { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.live-view .btn.small-btn { flex: none; }
+.live-view #lv-follow[aria-pressed="true"] { background: var(--live); color: #fff; }
+.lv-x { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-3); font: 20px/1 var(--f-start); cursor: pointer; }
+.lv-x:hover { background: var(--paper-2); color: var(--ink); }
+.live-view:not([hidden]) ~ .notice { margin-top: 62px; }
+body.flying .live-view { display: none !important; }
+@media (min-width: 761px) { .mapcard ~ .live-view { left: calc(var(--left) + (100% - var(--left) - 400px) / 2); max-width: min(520px, calc(100% - var(--left) - 424px)); } }
+@media (min-width: 761px) and (max-width: 1280px) {
+  .panel:not(.closed) ~ .mapcard ~ .live-view { left: calc(var(--left) + (100% - var(--left)) / 2); max-width: min(520px, calc(100% - var(--left) - 24px)); }
+}
+@media (max-width: 760px) {
+  .live-view { top: calc(var(--top-h) + 52px); left: var(--gap); right: 64px; transform: none; width: auto; max-width: none; }
+  .live-view:not([hidden]) ~ .notice { margin-top: 66px; }
+}
+
+.lv-marker { width: 24px; height: 24px; cursor: pointer; }          /* steht absolut (maplibregl-marker) und ist so der Bezug für Punkt, Ring und Namen */
+.lv-marker .lv-core { position: absolute; inset: 3px; border-radius: 50%; background: #d81b60; border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
+.lv-marker .lv-pulse { position: absolute; inset: 0; border-radius: 50%; background: rgba(216, 27, 96, .38); animation: lv-pulse 2s ease-out infinite; }
+.lv-marker .lv-name {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 5px; max-width: 180px; padding: 2px 9px; border-radius: 999px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(255, 255, 255, .96); color: #14202b;
+  font: 750 12px/1.35 var(--f-start); box-shadow: 0 1px 5px rgba(0, 0, 0, .3); pointer-events: none;
+}
+.lv-marker.old .lv-core { background: #7d8a96; }
+.lv-marker.old .lv-pulse { display: none; }
+@keyframes lv-pulse { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(3.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lv-dot.on, .lv-dot.wait, .lv-marker .lv-pulse { animation: none; } }

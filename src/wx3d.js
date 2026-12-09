@@ -101,7 +101,7 @@
       var lo = NaN, mi = NaN, hi = NaN, b = NaN, r = NaN, s = NaN, z = NaN;
       if (has) { lo = num(data.low[k][hour]); mi = num(data.mid[k][hour]); hi = num(data.high[k][hour]); b = num(data.base[k][hour]); r = num(data.rain[k][hour]); s = num(data.snow[k][hour]); z = num(data.zero[k][hour]); }
       f.low[k] = rim * clamp(isFinite(lo) ? lo : 0, 0, 1); f.mid[k] = rim * clamp(isFinite(mi) ? mi : 0, 0, 1); f.high[k] = rim * clamp(isFinite(hi) ? hi : 0, 0, 1);
-      f.rain[k] = rim * (isFinite(r) && r > 0 ? r : 0); f.snowShare[k] = isFinite(r) && r > 0.02 && isFinite(s) ? clamp(s / r, 0, 1) : 0;
+      f.rain[k] = rim * (isFinite(r) && r > 0 ? r : 0); f.snowShare[k] = isFinite(r) && r > 0.02 && isFinite(s) ? clamp(s / (0.7 * r), 0, 1) : 0;          // Schnee in cm, 0,7 cm je mm Wasser
       f.zero[k] = isFinite(z) ? z : 2500;
       var known = isFinite(b) && b < 20000;
       // die Untergrenze gehört zur tiefsten Schicht, die es gibt
@@ -235,32 +235,45 @@
     var nx = GRID.nx, ny = GRID.ny, i = clamp(Math.floor(x), 0, nx - 2), j = clamp(Math.floor(y), 0, ny - 2), u = clamp(x - i, 0, 1), v = clamp(y - j, 0, 1), k = j * nx + i;
     return (a[k] * (1 - u) + a[k + 1] * u) * (1 - v) + (a[k + nx] * (1 - u) + a[k + nx + 1] * u) * v;
   }
-  /* Niederschlag: je Rasterfeld einige senkrechte Schleier in zufälliger Richtung, von der Wolke bis unter das Gelände */
+  /* Niederschlag: weiche Vorhänge unter der Wolke, so wie man Regen von weitem sieht. Je Rasterfeld zwei bis vier Schäfte an
+   * zufälligen Orten, jeder aus drei senkrechten Flächen im Winkel von 60 Grad: so ist er von jeder Seite gleich breit und nie nur ein
+   * Strich. Quer läuft die Deckkraft weich aus, der Höhe nach ist der Vorhang gleich unter der Wolke am dichtesten und wird gegen den
+   * Boden lichter; der Wind trägt das untere Ende mit. Unter der Nullgradgrenze Regen in Blaugrau, darüber Schnee in Weiss. */
+  var SHAFT = [[-1, 0], [-0.55, 0.6], [0, 1], [0.55, 0.6], [1, 0]], RAIN_SHAFT = [84, 106, 140], SNOW_SHAFT = [208, 218, 240];
   function rainMeshes(f) {
-    var b = M.builder(2, [0.42, 0, 0, 0]), nx = GRID.nx, ny = GRID.ny, any = false;
-    var dx = (GRID.x1 - GRID.x0) / (nx - 1), dy = (GRID.y1 - GRID.y0) / (ny - 1);
+    var b = M.builder(2, [0.55, 0, 0, 0]), nx = GRID.nx, ny = GRID.ny, any = false, wk = windKt();
+    var dx = (GRID.x1 - GRID.x0) / (nx - 1), dy = (GRID.y1 - GRID.y0) / (ny - 1), cell = Math.min(dx * KX, dy * KY);
+    var wkt = Math.sqrt(wk[0] * wk[0] + wk[1] * wk[1]), wdir = wkt > 0 ? [wk[0] / wkt, wk[1] / wkt] : [0, 0];
     for (var j = 0; j < ny - 1; j++) for (var i = 0; i < nx - 1; i++) {
       var k = j * nx + i, most = Math.max(f.rain[k], f.rain[k + 1], f.rain[k + nx], f.rain[k + nx + 1]);
       if (most < 0.1) continue;
-      var count = most > 2 ? 6 : most > 0.6 ? 5 : 4;
+      var count = most > 2 ? 4 : most > 0.6 ? 3 : 2;
       for (var q = 0; q < count; q++) {
-        var seed = k * 7 + q, cx = i + 0.1 + 0.8 * rnd(seed), cy = j + 0.1 + 0.8 * rnd(seed + 0.5), ang = rnd(seed + 0.25) * Math.PI, half = 0.34 + 0.22 * rnd(seed + 0.75);
-        var ux = Math.cos(ang) * half, uy = Math.sin(ang) * half * (dx * KX) / (dy * KY), mm = at(f.rain, cx, cy);
+        var seed = k * 7 + q, cx = i + 0.1 + 0.8 * rnd(seed), cy = j + 0.1 + 0.8 * rnd(seed + 0.5), mm = at(f.rain, cx, cy);
         if (mm < 0.08) continue;
+        var half = cell * (0.15 + 0.13 * rnd(seed + 0.75)) * (mm > 1 ? 1.2 : 1);          // halbe Breite in km
         var top = at(f.low, cx, cy) > 0.15 ? at(f.lowAlt, cx, cy) + 150 : at(f.midAlt, cx, cy), zero = at(f.zero, cx, cy), snowy = at(f.snowShare, cx, cy);
         top = clamp(top, 900, 6500);
-        var alpha = clamp(0.16 + 0.2 * Math.sqrt(mm), 0, 0.62), rows = [[-200, RAIN]];
-        if (zero <= 350 || snowy > 0.85) rows = [[-200, SNOW], [top, SNOW]];
-        else if (zero < top - 250) rows.push([zero - 130, RAIN], [zero + 130, SNOW], [top, SNOW]);
-        else rows.push([top, RAIN]);
-        var cols = [[-1, 0], [0, 1], [1, 0]], len = half * dx * KX * 1000, first = -1;
-        b.room(cols.length * rows.length);
-        for (var c = 0; c < cols.length; c++) {
-          var lon = GRID.x0 + (cx + ux * cols[c][0]) * dx, lat = GRID.y0 + (cy + uy * cols[c][0]) * dy;
-          for (var r = 0; r < rows.length; r++) {
-            var id = b.v(lon, lat, rows[r][0], seed * 913 + (cols[c][0] + 1) * len, clamp((rows[r][0] + 200) / (top + 200), 0, 1), [rows[r][1][0], rows[r][1][1], rows[r][1][2], alpha * cols[c][1]]);
-            if (first < 0) first = id;
-            if (c > 0 && r > 0) b.quad(id - rows.length - 1, id - 1, id - rows.length, id);
+        var allSnow = zero <= 350 || snowy > 0.85, a0 = clamp(0.08 + 0.16 * Math.sqrt(mm), 0.1, 0.44) * (allSnow ? 0.9 : 1);
+        // so weit trägt der Wind das untere Ende auf dem Weg von der Wolke zum Boden (Schnee fällt langsamer), höchstens gut die halbe Breite
+        var lean = Math.min(wkt * 0.5144 * (top + 200) / (allSnow ? 1.3 : 5.5) * 0.45 / 1000, half * 0.7);
+        var prof = [[-200, 0.55], [top * 0.45, 0.85], [top * 0.8, 1], [top, 0]], alts = prof.map(function (r) { return r[0]; });
+        var band = !allSnow && zero > 0 && zero < top - 250;          // Regen unten, Schnee oben: weicher Übergang an der Nullgradgrenze
+        if (band) alts.push(zero - 120, zero + 120);
+        alts.sort(function (x, y) { return x - y; });
+        var rows = [];
+        alts.forEach(function (alt) { if (!rows.length || alt - rows[rows.length - 1][0] > 40) rows.push([alt, profAt(prof, alt)]); });
+        var rot = rnd(seed + 0.25) * Math.PI / 3, lon0 = GRID.x0 + cx * dx, lat0 = GRID.y0 + cy * dy;
+        b.room(3 * SHAFT.length * rows.length);
+        for (var p = 0; p < 3; p++) {
+          var ang = rot + p * Math.PI / 3, ux = Math.cos(ang), uy = Math.sin(ang), base = (seed % 13) * 997 + p * 331;
+          for (var c = 0; c < SHAFT.length; c++) {
+            var h = SHAFT[c][0] * half;
+            for (var r = 0; r < rows.length; r++) {
+              var alt = rows[r][0], sl = lean * (top - alt) / (top + 200), col = allSnow ? SNOW_SHAFT : band ? mixRgb(RAIN_SHAFT, SNOW_SHAFT, clamp((alt - zero + 120) / 240, 0, 1)) : RAIN_SHAFT;
+              var id = b.v(lon0 + (ux * h + wdir[0] * sl) / KX, lat0 + (uy * h + wdir[1] * sl) / KY, alt, base + h * 1000, ang, [col[0], col[1], col[2], a0 * SHAFT[c][1] * rows[r][1]]);
+              if (c > 0 && r > 0) b.quad(id - rows.length - 1, id - 1, id - rows.length, id);
+            }
           }
         }
         any = true;
@@ -268,6 +281,13 @@
     }
     return any ? b.done() : [];
   }
+  function profAt(prof, alt) {          // Deckkraft der Höhe nach, geradlinig zwischen den Stützwerten
+    for (var n = 1; n < prof.length; n++) if (alt <= prof[n][0]) return prof[n - 1][1] + (prof[n][1] - prof[n - 1][1]) * clamp((alt - prof[n - 1][0]) / (prof[n][0] - prof[n - 1][0]), 0, 1);
+    return prof[prof.length - 1][1];
+  }
+  function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  /* Von oben gesehen wären die Vorhänge nur Striche: flach blickend blenden sie aus, dann zeigt der Farbton am Boden den Niederschlag */
+  function rainFade() { return map ? clamp((map.getPitch() - 15) / 25, 0, 1) : 1; }
   /* Auf dem Gelände: der Schatten der Wolken und, wo es regnet oder schneit, ein Farbton. So liest sich das Wetter auch beim Blick
    * senkrecht von oben, wo die Schleier des Niederschlags nur als Striche erscheinen. Ein kleines Bild, das die Karte weich vergrössert. */
   var GROUND = 'wx3d-ground', OVER = 4;
@@ -308,12 +328,15 @@
   /* Zug der Wolken: der mittlere Wind der Bergstationen, auf der Karte rund 15-mal so schnell wie in Wirklichkeit, damit man es
    * sieht. Bei Windstille oder ohne Messwerte ziehen sie nicht, sie verändern nur langsam ihre Form. Ergebnis in km/s (Ost, Nord). */
   var DRIFT = 0.0075;          // km/s je Knoten
-  function drift() {
+  function windKt() {          // mittlerer Wind der Bergstationen in Knoten, dorthin, wohin er weht: [Ost, Nord]
     var T = window.AlpiTurb, list = T && window.ALPINAV_STATIONS && W.state.obs ? T.winds(window.ALPINAV_STATIONS, W.state.obs, Date.now()) : [];
     if (list.length < 3) return [0, 0];
     var u = 0, v = 0;
-    list.forEach(function (w) { var r = w.dir * Math.PI / 180; u -= Math.sin(r) * w.kt; v -= Math.cos(r) * w.kt; });          // wohin der Wind weht
-    u /= list.length; v /= list.length;
+    list.forEach(function (w) { var r = w.dir * Math.PI / 180; u -= Math.sin(r) * w.kt; v -= Math.cos(r) * w.kt; });
+    return [u / list.length, v / list.length];
+  }
+  function drift() {
+    var w = windKt(), u = w[0], v = w[1];
     var kt = Math.sqrt(u * u + v * v);
     if (kt < 3) return [0, 0];
     var s = Math.min(kt, 45) / kt * DRIFT;
@@ -342,7 +365,7 @@
     M.set('fog', deck, { z: 18, opacity: 1, moving: 240 });          // Wolken und Nebel bewegen sich langsam: wenige Bilder je Sekunde genügen
     M.set('metar', low, { z: 19, opacity: 1, moving: 200 });
     M.set('clouds', clouds, { z: 20, opacity: 1, moving: 160 });
-    M.set('rain', rain, { z: 25, opacity: 1, moving: true });
+    M.set('rain', rain, { z: 25, opacity: rainFade(), moving: true });
     setGround(ground);
     built = { clouds: clouds.length, rain: rain.length, fog: deck.length, metar: low.length, ground: !!ground };
     L.emit('wx3d', stateOf());
@@ -426,6 +449,8 @@
     timer = setInterval(function () { if (prefs.on && !document.hidden && stale()) load(true); }, 5 * 60000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden && prefs.on && stale()) load(true); });
     L.on('wx-obs', fogLater); L.on('wx-metar', fogLater);
+    var fade = rainFade();
+    map.on('pitch', function () { var o = rainFade(); if (Math.abs(o - fade) > 0.02 || (o === 0) !== (fade === 0) || (o === 1) !== (fade === 1)) { fade = o; M.style('rain', { opacity: o }); } });
     data = fromStore();          // Daten vom letzten Laden der Seite
     if (data) state = 'ready';
     refreshFog();

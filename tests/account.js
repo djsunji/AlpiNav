@@ -51,7 +51,7 @@ const MAIL = 'pilotin@example.com', PW = 'Alpenflug-2026';
     // Die Sicherheitsregeln stehen in der Anleitung und lassen sich kopieren
     await page.click('#acct-setup-fold summary');
     const rules = await page.evaluate(() => document.getElementById('acct-rules').textContent);
-    check('Anleitung zeigt die Sicherheitsregeln', /^rules_version = '2';\nservice cloud\.firestore \{/.test(rules) && /match \/users\/\{uid\}\/\{document=\*\*\} \{\n\s+allow read, write: if request\.auth != null && request\.auth\.uid == uid;/.test(rules) && rules.split('\n').length === 8, rules);
+    check('Anleitung zeigt die Sicherheitsregeln', /^rules_version = '2';\nservice cloud\.firestore \{/.test(rules) && /match \/users\/\{uid\}\/\{document=\*\*\} \{\n\s+allow read, write: if request\.auth != null && request\.auth\.uid == uid;/.test(rules) && /match \/shares\/\{id\} \{\n\s+function valid\(d\) \{/.test(rules) && /allow get: if resource\.data\.until > request\.time;/.test(rules) && !/allow (list|read)/.test(rules.split('match /shares/')[1]) && rules.split('\n').length === 20, rules);
     await page.evaluate(() => { window.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => { window.__copied = t; return Promise.resolve(); } } }); });
     await page.click('#acct-rules-copy');
     await page.waitForFunction(() => /Zwischenablage/.test(document.getElementById('acct-feedback').textContent), null, { timeout: 5000 }).catch(() => {});

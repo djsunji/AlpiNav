@@ -90,7 +90,10 @@
    * kein Teil der App den Modus selber kennen, nur Teile mit eigenen Zeichen neben der Karte (Lufträume in 3D) hören auf «mode». */
   var MODES = { luft: 'In der Luft', fuss: 'Zu Fuss' };
   var modeSaved = store.get('mode', {}) || {};
-  settings.mode = modeSaved.mode === 'fuss' ? 'fuss' : 'luft';
+  // Wer einen Link zu einem Live-Standort öffnet (share.js) und noch keinen Modus gewählt hat, ist zu Fuss unterwegs
+  var liveLink = /^#live=/.test(window.location.hash || '');
+  try { liveLink = liveLink || !!window.sessionStorage.getItem('alpinav.live'); } catch (e) { /* ohne Speicher */ }
+  settings.mode = modeSaved.mode === 'fuss' || (liveLink && !modeSaved.mode) ? 'fuss' : 'luft';
   var ONLY = { luft: /^(route-|airports$|ov-|wx-ap$|turb|plan-|airspace-|ap3d-)/, fuss: /^(trails-|ferrata-|hike-|huts-)/ };
   var TAB_MODE = { gafor: 'luft', plan: 'luft', flug: 'luft', schulen: 'luft', wandern: 'fuss' };          // die übrigen Reiter gehören beiden
   var AIR_BASEMAPS = ['icao', 'segelflug', 'gefahr'];

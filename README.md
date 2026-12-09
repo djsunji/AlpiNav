@@ -59,18 +59,27 @@ Auf der Karte selbst stehen rechts oben die wichtigsten Knöpfe:
   mittleren Zoomstufe. Klettersteige tragen ein eigenes Zeichen mit Name und Schwierigkeit (Hüsler-Skala K1 bis K6), ein
   Klick zeigt Länge und Quelle. Beide Ebenen sind aus, bis man sie einschaltet: im Reiter «Karte», in der Kartenauswahl
   oder über das Suchfenster.
+- **Live-Standort teilen** (Reiter «Wandern»): Wer im Konto angemeldet ist, schickt einen Link, und wer ihn öffnet, sieht
+  auf der Karte, wo die Person gerade ist, mit Genauigkeit, Höhe und dem Weg seit dem Öffnen. Die Dauer ist wählbar, von
+  15 Minuten bis 12 Stunden; danach gibt die Datenbank nichts mehr heraus, und die App löscht den Eintrag. Gespeichert ist
+  immer nur die letzte Position, keine Spur und keine E-Mail-Adresse. Vor dem ersten Teilen steht ein Hinweis zum
+  Datenschutz, der bestätigt sein will. Gesendet wird, solange AlpiNav offen ist und das Gerät einen Standort hat; kommt
+  länger nichts, zeigt die Karte die Position grau als alt. Der Link braucht kein Konto und öffnet die App zu Fuss. Das
+  ist kein Notrufsystem. In der Artefakt-Fassung gibt es das nicht.
 
 ## Konto einrichten (Firebase)
 
-Routen werden immer auf dem Gerät gespeichert. Für die Anmeldung und den Abgleich zwischen Geräten braucht die App ein
-eigenes, kostenloses Firebase-Projekt. Die App spricht direkt mit den Diensten von Firebase, ein eigener Server ist
+Routen werden immer auf dem Gerät gespeichert. Für die Anmeldung, den Abgleich zwischen Geräten und das Teilen des
+Live-Standorts braucht die App ein eigenes, kostenloses Firebase-Projekt. Die App spricht direkt mit den Diensten von Firebase, ein eigener Server ist
 nicht nötig.
 
 1. In der [Firebase-Konsole](https://console.firebase.google.com/) ein Projekt anlegen (Google Analytics braucht es nicht).
 2. **Security > Authentication > Sign-in method**: den Anbieter **Email/Password** einschalten und speichern.
 3. **Databases & Storage > Firestore > Create database**: Standort in Europa wählen (zum Beispiel `europe-west6`, Zürich),
    mit **Production mode** beginnen.
-4. Im Reiter **Rules** der Datenbank diese Regeln eintragen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen:
+4. Im Reiter **Rules** der Datenbank diese Regeln eintragen und veröffentlichen. Damit sieht jede Person nur ihre eigenen
+   Routen, und ein geteilter Live-Standort ist nur über seinen Link lesbar, solange die Freigabe läuft (einzeln lesen ja,
+   auflisten nein). Die App zeigt dieselben Regeln im Reiter «Konto» zum Kopieren:
 
    ```
    rules_version = '2';
@@ -79,11 +88,27 @@ nicht nötig.
        match /users/{uid}/{document=**} {
          allow read, write: if request.auth != null && request.auth.uid == uid;
        }
+       match /shares/{id} {
+         function valid(d) {
+           return d.keys().hasOnly(['v', 'owner', 'name', 'lat', 'lon', 'acc', 'alt', 'at', 'seen', 'until'])
+             && d.owner == request.auth.uid && d.name is string && d.name.size() <= 40 && d.until is timestamp;
+         }
+         allow get: if resource.data.until > request.time;
+         allow create: if request.auth != null && valid(request.resource.data) && request.resource.data.until > request.time
+           && request.resource.data.until < request.time + duration.value(725, 'm');
+         allow update: if request.auth != null && resource.data.owner == request.auth.uid && resource.data.until > request.time
+           && valid(request.resource.data) && request.resource.data.until == resource.data.until;
+         allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+       }
      }
    }
    ```
-5. **Project settings > General > Your apps**: eine Web-App hinzufügen. Die angezeigte Konfiguration enthält `apiKey` und `projectId`.
-6. Die beiden Werte in `src/config.js` eintragen, neu bauen und veröffentlichen. Ohne Eintrag fragt die App im Reiter
+5. Für den Live-Standort (freiwillig, aber empfohlen): in der Google Cloud Console unter **Databases** die Datenbank
+   wählen, dann **Time-to-live > Create Policy** mit der Sammlung `shares` und dem Zeitfeld `until`. Damit räumt Firestore
+   Freigaben auf, die die App nicht selber löschen konnte (etwa weil das Handy vorher ausging), meist innerhalb von 24
+   Stunden nach ihrem Ende. Lesbar sind solche Einträge schon vorher nicht mehr: das verhindern die Regeln aus Schritt 4.
+6. **Project settings > General > Your apps**: eine Web-App hinzufügen. Die angezeigte Konfiguration enthält `apiKey` und `projectId`.
+7. Die beiden Werte in `src/config.js` eintragen, neu bauen und veröffentlichen. Ohne Eintrag fragt die App im Reiter
    «Konto» danach und merkt sich die Werte nur auf diesem Gerät.
 
 `apiKey` und `projectId` sind keine Geheimnisse: sie stehen bei jeder Web-App mit Firebase im Quelltext. Den Schutz der
@@ -130,6 +155,7 @@ Anmeldung nur noch auf der Online-Fassung, nicht mehr in der Datei auf dem eigen
 | `plan.js` | Routenplaner |
 | `fly.js` | Flugmodus |
 | `account.js`, `config.js` | Konto, Abgleich der Routen, Zugangsdaten zum Firebase-Projekt |
+| `share.js` | Live-Standort teilen (Freigabe mit Dauer, Link, Position in Firestore) und über den Link ansehen (Leiste, Punkt, Genauigkeit, Spur) |
 
 ## Bauen
 
@@ -189,6 +215,7 @@ node tests/route3d.js                                      # Routen in 3D, Höhe
 node tests/karte3d.js                                      # Lufträume und Wetter in 3D, eigene Position, Webcams, Kartenauswahl
 node tests/bedienung.js                                    # Abschnitte und Menüs, Maustasten, Suchfenster, Wandern und Klettern, Hochnebel, Turbulenz
 node tests/account.js                                      # Konto und Abgleich, mit einem nachgebauten Firebase
+node tests/teilen.js                                       # Live-Standort teilen und über den Link ansehen, zwei Seiten, nachgebautes Firebase
 node tests/fly.js                                          # Flugmodus
 ALPINAV_FILE=dist/AlpiNav.html node tests/e2e.js           # dasselbe mit der fertigen Datei
 ```

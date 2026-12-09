@@ -13,8 +13,10 @@
   try { var t = JSON.parse(localStorage.getItem('alpinav.theme') || 'null'); if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t); } catch (e) { /* Vorgabe des Geräts */ }
   /* Modus (in der Luft oder zu Fuss) und Startseite: gleich richtig, ohne dass die andere Ansicht aufblitzt */
   var m = null; try { m = JSON.parse(localStorage.getItem('alpinav.mode') || 'null'); } catch (e) { m = null; }
-  root.setAttribute('data-mode', m && m.mode === 'fuss' ? 'fuss' : 'luft');
-  if (!m || m.ask !== false) root.setAttribute('data-start', 'open');
+  /* Ein Link zu einem Live-Standort (share.js) öffnet die Karte gleich, ohne Startseite, und wer AlpiNav noch nicht kennt, ist zu Fuss */
+  var live = /^#live=/.test(location.hash); try { live = live || !!sessionStorage.getItem('alpinav.live'); } catch (e) { /* ohne Speicher */ }
+  root.setAttribute('data-mode', m && m.mode === 'fuss' || (live && !(m && m.mode)) ? 'fuss' : 'luft');
+  if ((!m || m.ask !== false) && !live) root.setAttribute('data-start', 'open');
 })();
 </script>
 <!-- build:css -->
@@ -73,6 +75,7 @@
   <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.800 20 7.300v9.400L12 21.200l-8-4.500V7.300z"/><path d="M4 7.300 12 11.800l8-4.500M12 11.800v9.400"/></symbol>
   <symbol id="i-nav" viewBox="0 0 24 24"><path d="M4 11.300 20 4l-7.300 16-1.900-6.800z"/></symbol>
   <symbol id="i-cam" viewBox="0 0 24 24"><rect x="2.800" y="6.800" width="12.700" height="10.400" rx="2"/><path d="m15.500 10.600 5.700-3.300v9.400l-5.700-3.300"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><path d="M12 21.200s-5.400-5.100-5.400-9.100a5.400 5.400 0 0 1 10.800 0c0 4-5.400 9.100-5.400 9.100z"/><circle cx="12" cy="12" r="1.900"/><path d="M5.300 6.400a8.300 8.300 0 0 1 2.600-2.700M18.700 6.400a8.300 8.300 0 0 0-2.600-2.700"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21.200s-6.700-6.300-6.700-11.200a6.700 6.700 0 0 1 13.400 0c0 4.900-6.700 11.200-6.700 11.200z"/><circle cx="12" cy="10" r="2.400"/></symbol>
   <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h9.500M18.500 7H20M4 17h3.500M11.500 17H20"/><circle cx="16" cy="7" r="2.300"/><circle cx="9.500" cy="17" r="2.300"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3.200-3.200a4 4 0 0 0-5.700-5.700l-1.300 1.300"/><path d="M14 10a4 4 0 0 0-5.700 0l-3.200 3.200a4 4 0 0 0 5.700 5.700l1.300-1.300"/></symbol>
@@ -147,6 +150,10 @@
   <!-- ================= Wandern ================= -->
   <section id="tab-wandern" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-wandern" hidden>
     <div id="hike-box" class="hike-box"></div>
+    <details class="sec only-file" data-sec="w-live">
+      <summary><svg class="ic sec-ic" aria-hidden="true"><use href="#i-live"/></svg><span class="sec-t">Live-Standort teilen</span><span class="sec-x" id="w-live-x" data-own="1"></span></summary>
+      <div class="sec-b"><div id="share-box" class="share-box"></div></div>
+    </details>
     <details class="sec only-file" data-sec="w-wx">
       <summary><svg class="ic sec-ic" aria-hidden="true"><use href="#i-storm"/></svg><span class="sec-t">Wetter und Gewitter</span><span class="sec-x" id="w-wx-x" data-own="1"></span></summary>
       <div class="sec-b"><div id="hikewx-box" class="hikewx"></div></div>
@@ -644,7 +651,7 @@
       <button id="disc-close" class="icon-btn" type="button" aria-label="Disclaimer schliessen" title="Schliessen"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
     <nav class="disc-toc" aria-label="Themen">
-      <button type="button" data-disc="grundsatz">Grundsatz</button><button type="button" data-disc="flugwetter" class="only-file" data-only="luft">Flugwetter</button><button type="button" data-disc="gafor" data-only="luft">GAFOR</button><button type="button" data-disc="wetter3d" class="only-file">Wetter in 3D</button><button type="button" data-disc="turbulenz" class="only-file" data-only="luft">Turbulenz</button><button type="button" data-disc="luftraeume" class="only-file" data-only="luft">Lufträume</button><button type="button" data-disc="wandern" class="only-file" data-only="fuss">Wandern</button><button type="button" data-disc="wetterwandern" class="only-file" data-only="fuss">Wetter beim Wandern</button><button type="button" data-disc="huetten" class="only-file" data-only="fuss">Hütten</button><button type="button" data-disc="weiteres">Weiteres</button>
+      <button type="button" data-disc="grundsatz">Grundsatz</button><button type="button" data-disc="flugwetter" class="only-file" data-only="luft">Flugwetter</button><button type="button" data-disc="gafor" data-only="luft">GAFOR</button><button type="button" data-disc="wetter3d" class="only-file">Wetter in 3D</button><button type="button" data-disc="turbulenz" class="only-file" data-only="luft">Turbulenz</button><button type="button" data-disc="luftraeume" class="only-file" data-only="luft">Lufträume</button><button type="button" data-disc="wandern" class="only-file" data-only="fuss">Wandern</button><button type="button" data-disc="wetterwandern" class="only-file" data-only="fuss">Wetter beim Wandern</button><button type="button" data-disc="huetten" class="only-file" data-only="fuss">Hütten</button><button type="button" data-disc="live" class="only-file">Live-Standort</button><button type="button" data-disc="weiteres">Weiteres</button>
     </nav>
     <div class="disc-body" tabindex="-1">
       <section id="disc-grundsatz" class="disc-topic">
@@ -736,6 +743,15 @@
       </section>
 
       <h3 class="disc-group" id="disc-weiteres">Weiteres</h3>
+      <section id="disc-live" class="disc-topic only-file">
+        <h4>Live-Standort teilen</h4>
+        <p>Den Standort teilt AlpiNav über die Firebase-Datenbank des eigenen Kontos. Gespeichert ist nur die letzte Position mit
+          Genauigkeit, Höhe und Uhrzeit, dazu der gewählte Name und das Ende der Freigabe, keine Spur. Lesen kann sie, wer den Link
+          kennt, und nur bis zum Ende der Freigabe, höchstens 12 Stunden. Danach löscht AlpiNav den Eintrag, eine Löschregel der Datenbank
+          räumt Übriggebliebenes auf. Gesendet wird nur, solange AlpiNav offen ist und das Gerät einen Standort hat, bei gesperrtem
+          Bildschirm oder im Hintergrund nicht: die Position kann darum veraltet oder ungenau sein. Das ist kein Notrufsystem. Im Notfall
+          die Rega (1414) oder den Notruf 112 anrufen.</p>
+      </section>
       <section id="disc-webcams" class="disc-topic only-file">
         <h4>Webcams</h4>
         <p>Standorte aus OpenStreetMap und eigener Recherche, dazu Wetterkameras von MeteoSchweiz. Die Bilder gehören den Betreibern der Kameras.</p>
@@ -824,6 +840,7 @@
 <script src="mapmenu.js"></script>
 <script src="search.js"></script>
 <script src="account.js"></script>
+<script src="share.js"></script>
 <!-- endbuild:js -->
 </body>
 </html>

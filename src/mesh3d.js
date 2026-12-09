@@ -5,7 +5,7 @@
  *   0 Fläche          Farbe und Deckkraft wie angegeben
  *   1 Wolke           fleckiges Muster, die Deckkraft je Eckpunkt ist der Bedeckungsgrad; das Muster zieht leise mit dem Wind
  *                     und verändert dabei langsam seine Form
- *   2 Niederschlag    fallende Streifen auf senkrechten Flächen
+ *   2 Niederschlag    weiche Vorhänge mit feinen, langsam fallenden Fäden
  *   3 Wand            wie Fläche, mit feiner senkrechter Schraffur (Luftraumgrenzen)
  * Gruppen (zum Beispiel «airspace», «clouds», «rain») werden einzeln gesetzt, ein- und ausgeblendet.
  *
@@ -30,14 +30,15 @@
     'precision highp float;',
     'attribute vec3 a_pos; attribute vec2 a_uv; attribute vec4 a_color;',
     'uniform mat4 u_matrix;',
-    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
-    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; v_w = gl_Position.w; }'].join('\n');
+    'varying vec4 v_color; varying vec2 v_uv; varying vec2 v_pos; varying float v_alt; varying float v_w;',
+    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_pos = a_pos.xy; v_alt = a_pos.z; v_w = gl_Position.w; }'].join('\n');
   var NOISE = 256;          // Kantenlänge des Bildes mit den Zufallswerten (wiederholt sich nach so vielen Feldern)
   var FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
-    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow; uniform vec2 u_fade;',
+    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_pxw; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow; uniform vec2 u_fade;',
+    'uniform vec3 u_cam;',
     'uniform sampler2D u_noise;',
-    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
+    'varying vec4 v_color; varying vec2 v_uv; varying vec2 v_pos; varying float v_alt; varying float v_w;',
     'float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }',
     // Rauschen zwischen Zufallswerten auf einem Gitter: ein Bildpunkt von u_noise trägt die Werte der vier Ecken seines Feldes
     'float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
@@ -64,13 +65,23 @@
     '    float lit = mix(mix(0.30, 1.0, u_param.x) * (0.78 + 0.22 * core), mix(0.26, 0.06, u_param.x), below);',      // von oben: helle Kuppen, grauer Fuss und graue Ränder; von unten grau
     '    rgb = v_color.rgb * mix(vec3(0.60, 0.65, 0.74), vec3(1.0), lit);',
     '    alpha = a * u_param.y;',
-    '  } else if (u_mode > 1.5 && u_mode < 2.5) {',                  // Niederschlag: v_uv = (Lage quer in m, Höhe 0 Boden .. 1 Wolke), u_param.x = Fallgeschwindigkeit
-    '    float w = max(u_px * 5.0, 40.0);',
-    '    float col = floor(v_uv.x / w), r = hash(vec2(col, 7.0)), r2 = hash(vec2(col, 19.0));',
-    '    float fall = fract(v_uv.y * (2.0 + r * 2.0) + u_time * u_param.x * (0.7 + r2 * 0.6) + r * 9.0);',
-    '    float streak = smoothstep(0.0, 0.3, fall) * smoothstep(1.0, 0.5, fall) * step(0.3, r2);',
-    '    float edge = smoothstep(0.0, 0.10, v_uv.y) * smoothstep(1.0, 0.82, v_uv.y);',
-    '    alpha = v_color.a * (0.30 + 0.70 * streak) * edge;',
+    '  } else if (u_mode > 1.5 && u_mode < 2.5) {',                  // Niederschlag: v_uv = (Lage entlang der Ebene in m, ihre Richtung), u_param.x = Fallgeschwindigkeit
+    '    float snow = smoothstep(0.45, 0.75, v_color.r);',              // Schnee (hell) fällt langsamer, in Flocken statt in Fäden
+    // Wie schräg sieht man die Ebene? 1: quer zum Blick, 0: genau von der Kante (dann wäre sie nur ein Strich und verblasst)
+    '    vec2 dir = vec2(cos(v_uv.y), -sin(v_uv.y)), view = v_pos - u_cam.xy;',
+    '    float side = u_cam.z > 0.5 ? abs(dir.x * view.y - dir.y * view.x) / max(length(view), 1e-12) : 1.0;',
+    // Fäden von etwa drei Bildpunkten Breite, gemessen am Ort selbst (weiter weg ist ein Bildpunkt mehr Meter, schräg gesehen
+    // drängt sich die Ebene zusammen): je zwei Stufen fester Breite in Metern werden überblendet, so flimmert es in der Ferne nicht
+    '    float mpp = u_pxw > 0.0 ? u_pxw * max(v_w, 1.0) : u_px;',
+    '    float lp = log2(max(mpp * 3.0 / max(side, 0.25), 4.0)), o = floor(lp), k = lp - o;',
+    '    float el = mix(4.0, 1.3, snow), t = u_time * u_param.x * 4.0 * (1.0 - 0.55 * snow);',
+    '    float y = v_alt / (mpp * 3.0 * el);',
+    '    float f0 = noise(vec2(v_uv.x / exp2(o), y + t)), f1 = noise(vec2(v_uv.x / exp2(o + 1.0) + 31.0, y + t + 17.0));',
+    '    float sharp = smoothstep(mix(0.30, 0.50, snow), mix(0.85, 0.78, snow), mix(f0, f1, k));',
+    // grosse, langsam ziehende Schwaden: der Vorhang ist nicht überall gleich dicht
+    '    float big = noise(vec2(v_uv.x / 1800.0 + 3.0, v_alt / 1600.0 + 7.0 + u_time * 0.004));',
+    '    alpha = v_color.a * mix(0.45, 1.3, smoothstep(0.2, 0.8, big)) * mix(0.5, 1.35, sharp) * 1.12 * smoothstep(0.12, 0.42, side);',
+    '    rgb = v_color.rgb * mix(mix(0.93, 1.06, sharp), mix(0.9, 1.15, sharp), snow);',
     '  } else if (u_mode > 2.5) {',                                  // Wand: v_uv.x = Lage entlang der Grenze in m
     '    float w = max(u_px * 14.0, 60.0);',
     '    float s = abs(fract(v_uv.x / w) - 0.5);',
@@ -120,7 +131,7 @@
     gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
     var u = {};
-    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow', 'u_fade', 'u_noise'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_pxw', 'u_cam', 'u_camalt', 'u_param', 'u_flow', 'u_fade', 'u_noise'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
     var vao = null;
     if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
     else {
@@ -167,6 +178,9 @@
     var m = R.matrixFrom(main), zoom = map.getZoom(), lat = map.getCenter().lat, cam = R.camera();
     var px = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, zoom));
     advance(px);
+    // Meter je Bildpunkt pro Tiefe w (die Kartenmitte liegt in der Tiefe cameraToCenterDistance): damit rechnet der Niederschlag am Ort
+    var ctc = NaN; try { ctc = map.transform.cameraToCenterDistance; } catch (e) { /* ohne Kameradaten */ }
+    var pxw = isFinite(ctc) && ctc > 0 ? px / ctc : 0;
     px = Math.pow(2, Math.round(Math.log(px) / Math.LN2 * 2) / 2);                 // in halben Stufen, damit Muster beim Zoomen nicht fliessen
     var saved = null;
     if (!res.vao) { saved = []; for (var i = 0; i < 3; i++) saved.push(gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_ENABLED)); }
@@ -175,6 +189,10 @@
     gl.uniform1f(res.u.u_time, clock % 3600);
     gl.uniform3f(res.u.u_flow, flow[0], flow[1], flow[2]);
     gl.uniform1f(res.u.u_px, px);
+    gl.uniform1f(res.u.u_pxw, pxw);
+    // Standort der Kamera im Kartennetz (für den Niederschlag: wie schräg man eine Ebene sieht)
+    if (cam && isFinite(cam.lon) && isFinite(cam.lat)) gl.uniform3f(res.u.u_cam, L.mercX(cam.lon) - R.origin[0], L.mercY(cam.lat) - R.origin[1], 1);
+    else gl.uniform3f(res.u.u_cam, 0, 0, 0);
     gl.uniform1f(res.u.u_camalt, cam ? cam.alt_m : 1e9);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, res.noise); gl.uniform1i(res.u.u_noise, 0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
