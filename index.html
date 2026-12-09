@@ -19,8 +19,10 @@
   try { var t = JSON.parse(localStorage.getItem('alpinav.theme') || 'null'); if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t); } catch (e) { /* Vorgabe des Geräts */ }
   /* Modus (in der Luft oder zu Fuss) und Startseite: gleich richtig, ohne dass die andere Ansicht aufblitzt */
   var m = null; try { m = JSON.parse(localStorage.getItem('alpinav.mode') || 'null'); } catch (e) { m = null; }
-  root.setAttribute('data-mode', m && m.mode === 'fuss' ? 'fuss' : 'luft');
-  if (!m || m.ask !== false) root.setAttribute('data-start', 'open');
+  /* Ein Link zu einem Live-Standort (share.js) öffnet die Karte gleich, ohne Startseite, und wer AlpiNav noch nicht kennt, ist zu Fuss */
+  var live = /^#live=/.test(location.hash); try { live = live || !!sessionStorage.getItem('alpinav.live'); } catch (e) { /* ohne Speicher */ }
+  root.setAttribute('data-mode', m && m.mode === 'fuss' || (live && !(m && m.mode)) ? 'fuss' : 'luft');
+  if ((!m || m.ask !== false) && !live) root.setAttribute('data-start', 'open');
 })();
 </script>
 <style>
@@ -1916,6 +1918,83 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
 .mm-types { gap: 10px 8px; }
 .mm-type .mm-name { font-size: 12px; }
 @media (max-width: 760px) { .mapmenu { width: auto; } .mm-tile .mm-ic { max-width: none; } }
+
+/* ---------- Live-Standort teilen (Reiter «Wandern») und ansehen (Leiste oben, Punkt auf der Karte) ---------- */
+:root { --live: #d81b60; --live-ring: rgba(216, 27, 96, .38); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --live: #ff6f9c; } }
+:root[data-theme="dark"] { --live: #ff6f9c; }
+.share-intro { margin: 0 0 10px; color: var(--ink-2); line-height: 1.45; }
+.share-need { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.share-need .btn { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+.share-form .fields input { width: 168px; text-align: left; font-family: var(--f-body); font-size: 13.5px; font-weight: 400; }
+.share-privacy { margin-top: 12px; line-height: 1.45; }
+.share-privacy ul { display: grid; gap: 5px; margin: 6px 0 6px; padding-left: 18px; }
+.share-privacy .hint-link { font-size: 12px; }
+.share-ok { margin-top: 8px; }
+.share-ok label span, .share-active .checks label span { line-height: 1.35; }
+.share-form .row .btn, .share-active .row .btn { flex: 1 1 auto; }
+.share-state { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; }
+.share-sub { margin: 4px 0 0 17px; line-height: 1.4; }
+.share-sub.bad { color: var(--bad); font-weight: 600; }
+.share-link { margin-top: 10px; }
+.share-link input {
+  width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-2);
+  font: 12px var(--f-mono); color: var(--ink-2); text-overflow: ellipsis;
+}
+.share-active .checks { margin-top: 8px; }
+.share-active > p.small.muted:last-child { margin: 10px 0 0; line-height: 1.4; }
+.share-msg { margin: 8px 0 0; font-weight: 600; line-height: 1.4; }
+.share-msg:empty { display: none; }
+.share-msg.good { color: var(--good); }
+.share-msg.warn { color: var(--warn); }
+.share-msg.bad { color: var(--bad); }
+.sec-x .wx-flag.live { background: color-mix(in srgb, var(--live) 14%, var(--paper)); color: var(--live); }
+
+.lv-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); }
+.lv-dot.on { background: var(--live); animation: lv-ping 1.8s ease-out infinite; }
+.lv-dot.wait { animation: gps-pulse 1.4s ease-in-out infinite; }
+.lv-dot.stale { background: var(--warn); }
+.lv-dot.bad { background: var(--bad); }
+.sec-x .wx-flag .lv-dot { width: 7px; height: 7px; }
+@keyframes lv-ping { 0% { box-shadow: 0 0 0 0 var(--live-ring); } 70%, 100% { box-shadow: 0 0 0 7px rgba(216, 27, 96, 0); } }
+
+.live-view {
+  position: absolute; z-index: 9; top: 68px; left: calc(var(--left) + (100% - var(--left)) / 2); transform: translateX(-50%);
+  width: max-content; max-width: min(520px, calc(100% - var(--left) - 24px));
+  display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 13px; border-radius: 18px; border-left: 4px solid var(--live);
+  background: var(--glass-strong); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow);
+  color: var(--ink); font-size: 13px;
+}
+.live-view .lv-text { display: grid; min-width: 0; line-height: 1.3; }
+.live-view .lv-text strong { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-view .lv-line { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.live-view .btn.small-btn { flex: none; }
+.live-view #lv-follow[aria-pressed="true"] { background: var(--live); color: #fff; }
+.lv-x { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-3); font: 20px/1 var(--f-start); cursor: pointer; }
+.lv-x:hover { background: var(--paper-2); color: var(--ink); }
+.live-view:not([hidden]) ~ .notice { margin-top: 62px; }
+body.flying .live-view { display: none !important; }
+@media (min-width: 761px) { .mapcard ~ .live-view { left: calc(var(--left) + (100% - var(--left) - 400px) / 2); max-width: min(520px, calc(100% - var(--left) - 424px)); } }
+@media (min-width: 761px) and (max-width: 1280px) {
+  .panel:not(.closed) ~ .mapcard ~ .live-view { left: calc(var(--left) + (100% - var(--left)) / 2); max-width: min(520px, calc(100% - var(--left) - 24px)); }
+}
+@media (max-width: 760px) {
+  .live-view { top: calc(var(--top-h) + 52px); left: var(--gap); right: 64px; transform: none; width: auto; max-width: none; }
+  .live-view:not([hidden]) ~ .notice { margin-top: 66px; }
+}
+
+.lv-marker { width: 24px; height: 24px; cursor: pointer; }          /* steht absolut (maplibregl-marker) und ist so der Bezug für Punkt, Ring und Namen */
+.lv-marker .lv-core { position: absolute; inset: 3px; border-radius: 50%; background: #d81b60; border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
+.lv-marker .lv-pulse { position: absolute; inset: 0; border-radius: 50%; background: rgba(216, 27, 96, .38); animation: lv-pulse 2s ease-out infinite; }
+.lv-marker .lv-name {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 5px; max-width: 180px; padding: 2px 9px; border-radius: 999px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(255, 255, 255, .96); color: #14202b;
+  font: 750 12px/1.35 var(--f-start); box-shadow: 0 1px 5px rgba(0, 0, 0, .3); pointer-events: none;
+}
+.lv-marker.old .lv-core { background: #7d8a96; }
+.lv-marker.old .lv-pulse { display: none; }
+@keyframes lv-pulse { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(3.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lv-dot.on, .lv-dot.wait, .lv-marker .lv-pulse { animation: none; } }
 </style>
 </head>
 <body>
@@ -1968,6 +2047,7 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
   <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.800 20 7.300v9.400L12 21.200l-8-4.500V7.300z"/><path d="M4 7.300 12 11.800l8-4.500M12 11.800v9.400"/></symbol>
   <symbol id="i-nav" viewBox="0 0 24 24"><path d="M4 11.300 20 4l-7.300 16-1.900-6.800z"/></symbol>
   <symbol id="i-cam" viewBox="0 0 24 24"><rect x="2.800" y="6.800" width="12.700" height="10.400" rx="2"/><path d="m15.500 10.600 5.700-3.300v9.400l-5.700-3.300"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><path d="M12 21.200s-5.400-5.100-5.400-9.100a5.400 5.400 0 0 1 10.800 0c0 4-5.400 9.100-5.400 9.100z"/><circle cx="12" cy="12" r="1.900"/><path d="M5.300 6.400a8.300 8.300 0 0 1 2.600-2.700M18.700 6.400a8.300 8.300 0 0 0-2.600-2.700"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21.200s-6.700-6.300-6.700-11.200a6.700 6.700 0 0 1 13.400 0c0 4.900-6.700 11.200-6.700 11.200z"/><circle cx="12" cy="10" r="2.400"/></symbol>
   <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h9.500M18.500 7H20M4 17h3.500M11.500 17H20"/><circle cx="16" cy="7" r="2.300"/><circle cx="9.500" cy="17" r="2.300"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3.200-3.200a4 4 0 0 0-5.700-5.700l-1.300 1.300"/><path d="M14 10a4 4 0 0 0-5.700 0l-3.200 3.200a4 4 0 0 0 5.700 5.700l1.300-1.300"/></symbol>
@@ -2042,6 +2122,10 @@ body { font-family: var(--f-start); letter-spacing: -.003em; }
   <!-- ================= Wandern ================= -->
   <section id="tab-wandern" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-wandern" hidden>
     <div id="hike-box" class="hike-box"></div>
+    <details class="sec only-file" data-sec="w-live">
+      <summary><svg class="ic sec-ic" aria-hidden="true"><use href="#i-live"/></svg><span class="sec-t">Live-Standort teilen</span><span class="sec-x" id="w-live-x" data-own="1"></span></summary>
+      <div class="sec-b"><div id="share-box" class="share-box"></div></div>
+    </details>
     <details class="sec only-file" data-sec="w-wx">
       <summary><svg class="ic sec-ic" aria-hidden="true"><use href="#i-storm"/></svg><span class="sec-t">Wetter und Gewitter</span><span class="sec-x" id="w-wx-x" data-own="1"></span></summary>
       <div class="sec-b"><div id="hikewx-box" class="hikewx"></div></div>
@@ -2845,7 +2929,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.</pre>
       <button id="disc-close" class="icon-btn" type="button" aria-label="Disclaimer schliessen" title="Schliessen"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
     <nav class="disc-toc" aria-label="Themen">
-      <button type="button" data-disc="grundsatz">Grundsatz</button><button type="button" data-disc="flugwetter" class="only-file" data-only="luft">Flugwetter</button><button type="button" data-disc="gafor" data-only="luft">GAFOR</button><button type="button" data-disc="wetter3d" class="only-file">Wetter in 3D</button><button type="button" data-disc="turbulenz" class="only-file" data-only="luft">Turbulenz</button><button type="button" data-disc="luftraeume" class="only-file" data-only="luft">Lufträume</button><button type="button" data-disc="wandern" class="only-file" data-only="fuss">Wandern</button><button type="button" data-disc="wetterwandern" class="only-file" data-only="fuss">Wetter beim Wandern</button><button type="button" data-disc="huetten" class="only-file" data-only="fuss">Hütten</button><button type="button" data-disc="weiteres">Weiteres</button>
+      <button type="button" data-disc="grundsatz">Grundsatz</button><button type="button" data-disc="flugwetter" class="only-file" data-only="luft">Flugwetter</button><button type="button" data-disc="gafor" data-only="luft">GAFOR</button><button type="button" data-disc="wetter3d" class="only-file">Wetter in 3D</button><button type="button" data-disc="turbulenz" class="only-file" data-only="luft">Turbulenz</button><button type="button" data-disc="luftraeume" class="only-file" data-only="luft">Lufträume</button><button type="button" data-disc="wandern" class="only-file" data-only="fuss">Wandern</button><button type="button" data-disc="wetterwandern" class="only-file" data-only="fuss">Wetter beim Wandern</button><button type="button" data-disc="huetten" class="only-file" data-only="fuss">Hütten</button><button type="button" data-disc="live" class="only-file">Live-Standort</button><button type="button" data-disc="weiteres">Weiteres</button>
     </nav>
     <div class="disc-body" tabindex="-1">
       <section id="disc-grundsatz" class="disc-topic">
@@ -2937,6 +3021,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.</pre>
       </section>
 
       <h3 class="disc-group" id="disc-weiteres">Weiteres</h3>
+      <section id="disc-live" class="disc-topic only-file">
+        <h4>Live-Standort teilen</h4>
+        <p>Den Standort teilt AlpiNav über die Firebase-Datenbank des eigenen Kontos. Gespeichert ist nur die letzte Position mit
+          Genauigkeit, Höhe und Uhrzeit, dazu der gewählte Name und das Ende der Freigabe, keine Spur. Lesen kann sie, wer den Link
+          kennt, und nur bis zum Ende der Freigabe, höchstens 12 Stunden. Danach löscht AlpiNav den Eintrag, eine Löschregel der Datenbank
+          räumt Übriggebliebenes auf. Gesendet wird nur, solange AlpiNav offen ist und das Gerät einen Standort hat, bei gesperrtem
+          Bildschirm oder im Hintergrund nicht: die Position kann darum veraltet oder ungenau sein. Das ist kein Notrufsystem. Im Notfall
+          die Rega (1414) oder den Notruf 112 anrufen.</p>
+      </section>
       <section id="disc-webcams" class="disc-topic only-file">
         <h4>Webcams</h4>
         <p>Standorte aus OpenStreetMap und eigener Recherche, dazu Wetterkameras von MeteoSchweiz. Die Bilder gehören den Betreibern der Kameras.</p>
@@ -5907,7 +6000,7 @@ window.ALPINAV_CONFIG = {
  *   0 Fläche          Farbe und Deckkraft wie angegeben
  *   1 Wolke           fleckiges Muster, die Deckkraft je Eckpunkt ist der Bedeckungsgrad; das Muster zieht leise mit dem Wind
  *                     und verändert dabei langsam seine Form
- *   2 Niederschlag    fallende Streifen auf senkrechten Flächen
+ *   2 Niederschlag    weiche Vorhänge mit feinen, langsam fallenden Fäden
  *   3 Wand            wie Fläche, mit feiner senkrechter Schraffur (Luftraumgrenzen)
  * Gruppen (zum Beispiel «airspace», «clouds», «rain») werden einzeln gesetzt, ein- und ausgeblendet.
  *
@@ -5932,14 +6025,15 @@ window.ALPINAV_CONFIG = {
     'precision highp float;',
     'attribute vec3 a_pos; attribute vec2 a_uv; attribute vec4 a_color;',
     'uniform mat4 u_matrix;',
-    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
-    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_alt = a_pos.z; v_w = gl_Position.w; }'].join('\n');
+    'varying vec4 v_color; varying vec2 v_uv; varying vec2 v_pos; varying float v_alt; varying float v_w;',
+    'void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_color = a_color; v_uv = a_uv; v_pos = a_pos.xy; v_alt = a_pos.z; v_w = gl_Position.w; }'].join('\n');
   var NOISE = 256;          // Kantenlänge des Bildes mit den Zufallswerten (wiederholt sich nach so vielen Feldern)
   var FS = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
-    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow; uniform vec2 u_fade;',
+    'uniform float u_mode; uniform float u_opacity; uniform float u_time; uniform float u_px; uniform float u_pxw; uniform float u_camalt; uniform vec4 u_param; uniform vec3 u_flow; uniform vec2 u_fade;',
+    'uniform vec3 u_cam;',
     'uniform sampler2D u_noise;',
-    'varying vec4 v_color; varying vec2 v_uv; varying float v_alt; varying float v_w;',
+    'varying vec4 v_color; varying vec2 v_uv; varying vec2 v_pos; varying float v_alt; varying float v_w;',
     'float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }',
     // Rauschen zwischen Zufallswerten auf einem Gitter: ein Bildpunkt von u_noise trägt die Werte der vier Ecken seines Feldes
     'float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
@@ -5966,13 +6060,23 @@ window.ALPINAV_CONFIG = {
     '    float lit = mix(mix(0.30, 1.0, u_param.x) * (0.78 + 0.22 * core), mix(0.26, 0.06, u_param.x), below);',      // von oben: helle Kuppen, grauer Fuss und graue Ränder; von unten grau
     '    rgb = v_color.rgb * mix(vec3(0.60, 0.65, 0.74), vec3(1.0), lit);',
     '    alpha = a * u_param.y;',
-    '  } else if (u_mode > 1.5 && u_mode < 2.5) {',                  // Niederschlag: v_uv = (Lage quer in m, Höhe 0 Boden .. 1 Wolke), u_param.x = Fallgeschwindigkeit
-    '    float w = max(u_px * 5.0, 40.0);',
-    '    float col = floor(v_uv.x / w), r = hash(vec2(col, 7.0)), r2 = hash(vec2(col, 19.0));',
-    '    float fall = fract(v_uv.y * (2.0 + r * 2.0) + u_time * u_param.x * (0.7 + r2 * 0.6) + r * 9.0);',
-    '    float streak = smoothstep(0.0, 0.3, fall) * smoothstep(1.0, 0.5, fall) * step(0.3, r2);',
-    '    float edge = smoothstep(0.0, 0.10, v_uv.y) * smoothstep(1.0, 0.82, v_uv.y);',
-    '    alpha = v_color.a * (0.30 + 0.70 * streak) * edge;',
+    '  } else if (u_mode > 1.5 && u_mode < 2.5) {',                  // Niederschlag: v_uv = (Lage entlang der Ebene in m, ihre Richtung), u_param.x = Fallgeschwindigkeit
+    '    float snow = smoothstep(0.45, 0.75, v_color.r);',              // Schnee (hell) fällt langsamer, in Flocken statt in Fäden
+    // Wie schräg sieht man die Ebene? 1: quer zum Blick, 0: genau von der Kante (dann wäre sie nur ein Strich und verblasst)
+    '    vec2 dir = vec2(cos(v_uv.y), -sin(v_uv.y)), view = v_pos - u_cam.xy;',
+    '    float side = u_cam.z > 0.5 ? abs(dir.x * view.y - dir.y * view.x) / max(length(view), 1e-12) : 1.0;',
+    // Fäden von etwa drei Bildpunkten Breite, gemessen am Ort selbst (weiter weg ist ein Bildpunkt mehr Meter, schräg gesehen
+    // drängt sich die Ebene zusammen): je zwei Stufen fester Breite in Metern werden überblendet, so flimmert es in der Ferne nicht
+    '    float mpp = u_pxw > 0.0 ? u_pxw * max(v_w, 1.0) : u_px;',
+    '    float lp = log2(max(mpp * 3.0 / max(side, 0.25), 4.0)), o = floor(lp), k = lp - o;',
+    '    float el = mix(4.0, 1.3, snow), t = u_time * u_param.x * 4.0 * (1.0 - 0.55 * snow);',
+    '    float y = v_alt / (mpp * 3.0 * el);',
+    '    float f0 = noise(vec2(v_uv.x / exp2(o), y + t)), f1 = noise(vec2(v_uv.x / exp2(o + 1.0) + 31.0, y + t + 17.0));',
+    '    float sharp = smoothstep(mix(0.30, 0.50, snow), mix(0.85, 0.78, snow), mix(f0, f1, k));',
+    // grosse, langsam ziehende Schwaden: der Vorhang ist nicht überall gleich dicht
+    '    float big = noise(vec2(v_uv.x / 1800.0 + 3.0, v_alt / 1600.0 + 7.0 + u_time * 0.004));',
+    '    alpha = v_color.a * mix(0.45, 1.3, smoothstep(0.2, 0.8, big)) * mix(0.5, 1.35, sharp) * 1.12 * smoothstep(0.12, 0.42, side);',
+    '    rgb = v_color.rgb * mix(mix(0.93, 1.06, sharp), mix(0.9, 1.15, sharp), snow);',
     '  } else if (u_mode > 2.5) {',                                  // Wand: v_uv.x = Lage entlang der Grenze in m
     '    float w = max(u_px * 14.0, 60.0);',
     '    float s = abs(fract(v_uv.x / w) - 0.5);',
@@ -6022,7 +6126,7 @@ window.ALPINAV_CONFIG = {
     gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { var log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('Programm: ' + log); }
     var u = {};
-    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_camalt', 'u_param', 'u_flow', 'u_fade', 'u_noise'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    ['u_matrix', 'u_mode', 'u_opacity', 'u_time', 'u_px', 'u_pxw', 'u_cam', 'u_camalt', 'u_param', 'u_flow', 'u_fade', 'u_noise'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
     var vao = null;
     if (typeof gl.createVertexArray === 'function') vao = { make: function () { return gl.createVertexArray(); }, bind: function (v) { gl.bindVertexArray(v); }, drop: function (v) { gl.deleteVertexArray(v); } };
     else {
@@ -6069,6 +6173,9 @@ window.ALPINAV_CONFIG = {
     var m = R.matrixFrom(main), zoom = map.getZoom(), lat = map.getCenter().lat, cam = R.camera();
     var px = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, zoom));
     advance(px);
+    // Meter je Bildpunkt pro Tiefe w (die Kartenmitte liegt in der Tiefe cameraToCenterDistance): damit rechnet der Niederschlag am Ort
+    var ctc = NaN; try { ctc = map.transform.cameraToCenterDistance; } catch (e) { /* ohne Kameradaten */ }
+    var pxw = isFinite(ctc) && ctc > 0 ? px / ctc : 0;
     px = Math.pow(2, Math.round(Math.log(px) / Math.LN2 * 2) / 2);                 // in halben Stufen, damit Muster beim Zoomen nicht fliessen
     var saved = null;
     if (!res.vao) { saved = []; for (var i = 0; i < 3; i++) saved.push(gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_ENABLED)); }
@@ -6077,6 +6184,10 @@ window.ALPINAV_CONFIG = {
     gl.uniform1f(res.u.u_time, clock % 3600);
     gl.uniform3f(res.u.u_flow, flow[0], flow[1], flow[2]);
     gl.uniform1f(res.u.u_px, px);
+    gl.uniform1f(res.u.u_pxw, pxw);
+    // Standort der Kamera im Kartennetz (für den Niederschlag: wie schräg man eine Ebene sieht)
+    if (cam && isFinite(cam.lon) && isFinite(cam.lat)) gl.uniform3f(res.u.u_cam, L.mercX(cam.lon) - R.origin[0], L.mercY(cam.lat) - R.origin[1], 1);
+    else gl.uniform3f(res.u.u_cam, 0, 0, 0);
     gl.uniform1f(res.u.u_camalt, cam ? cam.alt_m : 1e9);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, res.noise); gl.uniform1i(res.u.u_noise, 0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
@@ -6347,7 +6458,10 @@ window.ALPINAV_CONFIG = {
    * kein Teil der App den Modus selber kennen, nur Teile mit eigenen Zeichen neben der Karte (Lufträume in 3D) hören auf «mode». */
   var MODES = { luft: 'In der Luft', fuss: 'Zu Fuss' };
   var modeSaved = store.get('mode', {}) || {};
-  settings.mode = modeSaved.mode === 'fuss' ? 'fuss' : 'luft';
+  // Wer einen Link zu einem Live-Standort öffnet (share.js) und noch keinen Modus gewählt hat, ist zu Fuss unterwegs
+  var liveLink = /^#live=/.test(window.location.hash || '');
+  try { liveLink = liveLink || !!window.sessionStorage.getItem('alpinav.live'); } catch (e) { /* ohne Speicher */ }
+  settings.mode = modeSaved.mode === 'fuss' || (liveLink && !modeSaved.mode) ? 'fuss' : 'luft';
   var ONLY = { luft: /^(route-|airports$|ov-|wx-ap$|turb|plan-|airspace-|ap3d-)/, fuss: /^(trails-|ferrata-|hike-|huts-)/ };
   var TAB_MODE = { gafor: 'luft', plan: 'luft', flug: 'luft', schulen: 'luft', wandern: 'fuss' };          // die übrigen Reiter gehören beiden
   var AIR_BASEMAPS = ['icao', 'segelflug', 'gefahr'];
@@ -9862,7 +9976,7 @@ window.ALPINAV_CONFIG = {
       var lo = NaN, mi = NaN, hi = NaN, b = NaN, r = NaN, s = NaN, z = NaN;
       if (has) { lo = num(data.low[k][hour]); mi = num(data.mid[k][hour]); hi = num(data.high[k][hour]); b = num(data.base[k][hour]); r = num(data.rain[k][hour]); s = num(data.snow[k][hour]); z = num(data.zero[k][hour]); }
       f.low[k] = rim * clamp(isFinite(lo) ? lo : 0, 0, 1); f.mid[k] = rim * clamp(isFinite(mi) ? mi : 0, 0, 1); f.high[k] = rim * clamp(isFinite(hi) ? hi : 0, 0, 1);
-      f.rain[k] = rim * (isFinite(r) && r > 0 ? r : 0); f.snowShare[k] = isFinite(r) && r > 0.02 && isFinite(s) ? clamp(s / r, 0, 1) : 0;
+      f.rain[k] = rim * (isFinite(r) && r > 0 ? r : 0); f.snowShare[k] = isFinite(r) && r > 0.02 && isFinite(s) ? clamp(s / (0.7 * r), 0, 1) : 0;          // Schnee in cm, 0,7 cm je mm Wasser
       f.zero[k] = isFinite(z) ? z : 2500;
       var known = isFinite(b) && b < 20000;
       // die Untergrenze gehört zur tiefsten Schicht, die es gibt
@@ -9996,32 +10110,45 @@ window.ALPINAV_CONFIG = {
     var nx = GRID.nx, ny = GRID.ny, i = clamp(Math.floor(x), 0, nx - 2), j = clamp(Math.floor(y), 0, ny - 2), u = clamp(x - i, 0, 1), v = clamp(y - j, 0, 1), k = j * nx + i;
     return (a[k] * (1 - u) + a[k + 1] * u) * (1 - v) + (a[k + nx] * (1 - u) + a[k + nx + 1] * u) * v;
   }
-  /* Niederschlag: je Rasterfeld einige senkrechte Schleier in zufälliger Richtung, von der Wolke bis unter das Gelände */
+  /* Niederschlag: weiche Vorhänge unter der Wolke, so wie man Regen von weitem sieht. Je Rasterfeld zwei bis vier Schäfte an
+   * zufälligen Orten, jeder aus drei senkrechten Flächen im Winkel von 60 Grad: so ist er von jeder Seite gleich breit und nie nur ein
+   * Strich. Quer läuft die Deckkraft weich aus, der Höhe nach ist der Vorhang gleich unter der Wolke am dichtesten und wird gegen den
+   * Boden lichter; der Wind trägt das untere Ende mit. Unter der Nullgradgrenze Regen in Blaugrau, darüber Schnee in Weiss. */
+  var SHAFT = [[-1, 0], [-0.55, 0.6], [0, 1], [0.55, 0.6], [1, 0]], RAIN_SHAFT = [84, 106, 140], SNOW_SHAFT = [208, 218, 240];
   function rainMeshes(f) {
-    var b = M.builder(2, [0.42, 0, 0, 0]), nx = GRID.nx, ny = GRID.ny, any = false;
-    var dx = (GRID.x1 - GRID.x0) / (nx - 1), dy = (GRID.y1 - GRID.y0) / (ny - 1);
+    var b = M.builder(2, [0.55, 0, 0, 0]), nx = GRID.nx, ny = GRID.ny, any = false, wk = windKt();
+    var dx = (GRID.x1 - GRID.x0) / (nx - 1), dy = (GRID.y1 - GRID.y0) / (ny - 1), cell = Math.min(dx * KX, dy * KY);
+    var wkt = Math.sqrt(wk[0] * wk[0] + wk[1] * wk[1]), wdir = wkt > 0 ? [wk[0] / wkt, wk[1] / wkt] : [0, 0];
     for (var j = 0; j < ny - 1; j++) for (var i = 0; i < nx - 1; i++) {
       var k = j * nx + i, most = Math.max(f.rain[k], f.rain[k + 1], f.rain[k + nx], f.rain[k + nx + 1]);
       if (most < 0.1) continue;
-      var count = most > 2 ? 6 : most > 0.6 ? 5 : 4;
+      var count = most > 2 ? 4 : most > 0.6 ? 3 : 2;
       for (var q = 0; q < count; q++) {
-        var seed = k * 7 + q, cx = i + 0.1 + 0.8 * rnd(seed), cy = j + 0.1 + 0.8 * rnd(seed + 0.5), ang = rnd(seed + 0.25) * Math.PI, half = 0.34 + 0.22 * rnd(seed + 0.75);
-        var ux = Math.cos(ang) * half, uy = Math.sin(ang) * half * (dx * KX) / (dy * KY), mm = at(f.rain, cx, cy);
+        var seed = k * 7 + q, cx = i + 0.1 + 0.8 * rnd(seed), cy = j + 0.1 + 0.8 * rnd(seed + 0.5), mm = at(f.rain, cx, cy);
         if (mm < 0.08) continue;
+        var half = cell * (0.15 + 0.13 * rnd(seed + 0.75)) * (mm > 1 ? 1.2 : 1);          // halbe Breite in km
         var top = at(f.low, cx, cy) > 0.15 ? at(f.lowAlt, cx, cy) + 150 : at(f.midAlt, cx, cy), zero = at(f.zero, cx, cy), snowy = at(f.snowShare, cx, cy);
         top = clamp(top, 900, 6500);
-        var alpha = clamp(0.16 + 0.2 * Math.sqrt(mm), 0, 0.62), rows = [[-200, RAIN]];
-        if (zero <= 350 || snowy > 0.85) rows = [[-200, SNOW], [top, SNOW]];
-        else if (zero < top - 250) rows.push([zero - 130, RAIN], [zero + 130, SNOW], [top, SNOW]);
-        else rows.push([top, RAIN]);
-        var cols = [[-1, 0], [0, 1], [1, 0]], len = half * dx * KX * 1000, first = -1;
-        b.room(cols.length * rows.length);
-        for (var c = 0; c < cols.length; c++) {
-          var lon = GRID.x0 + (cx + ux * cols[c][0]) * dx, lat = GRID.y0 + (cy + uy * cols[c][0]) * dy;
-          for (var r = 0; r < rows.length; r++) {
-            var id = b.v(lon, lat, rows[r][0], seed * 913 + (cols[c][0] + 1) * len, clamp((rows[r][0] + 200) / (top + 200), 0, 1), [rows[r][1][0], rows[r][1][1], rows[r][1][2], alpha * cols[c][1]]);
-            if (first < 0) first = id;
-            if (c > 0 && r > 0) b.quad(id - rows.length - 1, id - 1, id - rows.length, id);
+        var allSnow = zero <= 350 || snowy > 0.85, a0 = clamp(0.08 + 0.16 * Math.sqrt(mm), 0.1, 0.44) * (allSnow ? 0.9 : 1);
+        // so weit trägt der Wind das untere Ende auf dem Weg von der Wolke zum Boden (Schnee fällt langsamer), höchstens gut die halbe Breite
+        var lean = Math.min(wkt * 0.5144 * (top + 200) / (allSnow ? 1.3 : 5.5) * 0.45 / 1000, half * 0.7);
+        var prof = [[-200, 0.55], [top * 0.45, 0.85], [top * 0.8, 1], [top, 0]], alts = prof.map(function (r) { return r[0]; });
+        var band = !allSnow && zero > 0 && zero < top - 250;          // Regen unten, Schnee oben: weicher Übergang an der Nullgradgrenze
+        if (band) alts.push(zero - 120, zero + 120);
+        alts.sort(function (x, y) { return x - y; });
+        var rows = [];
+        alts.forEach(function (alt) { if (!rows.length || alt - rows[rows.length - 1][0] > 40) rows.push([alt, profAt(prof, alt)]); });
+        var rot = rnd(seed + 0.25) * Math.PI / 3, lon0 = GRID.x0 + cx * dx, lat0 = GRID.y0 + cy * dy;
+        b.room(3 * SHAFT.length * rows.length);
+        for (var p = 0; p < 3; p++) {
+          var ang = rot + p * Math.PI / 3, ux = Math.cos(ang), uy = Math.sin(ang), base = (seed % 13) * 997 + p * 331;
+          for (var c = 0; c < SHAFT.length; c++) {
+            var h = SHAFT[c][0] * half;
+            for (var r = 0; r < rows.length; r++) {
+              var alt = rows[r][0], sl = lean * (top - alt) / (top + 200), col = allSnow ? SNOW_SHAFT : band ? mixRgb(RAIN_SHAFT, SNOW_SHAFT, clamp((alt - zero + 120) / 240, 0, 1)) : RAIN_SHAFT;
+              var id = b.v(lon0 + (ux * h + wdir[0] * sl) / KX, lat0 + (uy * h + wdir[1] * sl) / KY, alt, base + h * 1000, ang, [col[0], col[1], col[2], a0 * SHAFT[c][1] * rows[r][1]]);
+              if (c > 0 && r > 0) b.quad(id - rows.length - 1, id - 1, id - rows.length, id);
+            }
           }
         }
         any = true;
@@ -10029,6 +10156,13 @@ window.ALPINAV_CONFIG = {
     }
     return any ? b.done() : [];
   }
+  function profAt(prof, alt) {          // Deckkraft der Höhe nach, geradlinig zwischen den Stützwerten
+    for (var n = 1; n < prof.length; n++) if (alt <= prof[n][0]) return prof[n - 1][1] + (prof[n][1] - prof[n - 1][1]) * clamp((alt - prof[n - 1][0]) / (prof[n][0] - prof[n - 1][0]), 0, 1);
+    return prof[prof.length - 1][1];
+  }
+  function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  /* Von oben gesehen wären die Vorhänge nur Striche: flach blickend blenden sie aus, dann zeigt der Farbton am Boden den Niederschlag */
+  function rainFade() { return map ? clamp((map.getPitch() - 15) / 25, 0, 1) : 1; }
   /* Auf dem Gelände: der Schatten der Wolken und, wo es regnet oder schneit, ein Farbton. So liest sich das Wetter auch beim Blick
    * senkrecht von oben, wo die Schleier des Niederschlags nur als Striche erscheinen. Ein kleines Bild, das die Karte weich vergrössert. */
   var GROUND = 'wx3d-ground', OVER = 4;
@@ -10069,12 +10203,15 @@ window.ALPINAV_CONFIG = {
   /* Zug der Wolken: der mittlere Wind der Bergstationen, auf der Karte rund 15-mal so schnell wie in Wirklichkeit, damit man es
    * sieht. Bei Windstille oder ohne Messwerte ziehen sie nicht, sie verändern nur langsam ihre Form. Ergebnis in km/s (Ost, Nord). */
   var DRIFT = 0.0075;          // km/s je Knoten
-  function drift() {
+  function windKt() {          // mittlerer Wind der Bergstationen in Knoten, dorthin, wohin er weht: [Ost, Nord]
     var T = window.AlpiTurb, list = T && window.ALPINAV_STATIONS && W.state.obs ? T.winds(window.ALPINAV_STATIONS, W.state.obs, Date.now()) : [];
     if (list.length < 3) return [0, 0];
     var u = 0, v = 0;
-    list.forEach(function (w) { var r = w.dir * Math.PI / 180; u -= Math.sin(r) * w.kt; v -= Math.cos(r) * w.kt; });          // wohin der Wind weht
-    u /= list.length; v /= list.length;
+    list.forEach(function (w) { var r = w.dir * Math.PI / 180; u -= Math.sin(r) * w.kt; v -= Math.cos(r) * w.kt; });
+    return [u / list.length, v / list.length];
+  }
+  function drift() {
+    var w = windKt(), u = w[0], v = w[1];
     var kt = Math.sqrt(u * u + v * v);
     if (kt < 3) return [0, 0];
     var s = Math.min(kt, 45) / kt * DRIFT;
@@ -10103,7 +10240,7 @@ window.ALPINAV_CONFIG = {
     M.set('fog', deck, { z: 18, opacity: 1, moving: 240 });          // Wolken und Nebel bewegen sich langsam: wenige Bilder je Sekunde genügen
     M.set('metar', low, { z: 19, opacity: 1, moving: 200 });
     M.set('clouds', clouds, { z: 20, opacity: 1, moving: 160 });
-    M.set('rain', rain, { z: 25, opacity: 1, moving: true });
+    M.set('rain', rain, { z: 25, opacity: rainFade(), moving: true });
     setGround(ground);
     built = { clouds: clouds.length, rain: rain.length, fog: deck.length, metar: low.length, ground: !!ground };
     L.emit('wx3d', stateOf());
@@ -10187,6 +10324,8 @@ window.ALPINAV_CONFIG = {
     timer = setInterval(function () { if (prefs.on && !document.hidden && stale()) load(true); }, 5 * 60000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden && prefs.on && stale()) load(true); });
     L.on('wx-obs', fogLater); L.on('wx-metar', fogLater);
+    var fade = rainFade();
+    map.on('pitch', function () { var o = rainFade(); if (Math.abs(o - fade) > 0.02 || (o === 0) !== (fade === 0) || (o === 1) !== (fade === 1)) { fade = o; M.style('rain', { opacity: o }); } });
     data = fromStore();          // Daten vom letzten Laden der Seite
     if (data) state = 'ready';
     refreshFog();
@@ -19677,6 +19816,20 @@ window.ALPINAV_SCHOOLS = {
       throw fail('store', storeText(r));
     });
   }
+  /* Ein Aufruf der Datenbank mit der Anmeldung dieses Kontos, für andere Teile der App (Live-Standort, share.js).
+   * path: der Teil nach documents/. Fehler tragen kind und, bei einer Antwort, status. */
+  function fsRequest(method, path, body, retried) {
+    if (!session || !cfg) return Promise.reject(fail('signedout', 'Nicht angemeldet.'));
+    return token(retried).then(function (t) {
+      var head = { Authorization: 'Bearer ' + t };
+      if (body) head['Content-Type'] = 'application/json';
+      return request(FS + encodeURIComponent(cfg.projectId) + '/databases/(default)/documents/' + path, { method: method, headers: head, body: body ? JSON.stringify(body) : undefined });
+    }).then(function (r) {
+      if (r.ok) return r.body;
+      if (r.status === 401 && !retried) return fsRequest(method, path, body, true);
+      var e = fail('store', storeText(r)); e.status = r.status; throw e;
+    });
+  }
   function firebaseBackend(s) {
     return { kind: 'firebase', uid: s.uid, where: 'in deinem Konto', tag: 'Konto',
       list: function () {
@@ -20049,8 +20202,23 @@ window.ALPINAV_SCHOOLS = {
     return box;
   }
   /* Sicherheitsregeln für Firestore: jede Person liest und schreibt nur unter ihrer eigenen Kennung */
+  /* Regeln: eigene Routen nur für die eigene Person; ein geteilter Live-Standort (shares/{Kennung}) ist ohne Anmeldung lesbar, aber nur
+   * einzeln mit seiner Kennung und nur bis zu seinem Ende; schreiben darf ihn nur, wer ihn angelegt hat, mit einem Ende in höchstens 12 Stunden */
   var RULES = ["rules_version = '2';", 'service cloud.firestore {', '  match /databases/{database}/documents {', '    match /users/{uid}/{document=**} {',
-    '      allow read, write: if request.auth != null && request.auth.uid == uid;', '    }', '  }', '}'].join('\n');
+    '      allow read, write: if request.auth != null && request.auth.uid == uid;', '    }',
+    '    match /shares/{id} {',
+    '      function valid(d) {',
+    "        return d.keys().hasOnly(['v', 'owner', 'name', 'lat', 'lon', 'acc', 'alt', 'at', 'seen', 'until'])",
+    '          && d.owner == request.auth.uid && d.name is string && d.name.size() <= 40 && d.until is timestamp;',
+    '      }',
+    '      allow get: if resource.data.until > request.time;',
+    '      allow create: if request.auth != null && valid(request.resource.data) && request.resource.data.until > request.time',
+    "        && request.resource.data.until < request.time + duration.value(725, 'm');",
+    '      allow update: if request.auth != null && resource.data.owner == request.auth.uid && resource.data.until > request.time',
+    '        && valid(request.resource.data) && request.resource.data.until == resource.data.until;',
+    '      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;',
+    '    }',
+    '  }', '}'].join('\n');
   function setupBox() {
     var key = el('input', { type: 'text', name: 'apiKey', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '100', placeholder: 'AIza…' });
     var pid = el('input', { type: 'text', name: 'projectId', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '30', placeholder: 'mein-projekt-12345' });
@@ -20059,7 +20227,7 @@ window.ALPINAV_SCHOOLS = {
         el('li', null, ['In der ', el('a', { href: 'https://console.firebase.google.com/', target: '_blank', rel: 'noopener', text: 'Firebase-Konsole' }), ' ein Projekt anlegen. Der kostenlose Tarif genügt, Google Analytics braucht es nicht.']),
         el('li', { text: 'Unter «Authentication» (im Bereich «Security») im Register «Sign-in method» den Anbieter «Email/Password» einschalten und speichern.' }),
         el('li', { text: 'Unter «Firestore» (im Bereich «Databases & Storage») eine Datenbank erstellen: Standort in Europa, zum Beispiel europe-west6 (Zürich), und «Production mode».' }),
-        el('li', null, ['Im Register «Rules» der Datenbank diese Regeln einsetzen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen.',
+        el('li', null, ['Im Register «Rules» der Datenbank diese Regeln einsetzen und veröffentlichen. Damit sieht jede Person nur ihre eigenen Routen, und ein geteilter Live-Standort ist nur über seinen Link lesbar, solange die Freigabe läuft.',
           el('pre', { class: 'rules', id: 'acct-rules', tabindex: '0', text: RULES }),
           el('button', { class: 'btn', type: 'button', id: 'acct-rules-copy', text: 'Regeln kopieren', onclick: function () {
             L.copyText(RULES).then(function (ok) { say(ok ? 'good' : 'warn', ok ? 'Die Regeln sind in der Zwischenablage.' : 'Kopieren ist hier nicht möglich. Markiere die Regeln von Hand.'); });
@@ -20160,7 +20328,549 @@ window.ALPINAV_SCHOOLS = {
     tag: function () { return remote ? remote.tag : 'Konto'; },
     status: function () { return { kind: status.kind, text: status.text, at: status.at }; },
     routes: { list: listRoutes, save: saveRoute, remove: removeRoute },
-    sync: sync, signIn: signIn, signOut: signOut, resetPassword: resetPassword, backupText: backupText, restore: restore
+    sync: sync, signIn: signIn, signOut: signOut, resetPassword: resetPassword, backupText: backupText, restore: restore,
+    /* für den Live-Standort (share.js): Projekt, Schlüssel und Person dieses Kontos, und ein angemeldeter Aufruf der Datenbank */
+    firebase: function () { return cfg && session ? { projectId: cfg.projectId, apiKey: cfg.apiKey, uid: session.uid } : null; },
+    fsRequest: fsRequest
+  };
+})();
+</script>
+<script>
+/* share.js */
+/* AlpiNav – Live-Standort teilen (window.AlpiShare).
+ *
+ * Wer teilt, schickt seine Position laufend in die Firebase-Datenbank des eigenen Kontos (Firestore, Eintrag shares/{Kennung}).
+ * Wer den Link mit der Kennung öffnet, sieht sie auf der Karte, ohne Konto. Die Kennung ist eine Zufallszahl mit 128 Bit: ohne den
+ * Link findet niemand die Freigabe, und die Regeln der Datenbank lassen nur das Lesen einzelner Einträge zu, kein Auflisten.
+ * Die Freigabe endet nach der gewählten Dauer, höchstens nach 12 Stunden: danach gibt die Datenbank nichts mehr heraus, und die App
+ * löscht den Eintrag. Gespeichert ist immer nur die letzte Position, keine Spur.
+ *
+ * Der Link: https://djsunji.github.io/AlpiNav/#live=<Projekt>/<Kennung>/<Schlüssel>. Projekt und Schlüssel (öffentliche Kennungen
+ * des Firebase-Projekts, siehe config.js) stehen darin, weil diese Einstellungen oft nur auf dem Gerät der teilenden Person liegen.
+ * Beim Öffnen nimmt die App den Link aus der Adresszeile (die Karte schreibt dort ihre Lage hinein) und merkt ihn sich für diesen Tab.
+ * In der Artefakt-Fassung gibt es das alles nicht: dort sind fremde Dienste gesperrt. */
+(function () {
+  'use strict';
+  var L = window.AlpiLib, $ = L.$, el = L.el, clear = L.clear, store = L.store;
+  var ARTIFACT = window.ALPINAV_MODE === 'artifact';
+  var FS = 'https://firestore.googleapis.com/v1/projects/';
+  var ONLINE = 'https://djsunji.github.io/AlpiNav/';
+  var MAX_MIN = 720;
+  var DURATIONS = [[15, '15 Minuten'], [30, '30 Minuten'], [60, '1 Stunde'], [120, '2 Stunden'], [180, '3 Stunden'], [240, '4 Stunden'],
+    [360, '6 Stunden'], [480, '8 Stunden'], [720, '12 Stunden']];
+  /* Takt in ms. Senden: frühestens nach minGap, bei Bewegung ab MOVE_M Metern nach moveGap, sonst ein Lebenszeichen nach beat.
+   * Ansehen: alle poll; ohne Lebenszeichen seit stale gilt die Position als alt. Die Tests verkürzen das mit tune(). */
+  var T = { minGap: 10000, moveGap: 15000, beat: 60000, poll: 15000, stale: 150000, tick: 5000 };
+  var MOVE_M = 25, skew = 0;
+  function now() { return Date.now() + skew; }
+  var PROJECT_RE = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, ID_RE = /^[A-Za-z0-9_-]{20,40}$/, KEY_RE = /^[A-Za-z0-9_-]{20,100}$/;
+  var LINK_RE = /^#live=([a-z][a-z0-9-]{4,28}[a-z0-9])\/([A-Za-z0-9_-]{20,40})(?:\/([A-Za-z0-9_-]{20,100}))?$/;
+  var app = null, map = null, ui = {};
+
+  function has(v) { return v !== null && v !== undefined && v !== '' && isFinite(v); }
+  function clock(ms, sec) {
+    try { return new Intl.DateTimeFormat('de-CH', { hour: '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined, hour12: false, timeZone: 'Europe/Zurich' }).format(new Date(ms)); }
+    catch (e) { var d = new Date(ms); return L.pad2(d.getHours()) + ':' + L.pad2(d.getMinutes()) + (sec ? ':' + L.pad2(d.getSeconds()) : ''); }
+  }
+  function ago(ms) {          // «vor 12 s», «vor 3 min», «vor 1 h 20 min»
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return 'vor ' + s + ' s';
+    var m = Math.round(s / 60);
+    return m < 60 ? 'vor ' + m + ' min' : 'vor ' + Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  }
+  function left(ms) {        // «3 h 52 min», «12 min», «unter 1 min»
+    var m = Math.floor(ms / 60000);
+    if (m < 1) return 'unter 1 min';
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  }
+
+  /* ---------- Firestore ---------- */
+  function stamp(ms) { return { timestampValue: new Date(ms).toISOString() }; }
+  function dbl(v) { return { doubleValue: v }; }
+  function value(f) {
+    if (!f || typeof f !== 'object') return null;
+    if ('doubleValue' in f) return +f.doubleValue;
+    if ('integerValue' in f) return +f.integerValue;
+    if ('stringValue' in f) return String(f.stringValue);
+    if ('timestampValue' in f) { var t = Date.parse(f.timestampValue); return isFinite(t) ? t : null; }
+    return null;
+  }
+  function newId() {          // 128 Bit aus dem Zufall des Browsers, als 22 Zeichen
+    var b = new Uint8Array(16), s = '';
+    window.crypto.getRandomValues(b);
+    for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return window.btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function linkOf(s) {
+    var base = /^https?:$/.test(window.location.protocol) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname) ? window.location.origin + window.location.pathname : ONLINE;
+    return base + '#live=' + s.project + '/' + s.id + '/' + s.key;
+  }
+
+  /* ---------- Eigene Freigabe ---------- */
+  var prefs = store.get('share-prefs', {}) || {};
+  function savePrefs() { store.set('share-prefs', { dur: prefs.dur, name: prefs.name, ok: !!prefs.ok, wake: prefs.wake !== false }); }
+  function validShare(s) {
+    return !!s && typeof s === 'object' && ID_RE.test(s.id) && PROJECT_RE.test(s.project) && KEY_RE.test(s.key) && typeof s.owner === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(s.owner) && has(s.until);
+  }
+  function readMine() {
+    var s = store.get('share', null);
+    return validShare(s) ? { id: s.id, project: s.project, key: s.key, owner: s.owner, until: +s.until, name: String(s.name || '').slice(0, 40) } : null;
+  }
+  var me = readMine();
+  var run = { busy: false, ending: false, sentAt: 0, fixAt: 0, last: null, acc: null, status: '', err: '', timer: 0 };
+  function account() { return window.AlpiAccount || null; }
+  function firebase() { var a = account(); return a && a.firebase ? a.firebase() : null; }          // { projectId, apiKey, uid } oder null
+  function need() {          // was zum Teilen fehlt: '' nichts, 'artifact', 'setup' (kein Firebase-Projekt), 'login'
+    if (ARTIFACT) return 'artifact';
+    var a = account();
+    if (!a || !a.firebase || a.mode() !== 'firebase') return 'setup';
+    return firebase() ? '' : 'login';
+  }
+  function gps() { var G = window.AlpiGps; return G && G.state ? G.state() : null; }
+  function fixNow() {
+    var s = gps(), f = s && s.status === 'fix' ? s.fix : null;
+    return f && has(f.lat) && has(f.lon) ? f : null;
+  }
+  function ensureGps() {
+    var G = window.AlpiGps, s = gps();
+    if (G && s && (!s.on || s.status === 'off' || s.status === 'error' || s.status === 'unavailable')) G.start(true);
+  }
+  function posFields(f, t) {
+    var o = { lat: dbl(+f.lat.toFixed(6)), lon: dbl(+f.lon.toFixed(6)), at: stamp(Math.min(f.time || t, t)), seen: stamp(t) };
+    if (has(f.acc_m)) o.acc = dbl(Math.max(1, Math.round(f.acc_m)));
+    if (has(f.alt_m)) o.alt = dbl(Math.round(f.alt_m));
+    return o;
+  }
+  function errText(e) {
+    if (e && e.status === 403) return 'Die Datenbank lässt das Teilen nicht zu. Setze im Firebase-Projekt die Regeln aus der Anleitung im Reiter «Konto» neu ein: sie enthalten jetzt auch den Live-Standort.';
+    return e && e.message ? e.message : 'Das hat nicht geklappt.';
+  }
+  function say(kind, text) { if (!ui.msg) return; ui.msg.className = 'small share-msg' + (kind ? ' ' + kind : ''); ui.msg.textContent = text || ''; }
+
+  function start() {
+    if (me || run.busy) return;
+    var f = firebase();
+    if (!f) { render(); return; }
+    if (!(window.crypto && window.crypto.getRandomValues)) { say('bad', 'Dieser Browser kann keine sichere Kennung erzeugen.'); return; }
+    var dur = Math.min(MAX_MIN, Math.max(15, Math.round(+ui.dur.value) || 240)), name = ui.name.value.replace(/\s+/g, ' ').trim().slice(0, 40), t = now();
+    prefs.dur = dur; prefs.name = name; savePrefs();
+    var s = { id: newId(), project: f.projectId, key: f.apiKey, owner: f.uid, until: t + dur * 60000, name: name };
+    var fields = { v: { integerValue: '1' }, owner: { stringValue: s.owner }, name: { stringValue: name }, until: stamp(s.until) }, fix = fixNow();
+    if (fix) { var p = posFields(fix, t); Object.keys(p).forEach(function (k) { fields[k] = p[k]; }); }
+    run.busy = true; say('', 'Die Freigabe wird eingerichtet …'); render();
+    ensureGps();
+    account().fsRequest('POST', 'shares?documentId=' + encodeURIComponent(s.id), { fields: fields }).then(function () {
+      run.busy = false; me = s; store.set('share', s);
+      run.sentAt = t; run.fixAt = fix ? fix.time : 0; run.last = fix ? [fix.lon, fix.lat] : null; run.acc = fix ? fix.acc_m : null;
+      run.status = fix ? 'ok' : 'wait'; run.err = '';
+      say('good', 'Die Freigabe läuft. Schick den Link an die Menschen, die dich sehen sollen.');
+      begin(); render();
+    }, function (e) { run.busy = false; say('bad', errText(e)); render(); });
+  }
+  function begin() {
+    clearInterval(run.timer);
+    run.timer = setInterval(tick, T.tick);
+    wake(); tick();
+  }
+  function stopRun() { clearInterval(run.timer); run.timer = 0; run.busy = false; run.ending = false; run.sentAt = 0; run.fixAt = 0; run.last = null; run.acc = null; run.status = ''; run.err = ''; wake(); }
+  function tick() {
+    if (!me) return;
+    if (now() >= me.until) { finish('expired'); return; }
+    send(); renderState();
+  }
+  /* Senden, wenn es an der Zeit ist: neue Position (bewegt oder lange her) oder ein Lebenszeichen */
+  function send() {
+    if (!me || run.busy || run.ending) return;
+    var t = now(), fix = fixNow(), fresh = !!fix && fix.time > run.fixAt;
+    var moved = fresh && run.last ? L.hav(run.last, [fix.lon, fix.lat]) * 1000 : Infinity;
+    // Lebenszeichen (nur seen) bloss, solange das Gerät einen Standort hat: ohne ihn soll die letzte Position bei den anderen alt aussehen
+    var due = (fresh && t - run.sentAt >= T.minGap && (moved >= MOVE_M || t - run.sentAt >= T.moveGap)) || (!!fix && t - run.sentAt >= T.beat);
+    if (!due) return;
+    var fields = fresh ? posFields(fix, t) : { seen: stamp(t) }, s = me;
+    // im Feldfilter stehen bei einer neuen Position alle Felder dazu: was in ihr fehlt (Genauigkeit, Höhe), löscht die Datenbank, statt den alten Wert zu behalten
+    var mask = (fresh ? ['lat', 'lon', 'acc', 'alt', 'at', 'seen'] : ['seen']).map(function (k) { return 'updateMask.fieldPaths=' + k; }).join('&');
+    run.busy = true;
+    account().fsRequest('PATCH', 'shares/' + encodeURIComponent(s.id) + '?' + mask + '&currentDocument.exists=true', { fields: fields }).then(function () {
+      run.busy = false;
+      if (me !== s) return;
+      run.sentAt = t; run.err = '';
+      if (fresh) { run.fixAt = fix.time; run.last = [fix.lon, fix.lat]; run.acc = fix.acc_m; }
+      run.status = run.fixAt ? 'ok' : 'wait';
+      renderState();
+    }, function (e) {
+      run.busy = false;
+      if (me !== s) return;
+      if (e && (e.status === 403 || e.status === 404)) { if (now() >= s.until) finish('expired'); else gone(); return; }
+      run.status = 'net';
+      run.err = e && e.kind === 'net' ? 'Keine Verbindung: AlpiNav sendet wieder, sobald das Netz da ist.' : (e && e.message) || 'Senden hat nicht geklappt.';
+      renderState();
+    });
+  }
+  /* Ende: selber beendet oder abgelaufen. Der Eintrag wird gelöscht; geht das nicht (kein Netz), versucht es die App später wieder. */
+  function finish(reason) {
+    if (!me || run.ending) return;
+    var s = me;
+    run.ending = true; renderState();
+    remove(s).then(function (ok) {
+      me = null; store.remove('share'); stopRun();
+      if (!ok) queue(s);
+      if (reason === 'expired') say('good', 'Die Freigabe ist abgelaufen. Der Link zeigt nichts mehr.');
+      else say(ok ? 'good' : 'warn', ok ? 'Die Freigabe ist beendet und gelöscht. Der Link zeigt nichts mehr.'
+        : 'Beendet. Gelöscht wird der Eintrag erst mit Verbindung: bis dahin zeigt der Link die letzte Position, längstens bis ' + clock(s.until) + ' Uhr.');
+      render();
+    });
+  }
+  function gone() {          // den Eintrag gibt es nicht mehr, obwohl die Zeit noch läuft (zum Beispiel auf einem anderen Gerät beendet)
+    me = null; store.remove('share'); stopRun();
+    say('warn', 'Diese Freigabe gibt es nicht mehr. Sie wurde wohl anderswo beendet.');
+    render();
+  }
+  function remove(s) {          // true: der Eintrag ist weg (oder nicht mehr zu erreichen, weil er schon weg ist)
+    var a = account(), f = firebase();
+    if (!a || !f || f.uid !== s.owner || f.projectId !== s.project) return Promise.resolve(false);
+    return a.fsRequest('DELETE', 'shares/' + encodeURIComponent(s.id)).then(function () { return true; }, function (e) { return !!e && (e.status === 403 || e.status === 404); });
+  }
+  function queue(s) {
+    var list = (store.get('share-del', []) || []).filter(validShare).filter(function (x) { return x.id !== s.id && now() - x.until < 7 * 86400000; });
+    list.push({ id: s.id, project: s.project, key: s.key, owner: s.owner, until: s.until });
+    store.set('share-del', list.slice(-20));
+  }
+  var retrying = false;
+  function retryDeletes() {
+    var list = (store.get('share-del', []) || []).filter(validShare), f = firebase();
+    if (retrying || !list.length || !f) return;
+    retrying = true;
+    var mine = list.filter(function (x) { return x.owner === f.uid && x.project === f.projectId; });
+    Promise.all(mine.map(function (x) { return remove(x).then(function (ok) { return ok ? x.id : null; }); })).then(function (done) {
+      retrying = false;
+      var rest = (store.get('share-del', []) || []).filter(validShare).filter(function (x) { return done.indexOf(x.id) < 0 && now() - x.until < 7 * 86400000; });
+      if (rest.length) store.set('share-del', rest); else store.remove('share-del');
+    });
+  }
+
+  /* Bildschirm anlassen, solange geteilt wird: ein gesperrtes Handy hält die Seite an */
+  var lock = null;
+  function wake() {
+    var want = !!me && prefs.wake !== false && !document.hidden;
+    if (want && !lock && navigator.wakeLock && navigator.wakeLock.request) {
+      lock = 'pending';
+      navigator.wakeLock.request('screen').then(function (l) {
+        lock = l;
+        l.addEventListener('release', function () { if (lock === l) lock = null; });
+        if (!me || prefs.wake === false) release();
+      }, function () { lock = null; });
+    } else if (!want && lock && lock !== 'pending') release();
+  }
+  function release() { var l = lock; lock = null; if (l && l.release) l.release().catch(function () { /* schon frei */ }); }
+
+  /* ---------- Bedienung im Reiter «Wandern» ---------- */
+  function privacy() {
+    return el('div', { class: 'note share-privacy', id: 'share-privacy' }, [
+      el('strong', { text: 'Datenschutz' }),
+      el('ul', null, [
+        el('li', { text: 'Wer den Link hat, sieht deinen genauen Standort, bis die Freigabe endet. Schick ihn nur Menschen, denen du vertraust.' }),
+        el('li', { text: 'Gespeichert wird nur die letzte Position mit Genauigkeit, Höhe und Uhrzeit, dazu der Name oben und das Ende der Freigabe. Keine Spur, keine E-Mail-Adresse. Die Daten liegen in der Firebase-Datenbank dieser App bei Google.' }),
+        el('li', { text: 'Nach der gewählten Dauer, höchstens nach 12 Stunden, gibt die Datenbank nichts mehr heraus, und AlpiNav löscht den Eintrag. Beenden kannst du jederzeit.' }),
+        el('li', { text: 'Gesendet wird nur, solange AlpiNav offen ist und das Gerät einen Standort hat. Das ersetzt keinen Notruf: im Notfall Rega 1414 oder 112.' })]),
+      app && app.hintLink ? app.hintLink('live') : null]);
+  }
+  function build(host) {
+    ui.box = host;
+    ui.intro = el('p', { class: 'small share-intro', text: 'Schick einen Link, und wer ihn öffnet, sieht auf der Karte, wo du gerade bist. Die Freigabe endet von selbst.' });
+    ui.needText = el('span');
+    ui.needBtn = el('button', { type: 'button', class: 'btn small-btn', id: 'share-need-btn', text: 'Zum Konto' });
+    ui.need = el('div', { class: 'note share-need', id: 'share-need', hidden: '' }, [ui.needText, ' ', ui.needBtn]);
+    ui.dur = el('select', { id: 'share-dur', 'aria-label': 'Dauer der Freigabe' });
+    DURATIONS.forEach(function (d) { ui.dur.appendChild(el('option', { value: String(d[0]), text: d[1] })); });
+    ui.dur.value = String(DURATIONS.some(function (d) { return d[0] === prefs.dur; }) ? prefs.dur : 240);
+    ui.name = el('input', { type: 'text', id: 'share-name', maxlength: '40', autocomplete: 'off', spellcheck: 'false', placeholder: 'dein Vorname', 'aria-label': 'Name auf der Karte' });
+    ui.name.value = typeof prefs.name === 'string' ? prefs.name.slice(0, 40) : '';
+    ui.ok = el('input', { type: 'checkbox', id: 'share-ok' });
+    ui.ok.checked = !!prefs.ok;
+    ui.start = el('button', { type: 'button', class: 'btn primary', id: 'share-start', text: 'Standort teilen' });
+    ui.form = el('div', { class: 'share-form', id: 'share-form' }, [
+      el('div', { class: 'fields' }, [
+        el('label', null, [el('span', { text: 'Dauer' }), ui.dur]),
+        el('label', null, [el('span', { text: 'Name auf der Karte' }), ui.name])]),
+      privacy(),
+      el('div', { class: 'checks share-ok' }, [el('label', null, [ui.ok, el('span', { text: 'Verstanden: Wer den Link hat, sieht meinen Standort.' })])]),
+      el('div', { class: 'row' }, [ui.start])]);
+    ui.state = el('p', { class: 'share-state', id: 'share-state' });
+    ui.sub = el('p', { class: 'small muted share-sub', id: 'share-sub' });
+    ui.link = el('input', { type: 'text', id: 'share-link', readonly: '', 'aria-label': 'Link zum Live-Standort', spellcheck: 'false' });
+    ui.copy = el('button', { type: 'button', class: 'btn', id: 'share-copy', text: 'Link kopieren' });
+    ui.send = el('button', { type: 'button', class: 'btn', id: 'share-send', text: 'Link senden …' });
+    ui.wake = el('input', { type: 'checkbox', id: 'share-wake' });
+    ui.wakeRow = el('div', { class: 'checks' }, [el('label', null, [ui.wake, el('span', { text: 'Bildschirm anlassen, solange ich teile' })])]);
+    ui.stop = el('button', { type: 'button', class: 'btn danger', id: 'share-stop', text: 'Freigabe beenden' });
+    ui.active = el('div', { class: 'share-active', id: 'share-active', hidden: '' }, [ui.state, ui.sub,
+      el('div', { class: 'share-link' }, [ui.link]),
+      el('div', { class: 'row' }, [ui.copy, ui.send]),
+      ui.wakeRow,
+      el('div', { class: 'row' }, [ui.stop]),
+      el('p', { class: 'small muted', text: 'Der Link zeigt den Standort nur, solange die Freigabe läuft. Gesendet wird nur, solange AlpiNav offen ist.' })]);
+    ui.msg = el('p', { class: 'small share-msg', id: 'share-msg', role: 'status' });
+    [ui.intro, ui.need, ui.form, ui.active, ui.msg].forEach(function (n) { host.appendChild(n); });
+
+    ui.needBtn.addEventListener('click', function () { app.setTab('konto'); });
+    ui.ok.addEventListener('change', function () { prefs.ok = ui.ok.checked; savePrefs(); render(); });
+    ui.dur.addEventListener('change', function () { prefs.dur = +ui.dur.value; savePrefs(); });
+    ui.name.addEventListener('change', function () { prefs.name = ui.name.value.replace(/\s+/g, ' ').trim().slice(0, 40); savePrefs(); });
+    ui.start.addEventListener('click', start);
+    ui.stop.addEventListener('click', function () { finish('stop'); });
+    ui.copy.addEventListener('click', function () {
+      if (!me) return;
+      L.copyText(linkOf(me)).then(function (ok) { say(ok ? 'good' : 'warn', ok ? 'Der Link ist in der Zwischenablage.' : 'Kopieren geht hier nicht. Markiere den Link von Hand.'); });
+    });
+    ui.link.addEventListener('focus', function () { try { ui.link.select(); } catch (e) { /* egal */ } });
+    ui.send.addEventListener('click', function () {
+      if (!me || !navigator.share) return;
+      navigator.share({ title: 'Mein Live-Standort', text: 'Hier siehst du, wo ich gerade bin, bis ' + clock(me.until) + ' Uhr:', url: linkOf(me) }).catch(function () { /* abgebrochen */ });
+    });
+    ui.wake.addEventListener('change', function () { prefs.wake = ui.wake.checked; savePrefs(); wake(); });
+  }
+  function render() {
+    if (!ui.box) { pill(); return; }
+    var n = need(), active = !!me;
+    ui.need.hidden = active || !n || n === 'artifact';
+    ui.needText.textContent = n === 'login' ? 'Zum Teilen musst du in deinem Konto angemeldet sein.'
+      : 'Zum Teilen braucht AlpiNav ein Konto mit eigenem Firebase-Projekt. Wie das geht, steht im Reiter «Konto».';
+    ui.form.hidden = active;
+    ui.start.disabled = !!n || !ui.ok.checked || run.busy;
+    ui.start.title = n ? 'Dafür braucht es ein angemeldetes Konto.' : !ui.ok.checked ? 'Erst den Hinweis zum Datenschutz bestätigen.' : '';
+    ui.active.hidden = !active;
+    if (active) ui.link.value = linkOf(me);
+    ui.send.hidden = !navigator.share;
+    ui.wakeRow.hidden = !(navigator.wakeLock && navigator.wakeLock.request);
+    ui.wake.checked = prefs.wake !== false;
+    renderState();
+  }
+  function renderState() {
+    pill();
+    if (!me || !ui.box) return;
+    var t = now(), g = gps(), dot = run.ending ? 'wait' : run.status === 'ok' ? 'on' : run.status === 'net' ? 'bad' : 'wait';
+    clear(ui.state);
+    ui.state.appendChild(el('span', { class: 'lv-dot ' + dot }));
+    ui.state.appendChild(document.createTextNode(run.ending ? 'Die Freigabe wird beendet …' : 'Live bis ' + clock(me.until) + ' Uhr, noch ' + left(me.until - t)));
+    ui.sub.className = 'small share-sub ' + (run.err || (g && g.status === 'denied') ? 'bad' : 'muted');
+    ui.sub.textContent = run.err ? run.err
+      : g && g.status === 'denied' ? 'Der Standort ist für AlpiNav gesperrt, so kommt nichts an. Gib ihn in den Einstellungen des Browsers frei.'
+        : run.fixAt ? 'Zuletzt gesendet um ' + clock(run.sentAt, true) + ' Uhr' + (has(run.acc) ? ', auf rund ' + L.int(Math.max(1, Math.round(run.acc))) + ' m genau' : '') + '.'
+          : 'Warte auf die erste Position …';
+  }
+  function pill() {
+    var x = $('w-live-x'); if (!x) return;
+    clear(x);
+    if (me) x.appendChild(el('span', { class: 'wx-flag live' }, [el('span', { class: 'lv-dot on' }), 'live bis ' + clock(me.until)]));
+  }
+
+  /* ---------- Ansehen: ein Link zu einem Live-Standort ---------- */
+  function readView() {
+    if (ARTIFACT) return null;
+    var m = LINK_RE.exec(window.location.hash || ''), v = null;
+    if (m) {
+      v = { project: m[1], id: m[2], key: m[3] || '' };
+      try { window.sessionStorage.setItem('alpinav.live', JSON.stringify(v)); } catch (e) { /* ohne Speicher */ }
+      // aus der Adresszeile nehmen: die Karte schreibt dort ihre Lage hinein, und der Link soll nicht beim Bildschirmteilen herumstehen
+      try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); } catch (e) { /* bleibt stehen */ }
+      return v;
+    }
+    try { v = JSON.parse(window.sessionStorage.getItem('alpinav.live') || 'null'); } catch (e) { v = null; }
+    return v && PROJECT_RE.test(v.project) && ID_RE.test(v.id) && (!v.key || KEY_RE.test(v.key)) ? { project: v.project, id: v.id, key: v.key || '' } : null;
+  }
+  var watch = readView();
+  var V = { state: 'loading', d: null, timer: 0, ticker: 0, follow: true, marker: null, trail: [], fails: 0, shown: false, polls: 0 };
+  var LIVE = '#c2185b', OLD = '#8a8f96';
+
+  function poll() {
+    clearTimeout(V.timer); V.timer = 0;
+    if (!watch || document.hidden) return;          // im Hintergrund nicht: weiter beim Zurückkommen
+    var w = watch, url = FS + encodeURIComponent(w.project) + '/databases/(default)/documents/shares/' + encodeURIComponent(w.id) + (w.key ? '?key=' + encodeURIComponent(w.key) : '');
+    V.polls++;
+    L.fetchJson(url, 12000).then(function (doc) {
+      if (watch !== w) return;
+      V.fails = 0; take(doc); later(T.poll);
+    }, function (e) {
+      if (watch !== w) return;
+      if (e && (e.status === 403 || e.status === 404)) { ended(); return; }
+      V.fails++;
+      if (V.state !== 'ended') { V.state = 'net'; renderView(); }
+      later(Math.min(60000, T.poll * Math.pow(2, Math.min(V.fails, 2))));
+    });
+  }
+  function later(ms) { clearTimeout(V.timer); V.timer = setTimeout(poll, ms); }
+  function take(doc) {
+    var f = (doc && doc.fields) || {}, d = { name: String(value(f.name) || '').replace(/\s+/g, ' ').trim().slice(0, 40), lat: value(f.lat), lon: value(f.lon), acc: value(f.acc),
+      alt: value(f.alt), at: value(f.at), seen: value(f.seen), until: value(f.until) };
+    if (!has(d.until) || d.until <= now()) { ended(); return; }
+    if (!(has(d.lat) && has(d.lon) && Math.abs(d.lat) <= 90 && Math.abs(d.lon) <= 180)) { d.lat = d.lon = null; }
+    var prev = V.d;
+    V.d = d;
+    V.state = d.lat === null ? 'waiting' : 'live';
+    if (d.lat !== null) {
+      var last = V.trail[V.trail.length - 1];
+      if (!last || L.hav(last, [d.lon, d.lat]) > 0.01) { V.trail.push([d.lon, d.lat]); if (V.trail.length > 500) V.trail.shift(); }
+      draw();
+      if (!V.shown) { V.shown = true; showFirst(d); }
+      else if (V.follow && (!prev || prev.lat !== d.lat || prev.lon !== d.lon)) center(false);
+    }
+    renderView();
+  }
+  function ended() {
+    clearTimeout(V.timer); V.timer = 0;
+    V.state = 'ended'; V.d = null; V.trail = [];
+    try { window.sessionStorage.removeItem('alpinav.live'); } catch (e) { /* ohne Speicher */ }
+    draw(); renderView();
+  }
+  function closeView() {
+    watch = null; clearTimeout(V.timer); clearInterval(V.ticker); V.timer = V.ticker = 0;
+    try { window.sessionStorage.removeItem('alpinav.live'); } catch (e) { /* ohne Speicher */ }
+    V.d = null; V.trail = []; draw();
+    if (ui.view) ui.view.hidden = true;
+  }
+  function stale() { return !!V.d && has(V.d.seen) && now() - V.d.seen > T.stale; }
+  function showFirst(d) {
+    if (!map) return;
+    try { if (window.AlpiGps && window.AlpiGps.state().follow !== 'off') window.AlpiGps.follow('off'); } catch (e) { /* ohne GPS */ }
+    map.flyTo({ center: [d.lon, d.lat], zoom: Math.max(13.5, Math.min(map.getZoom(), 15)), pitch: Math.max(map.getPitch(), 45), duration: 1800, essential: true });
+  }
+  function center(now_) {
+    if (!map || !V.d || V.d.lat === null) return;
+    if (now_) map.flyTo({ center: [V.d.lon, V.d.lat], zoom: Math.max(map.getZoom(), 13), duration: 1200, essential: true });
+    else map.easeTo({ center: [V.d.lon, V.d.lat], duration: 1200, essential: true });
+  }
+
+  /* Auf der Karte: Punkt mit Namen (als HTML-Marke, sie steht auf dem Gelände), dazu Kreis der Genauigkeit und die Spur seit dem Öffnen */
+  function circle(lon, lat, m) {
+    var pts = [], k = Math.cos(lat * Math.PI / 180);
+    for (var i = 0; i <= 48; i++) { var a = i / 48 * 2 * Math.PI; pts.push([lon + Math.cos(a) * m / 111320 / k, lat + Math.sin(a) * m / 111320]); }
+    return pts;
+  }
+  function geo() {
+    var fs = [], d = V.d;
+    if (d && d.lat !== null) {
+      if (V.trail.length > 1) fs.push({ type: 'Feature', properties: { kind: 'trail' }, geometry: { type: 'LineString', coordinates: V.trail.slice() } });
+      if (has(d.acc) && d.acc >= 5 && d.acc <= 5000) fs.push({ type: 'Feature', properties: { kind: 'acc' }, geometry: { type: 'Polygon', coordinates: [circle(d.lon, d.lat, d.acc)] } });
+    }
+    return { type: 'FeatureCollection', features: fs };
+  }
+  function addLayers() {
+    if (!map || map.getSource('live-share')) return;
+    map.addSource('live-share', { type: 'geojson', data: geo() });
+    map.addLayer({ id: 'live-acc', type: 'fill', source: 'live-share', filter: ['==', ['get', 'kind'], 'acc'], paint: { 'fill-color': LIVE, 'fill-opacity': 0.14 } });
+    map.addLayer({ id: 'live-acc-line', type: 'line', source: 'live-share', filter: ['==', ['get', 'kind'], 'acc'], paint: { 'line-color': LIVE, 'line-width': 1.2, 'line-opacity': 0.55 } });
+    map.addLayer({ id: 'live-trail', type: 'line', source: 'live-share', filter: ['==', ['get', 'kind'], 'trail'], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': LIVE, 'line-width': 3, 'line-opacity': 0.75, 'line-dasharray': [1.5, 1.2] } });
+  }
+  function draw() {
+    if (!map) return;
+    var src = map.getSource('live-share');
+    if (src) src.setData(geo());
+    var d = V.d;
+    if (!d || d.lat === null) { if (V.marker) { V.marker.remove(); V.marker = null; } return; }
+    if (!V.marker) {
+      V.node = el('div', { class: 'lv-marker', title: 'Live-Standort' }, [el('span', { class: 'lv-pulse' }), el('span', { class: 'lv-core' }), V.label = el('span', { class: 'lv-name' })]);
+      V.node.addEventListener('click', function (ev) { ev.stopPropagation(); center(true); });
+      V.marker = new window.maplibregl.Marker({ element: V.node, anchor: 'center' }).setLngLat([d.lon, d.lat]).addTo(map);
+    } else V.marker.setLngLat([d.lon, d.lat]);
+    V.label.textContent = d.name || 'Live';
+    V.label.hidden = false;
+    V.node.classList.toggle('old', stale());
+  }
+  function buildView() {
+    if (ui.view) { ui.view.hidden = false; return; }
+    ui.vDot = el('span', { class: 'lv-dot wait' });
+    ui.vTitle = el('strong', { id: 'lv-title', text: 'Live-Standort' });
+    ui.vLine = el('span', { class: 'lv-line', id: 'lv-line' });
+    ui.vFollow = el('button', { type: 'button', class: 'btn small-btn', id: 'lv-follow', 'aria-pressed': 'true', text: 'Folgen', title: 'Die Karte folgt der Person' });
+    ui.vClose = el('button', { type: 'button', class: 'lv-x', id: 'lv-close', 'aria-label': 'Live-Standort nicht mehr ansehen', title: 'Nicht mehr ansehen', text: '×' });
+    ui.view = el('div', { id: 'live-view', class: 'live-view', role: 'status' }, [ui.vDot, el('div', { class: 'lv-text' }, [ui.vTitle, ui.vLine]), ui.vFollow, ui.vClose]);
+    var n = $('notice');
+    if (n && n.parentNode) n.parentNode.insertBefore(ui.view, n); else document.body.appendChild(ui.view);
+    ui.vFollow.addEventListener('click', function () { V.follow = !V.follow; if (V.follow) center(true); renderView(); });
+    ui.vClose.addEventListener('click', closeView);
+  }
+  function renderView() {
+    if (!ui.view || !watch && V.state !== 'ended') return;
+    var d = V.d, t = now(), old = stale(), st = V.state === 'live' && old ? 'stale' : V.state;
+    ui.vTitle.textContent = d && d.name ? 'Live-Standort von ' + d.name : 'Live-Standort';
+    ui.vDot.className = 'lv-dot ' + (st === 'live' ? 'on' : st === 'stale' ? 'stale' : st === 'ended' || st === 'net' ? 'bad' : 'wait');
+    var parts = [];
+    if (st === 'loading') parts.push('Wird geladen …');
+    else if (st === 'ended') parts.push('Die Freigabe ist beendet oder abgelaufen.');
+    else if (st === 'waiting') parts.push('Noch keine Position. Sie kommt, sobald das Gerät seinen Standort hat.');
+    else {
+      if (st === 'net') parts.push('Keine Verbindung, neuer Versuch läuft');
+      if (d && has(d.at)) {
+        var last = Math.max(d.at, has(d.seen) ? d.seen : 0);
+        parts.push((st === 'stale' ? 'letzte Meldung ' : 'aktualisiert ') + ago(t - last));
+        if (st !== 'stale' && has(d.seen) && d.seen - d.at >= 300000) parts.push('seit ' + left(d.seen - d.at) + ' am selben Ort');
+      }
+      if (d && has(d.acc)) parts.push('±' + L.int(Math.round(d.acc)) + ' m');
+      if (d && has(d.alt)) parts.push(L.int(Math.round(d.alt)) + ' m ü. M.');
+    }
+    if (d && has(d.until) && st !== 'ended') parts.push('bis ' + clock(d.until) + ' Uhr');
+    ui.vLine.textContent = parts.join(' · ');
+    ui.view.title = st === 'stale' ? 'Seit einer Weile kommt nichts Neues: AlpiNav ist dort vielleicht geschlossen, der Bildschirm gesperrt oder kein Empfang.' : '';
+    ui.vFollow.hidden = !(d && d.lat !== null) || st === 'ended';
+    ui.vFollow.setAttribute('aria-pressed', String(V.follow));
+    if (V.node) V.node.classList.toggle('old', old);
+  }
+  function startView() {
+    buildView();
+    addLayers();
+    map.on('styledata', function () { if (watch && !map.getSource('live-share')) { try { addLayers(); draw(); } catch (e) { /* Stil noch nicht bereit */ } } });
+    map.on('dragstart', function (e) { if (V.follow && e && e.originalEvent) { V.follow = false; renderView(); } });
+    V.ticker = setInterval(renderView, 5000);
+    renderView(); poll();
+  }
+
+  /* ---------- Start ---------- */
+  L.onApp(function (a) {
+    app = a; map = a.map;
+    if (ARTIFACT) return;
+    var host = $('share-box');
+    if (host) build(host);
+    if (me) {
+      var f = firebase();
+      if (!f || f.uid !== me.owner || f.projectId !== me.project) { queue(me); me = null; store.remove('share'); }
+      else if (now() >= me.until) finish('expired');
+      else { run.status = 'wait'; ensureGps(); begin(); }
+    }
+    retryDeletes();
+    render();
+    L.on('account', function () {
+      if (me) {
+        var f = firebase();
+        if (!f || f.uid !== me.owner) {
+          var s = me; me = null; store.remove('share'); stopRun(); queue(s);
+          say('warn', 'Abgemeldet: die Freigabe ist auf diesem Gerät beendet. Der Link zeigt die letzte Position längstens bis ' + clock(s.until) + ' Uhr.');
+        }
+      }
+      retryDeletes(); render();
+    });
+    L.on('gps', function () { if (me) send(); });
+    window.addEventListener('online', function () { retryDeletes(); if (me) send(); });
+    document.addEventListener('visibilitychange', function () {
+      if (me) { wake(); if (!document.hidden) tick(); }
+      if (watch && !document.hidden && V.state !== 'ended') poll();
+    });
+    if (watch && map) startView();
+  });
+
+  window.AlpiShare = {
+    state: function () {
+      return { sharing: !!me, id: me ? me.id : null, until: me ? me.until : null, name: me ? me.name : null, link: me ? linkOf(me) : null, status: run.status, sentAt: run.sentAt,
+        viewing: !!watch, view: { state: V.state, d: V.d, follow: V.follow, polls: V.polls, trail: V.trail.length, marker: V.marker ? V.marker.getLngLat().toArray() : null } };
+    },
+    stop: function () { finish('stop'); },
+    linkOf: linkOf,
+    /* für die Tests: kürzerer Takt und eine verschobene Uhr (skew in ms) */
+    tune: function (o) {
+      Object.keys(o || {}).forEach(function (k) { if (k === 'skew') skew = +o.skew || 0; else if (k in T) T[k] = +o[k]; });
+      if (me) begin();
+      if (watch) poll();
+    }
   };
 })();
 </script>
