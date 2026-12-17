@@ -1689,6 +1689,8 @@
   }
   /* Vorschaubild einer Grundkarte: eine Kachel am Thunersee, darunter ein Farbverlauf für den Fall, dass sie nicht lädt */
   function basemapThumb(b) {
+    var own = window.AlpiThumbs && window.AlpiThumbs[b.id];          // echtes Kartenbild, mitgeliefert (tools/make_thumbs.py)
+    if (own) return 'url("' + own + '"), ' + b.grad;
     return (b.layer && !ARTIFACT ? 'url("https://wmts.geo.admin.ch/1.0.0/' + b.layer + '/default/current/3857/' + THUMB + '.' + b.ext + '"), ' : '') + b.grad;
   }
   function setupMapTab() {
