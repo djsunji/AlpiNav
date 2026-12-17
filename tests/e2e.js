@@ -125,33 +125,36 @@ const menu = async (page, btn, item) => { await page.click(btn); await page.clic
     await shot(page, '05-gafor-eingefuegt');
     await page.click('#route-card .icon-btn');
 
-    // Karte-Tab
-    await page.click('#tabbtn-karte');
+    // Ebenen auf der Karte (Kartentyp, BAZL-Ebenen, Schleier) und Einstellungen
+    await page.click('.mm-btn');
     await page.waitForTimeout(200);
-    await page.check('#overlays label:nth-child(1) input');
-    await page.click('#basemaps label:has(input[value="luftbild"])');
+    await page.click('.mm-tile[data-id="ov-ctr"]');
+    await page.click('.mm-type[data-bm="luftbild"]');
     await page.waitForTimeout(300);
     const vis = await page.evaluate(() => { const m = window.AlpiNavApp.map; return { luft: m.getLayoutProperty('bm-luftbild', 'visibility'), karte: m.getLayoutProperty('bm-karte', 'visibility'), ctr: m.getLayoutProperty('ov-ctr', 'visibility') }; });
     check('Grundkarte umgeschaltet', vis.luft === 'visible' && vis.karte === 'none', JSON.stringify(vis));
     check('Überlagerung eingeschaltet', vis.ctr === 'visible');
     check('Seenamen über dem Luftbild sichtbar', (await page.evaluate(() => window.AlpiNavApp.map.getLayoutProperty('lake-labels', 'visibility'))) === 'visible');
-    await page.click('#basemaps label:has(input[value="karte"])');
+    await page.click('.mm-type[data-bm="karte"]');
     check('Seenamen auf der Landeskarte ausgeblendet', (await page.evaluate(() => window.AlpiNavApp.map.getLayoutProperty('lake-labels', 'visibility'))) === 'none');
+    await page.click('.mm-type[data-bm="relief"]');
+    await page.click('.mm-tile[data-id="veil"]');
+    const veilOff = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), edge: window.AlpiNavApp.map.getLayoutProperty('veil-edge', 'visibility'), set: window.AlpiNavApp.settings.veil }));
+    await page.click('.mm-tile[data-id="veil"]');
+    const veilOn = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), set: window.AlpiNavApp.settings.veil }));
+    check('Schalter «Ausland abdunkeln» in den Ebenen schaltet den Schleier', (await page.locator('.mm-tile[data-id="veil"] .mm-name').innerText()).trim() === 'Ausland abdunkeln' && veilOff.vis === 'none' && veilOff.edge === 'none' && veilOff.set === false && veilOn.vis === 'visible' && veilOn.set === true, JSON.stringify([veilOff, veilOn]));
+    await page.keyboard.press('Escape');
+    await page.click('#tab-more'); await page.click('#more-menu [data-go="karte"]');
+    await page.waitForTimeout(200);
     await page.click('#unit-seg button[data-unit="ft"]');
-    await page.click('#basemaps label:has(input[value="relief"])');
     await page.click('#view-home');
     await settle(page);
-    await page.uncheck('#veil');
-    const veilOff = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), edge: window.AlpiNavApp.map.getLayoutProperty('veil-edge', 'visibility'), set: window.AlpiNavApp.settings.veil }));
-    await page.check('#veil');
-    const veilOn = await page.evaluate(() => ({ vis: window.AlpiNavApp.map.getLayoutProperty('veil', 'visibility'), set: window.AlpiNavApp.settings.veil }));
-    check('Schalter «Ausland abdunkeln» im Reiter «Karte» schaltet den Schleier', (await page.locator('label:has(#veil)').innerText()).trim() === 'Ausland abdunkeln' && veilOff.vis === 'none' && veilOff.edge === 'none' && veilOff.set === false && veilOn.vis === 'visible' && veilOn.set === true, JSON.stringify([veilOff, veilOn]));
     await shot(page, '06-karte-tab-relief');
     check('Seenamen im Relief sichtbar', (await page.evaluate(() => window.AlpiNavApp.map.getLayoutProperty('lake-labels', 'visibility'))) === 'visible');
     const peakField = await page.evaluate(() => JSON.stringify(window.AlpiNavApp.map.getLayoutProperty('peaks', 'text-field')));
     check('Gipfelhöhen in Fuss', peakField.includes('"ef"'));
     await page.click('#unit-seg button[data-unit="m"]');
-    await page.click('#tabbtn-info');
+    await page.click('#tab-more'); await page.click('#more-menu [data-go="info"]');
     await page.waitForTimeout(200);
     await shot(page, '07-info');
 

@@ -387,12 +387,12 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
     await page.tap('#tab-more');
     await page.waitForTimeout(250);
     const more = await page.evaluate(() => { const m = document.getElementById('more-menu'), r = m.getBoundingClientRect(); return { hidden: m.hidden, items: Array.from(m.querySelectorAll('[role="menuitem"]')).map(b => b.textContent.trim()).join('|'), in: r.left >= 0 && r.right <= window.innerWidth && r.bottom <= document.querySelector('.rail').getBoundingClientRect().top + 1 }; });
-    check('Handy: «Mehr» zeigt Flugschulen, Karte, Konto, Info und die Darstellung, über der Leiste', !more.hidden && more.items === 'Flugschulen|Karte und Ebenen|Konto und gespeicherte Routen|Info und Quellen|Hell oder dunkel' && more.in, more);
+    check('Handy: «Mehr» zeigt Flugschulen, Einstellungen, Konto, Info und die Darstellung, über der Leiste', !more.hidden && more.items === 'Flugschulen|Einstellungen|Konto und gespeicherte Routen|Info und Quellen|Hell oder dunkel' && more.in, more);
     await page.tap('#more-menu [data-go="karte"]');
     await page.waitForTimeout(400);
     const tab = await page.evaluate(() => ({ tab: window.AlpiNavApp.settings.tab, panel: !document.getElementById('panel').classList.contains('closed'), menu: document.getElementById('more-menu').hidden, on: document.getElementById('tab-more').classList.contains('on'),
       over: document.getElementById('tab-karte').scrollWidth <= document.getElementById('tab-karte').clientWidth + 1 }));
-    check('Handy: der Eintrag öffnet den Reiter «Karte», «Mehr» ist markiert, nichts ragt seitlich hinaus', tab.tab === 'karte' && tab.panel && tab.menu && tab.on && tab.over, tab);
+    check('Handy: der Eintrag öffnet die Einstellungen, «Mehr» ist markiert, nichts ragt seitlich hinaus', tab.tab === 'karte' && tab.panel && tab.menu && tab.on && tab.over, tab);
     await shot(page, 'c7-handy-karte');
     await page.evaluate(() => window.AlpiNavApp.setPanel(false));
     await page.waitForTimeout(400);

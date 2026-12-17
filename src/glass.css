@@ -1,0 +1,291 @@
+/* AlpiNav – Liquid Glass
+ *
+ * Die letzte Schicht über app.css, nach Apples Formensprache «Liquid Glass» (iOS 26, macOS 26): alles, was über der Karte schwebt,
+ * ist Glas. Es lässt die Karte durchscheinen, verwischt sie stark und hebt die Farben leicht an. Ein heller Lichtsaum oben und eine
+ * feine Kante zeichnen den Rand, darunter liegt ein weicher Schatten. Knöpfe sind Kapseln oder Kreise, verschachtelte Rundungen
+ * laufen konzentrisch. Was gewählt ist, liegt als hellere Glaslinse in der Leiste. Akzent ist das Systemblau, Schalter sind grün
+ * wie unter iOS. Schrift: auf Apple-Geräten die Systemschrift (SF Pro), sonst Plus Jakarta Sans.
+ *
+ * Zwei Stärken: «klar» für Knöpfe und Anzeigen auf der Karte, «dicht» für Flächen mit viel Text (Bedienfeld, Menüs, Fenster).
+ * Ohne backdrop-filter (alte Browser) und bei «Transparenz reduzieren» werden die Flächen fast deckend.
+ */
+:root {
+  --f-start: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --accent: #007aff; --accent-hover: #0062cc; --accent-soft: rgba(0, 122, 255, .13); --accent-ink: #ffffff; --c-accent: #007aff;
+  --ios-green: #34c759; --walk: #0a8f8f;
+  --ink: #0b0d12; --ink-2: #3a3f4a; --ink-3: #6b7280;
+  --paper: rgba(255, 255, 255, .72); --paper-2: rgba(118, 118, 128, .12); --paper-3: rgba(118, 118, 128, .2); --line: rgba(60, 60, 67, .14);
+
+  /* Glas */
+  --lg-clear: rgba(255, 255, 255, .52);
+  --lg-dense: rgba(250, 251, 253, .74);
+  --lg-solid: rgba(250, 251, 253, .94);
+  --lg-blur: blur(26px) saturate(1.9) brightness(1.04);
+  --lg-blur-s: blur(16px) saturate(1.8) brightness(1.04);
+  --lg-sheen: linear-gradient(165deg, rgba(255, 255, 255, .55) 0%, rgba(255, 255, 255, .12) 28%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .1) 100%);
+  --lg-edge: inset 0 1px 0 rgba(255, 255, 255, .85), inset 0 0 0 .5px rgba(255, 255, 255, .55), inset 0 -1px 0 rgba(255, 255, 255, .22);
+  --lg-drop: 0 10px 34px rgba(10, 14, 24, .2), 0 2px 6px rgba(10, 14, 24, .1);
+  --lg-drop-s: 0 6px 20px rgba(10, 14, 24, .18), 0 1px 3px rgba(10, 14, 24, .1);
+  --lg-lens: rgba(255, 255, 255, .78);
+  --lg-lens-edge: inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 0 0 .5px rgba(0, 0, 0, .06), 0 2px 10px rgba(10, 14, 24, .14);
+  --glass: var(--lg-clear); --glass-strong: var(--lg-dense); --blur: var(--lg-blur);
+  --shadow: var(--lg-drop); --shadow-s: var(--lg-drop-s);
+  --pill-on: var(--lg-lens); --pill-on-ink: var(--accent);
+  --radius: 22px; --radius-s: 14px; --radius-card: 30px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --accent: #0a84ff; --accent-hover: #409cff; --accent-soft: rgba(10, 132, 255, .22); --accent-ink: #ffffff; --c-accent: #4aa3ff;
+    --ios-green: #30d158; --walk: #40c8c8;
+    --ink: #f5f6f8; --ink-2: #c7cbd3; --ink-3: #8e939d;
+    --paper: rgba(36, 38, 46, .7); --paper-2: rgba(120, 120, 128, .2); --paper-3: rgba(120, 120, 128, .3); --line: rgba(255, 255, 255, .1);
+    --lg-clear: rgba(28, 30, 38, .5); --lg-dense: rgba(24, 26, 33, .72); --lg-solid: rgba(24, 26, 33, .95);
+    --lg-blur: blur(26px) saturate(1.7) brightness(.92); --lg-blur-s: blur(16px) saturate(1.6) brightness(.92);
+    --lg-sheen: linear-gradient(165deg, rgba(255, 255, 255, .14) 0%, rgba(255, 255, 255, .03) 30%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .04) 100%);
+    --lg-edge: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 0 0 .5px rgba(255, 255, 255, .13), inset 0 -1px 0 rgba(255, 255, 255, .05);
+    --lg-drop: 0 12px 38px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3); --lg-drop-s: 0 6px 22px rgba(0, 0, 0, .45);
+    --lg-lens: rgba(255, 255, 255, .16); --lg-lens-edge: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 0 .5px rgba(255, 255, 255, .14), 0 2px 10px rgba(0, 0, 0, .3);
+    --pill-on-ink: #ffffff;
+  }
+}
+:root[data-theme="dark"] {
+  --accent: #0a84ff; --accent-hover: #409cff; --accent-soft: rgba(10, 132, 255, .22); --accent-ink: #ffffff; --c-accent: #4aa3ff;
+  --ios-green: #30d158; --walk: #40c8c8;
+  --ink: #f5f6f8; --ink-2: #c7cbd3; --ink-3: #8e939d;
+  --paper: rgba(36, 38, 46, .7); --paper-2: rgba(120, 120, 128, .2); --paper-3: rgba(120, 120, 128, .3); --line: rgba(255, 255, 255, .1);
+  --lg-clear: rgba(28, 30, 38, .5); --lg-dense: rgba(24, 26, 33, .72); --lg-solid: rgba(24, 26, 33, .95);
+  --lg-blur: blur(26px) saturate(1.7) brightness(.92); --lg-blur-s: blur(16px) saturate(1.6) brightness(.92);
+  --lg-sheen: linear-gradient(165deg, rgba(255, 255, 255, .14) 0%, rgba(255, 255, 255, .03) 30%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .04) 100%);
+  --lg-edge: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 0 0 .5px rgba(255, 255, 255, .13), inset 0 -1px 0 rgba(255, 255, 255, .05);
+  --lg-drop: 0 12px 38px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3); --lg-drop-s: 0 6px 22px rgba(0, 0, 0, .45);
+  --lg-lens: rgba(255, 255, 255, .16); --lg-lens-edge: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 0 .5px rgba(255, 255, 255, .14), 0 2px 10px rgba(0, 0, 0, .3);
+  --pill-on-ink: #ffffff;
+}
+body { font-family: var(--f-start); -webkit-font-smoothing: antialiased; }
+
+/* ---------- das Material ---------- */
+.rail, .panel, .fab, .topbar .search, .mode-btn, .strip, .readout, .ro-gps, .maplibregl-ctrl-group, .mapmenu, .menu, .search-win, .results,
+.maplibregl-popup-content, .notice {
+  border: 0 !important;
+  background-color: var(--lg-clear) !important;
+  background-image: var(--lg-sheen) !important;
+  -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur);
+  box-shadow: var(--lg-edge), var(--lg-drop-s) !important;
+}
+/* dicht: viel Text darauf */
+.panel, .mapmenu, .menu, .search-win, .results, .maplibregl-popup-content, .notice { background-color: var(--lg-dense) !important; box-shadow: var(--lg-edge), var(--lg-drop) !important; }
+.rail { box-shadow: var(--lg-edge), var(--lg-drop) !important; }
+.readout, .ro-gps { -webkit-backdrop-filter: var(--lg-blur-s); backdrop-filter: var(--lg-blur-s); }
+.maplibregl-popup-tip { opacity: 0; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .rail, .panel, .fab, .topbar .search, .mode-btn, .strip, .readout, .ro-gps, .maplibregl-ctrl-group, .mapmenu, .menu, .search-win, .results, .maplibregl-popup-content, .notice { background-color: var(--lg-solid) !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .rail, .panel, .fab, .topbar .search, .mode-btn, .strip, .readout, .ro-gps, .maplibregl-ctrl-group, .mapmenu, .menu, .search-win, .results, .maplibregl-popup-content, .notice { background-color: var(--lg-solid) !important; }
+}
+
+/* ---------- Leiste: schmale Glassäule, die Wahl als Linse ---------- */
+.rail { color: var(--ink-2); border-radius: 30px; padding: 10px 0; }
+.rail-logo { height: 50px; }
+.rail .logo { width: 40px; height: 40px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0, 60, 140, .25); }
+.rail .tabs button, .rail-btn, .rail-more {
+  margin: 0 7px; min-height: 56px; border-radius: 22px; color: var(--ink-2);
+  font-size: 10.5px; font-weight: 600; letter-spacing: -.01em;
+  transition: background-color .2s ease, color .2s ease, box-shadow .2s ease, transform .2s cubic-bezier(.3, 1.4, .5, 1);
+}
+.rail .tabs button:hover, .rail-btn:hover, .rail-more:hover { color: var(--ink); background: var(--paper-2); }
+.rail .tabs button:active, .rail-more:active { transform: scale(.94); }
+.rail .tabs button[aria-selected="true"], .rail-more.on { color: var(--pill-on-ink); background: var(--lg-lens); box-shadow: var(--lg-lens-edge); }
+:root[data-mode="fuss"] .rail .tabs button[aria-selected="true"] { background: var(--lg-lens); color: var(--walk); }
+.rail .tabs button[aria-selected="true"] .ic { stroke-width: 2.2; }
+/* aufgeräumt: die Leiste zeigt nur die Hauptbereiche; Flugschulen, Einstellungen, Konto, Info und Hell/Dunkel stehen unter «Mehr» */
+.rail .tabs button[data-tab="schulen"], .rail .tabs button[data-tab="karte"], .rail .tabs button[data-tab="konto"], .rail .tabs button[data-tab="info"] { display: none; }
+.rail .tabs { flex: 0 1 auto; }
+.rail-more { display: flex; margin-top: auto; }
+.rail-btn#theme-btn { display: none; }
+@media (min-width: 761px) {
+  .more-menu { position: fixed; left: calc(var(--edge) + var(--rail-w) + 10px); right: auto; top: auto; bottom: var(--edge); min-width: 260px; z-index: 45; }
+}
+.more-menu button { min-height: 44px; border-radius: 14px; font-weight: 600; }
+.more-menu .ic { color: var(--accent); }
+
+/* ---------- Bedienfeld: eine Glasscheibe neben der Leiste ---------- */
+.panel { border-radius: 30px; }
+.panel-head h1 { font-size: 26px; font-weight: 700; letter-spacing: -.025em; }
+.icon-btn { background: var(--paper-2); color: var(--ink-2); }
+.icon-btn:hover { background: var(--paper-3); }
+.panel::before { background: var(--paper-3); }
+.sec { border-color: var(--line); }
+.sec-t { font-weight: 650; letter-spacing: -.015em; }
+.sec-ic { border-radius: 9px; background: var(--accent); color: #fff; stroke-width: 2; }
+:root[data-mode="fuss"] .sec-ic { background: var(--walk); color: #fff; }
+.sec > summary:hover .sec-ic { background: var(--accent-hover); }
+.tab-body h2 { font-weight: 700; }
+.gafor-box, .school, .route-card, .trail-route, .hw-day, .hw-h, .tstat, .pop .tinfo { background: var(--paper-2) !important; }
+.gafor-box { border: 0; border-radius: 22px; box-shadow: none; }
+
+/* Knöpfe: Kapseln */
+.btn { border-radius: 999px; font-weight: 600; background: var(--paper-2); color: var(--ink); }
+.btn:hover { background: var(--paper-3); }
+.btn.primary { background: var(--accent); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.big { border-radius: 999px; }
+.seg { border-radius: 999px; background: var(--paper-2); padding: 3px; border: 0; }
+.seg button { border-radius: 999px; border: 0; }
+.seg button[aria-pressed="true"], .seg button[aria-checked="true"], .seg button.on { background: var(--lg-lens); color: var(--ink); box-shadow: var(--lg-lens-edge); }
+.chip { border-radius: 999px; }
+input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="password"], select, textarea { border-radius: 12px; }
+
+/* Schalter wie unter iOS */
+.checks { border-radius: 18px; background: var(--paper-2); }
+.checks input[type="checkbox"] { width: 46px; height: 28px; border-radius: 999px; background: var(--paper-3); box-shadow: none; transition: background-color .25s ease; }
+.checks input[type="checkbox"]::after { left: 2px; top: 2px; width: 24px; height: 24px; box-shadow: 0 2px 6px rgba(0, 0, 0, .2), 0 0 0 .5px rgba(0, 0, 0, .04); transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); }
+.checks input[type="checkbox"]:checked { background: var(--ios-green); }
+.checks input[type="checkbox"]:checked::after { transform: translateX(18px); }
+.checks input[type="checkbox"]:checked ~ .rk, .checks label > .rk:has(~ input:checked) { background: var(--accent); }
+.rk, .checks .ico { border-radius: 9px; background: var(--lg-lens); box-shadow: none; }
+
+/* ---------- oben: Modus, Suche, Lagebild ---------- */
+.topbar .search, .mode-btn { border-radius: 999px; }
+.topbar .search:focus-within { box-shadow: var(--lg-edge), 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), var(--lg-drop-s) !important; }
+.topbar .search input { font-weight: 500; }
+.topbar .search input::placeholder { color: var(--ink-3); }
+.mode-btn { font-weight: 650; color: var(--ink); }
+.strip { border-radius: 999px; }
+.strip .cell { border-left-color: var(--line); }
+.strip .k { font-weight: 600; color: var(--ink-3); }
+.strip .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.results li { border-radius: 14px; }
+
+/* ---------- Knöpfe auf der Karte: Glaskapseln ---------- */
+.maplibregl-ctrl-group { border-radius: 999px !important; padding: 4px; }
+.maplibregl-ctrl-group button { width: 40px; height: 40px; border-radius: 50%; transition: background-color .15s ease, transform .2s cubic-bezier(.3, 1.4, .5, 1); }
+.maplibregl-ctrl-group button:not(:disabled):hover { background-color: var(--paper-2); }
+.maplibregl-ctrl-group button:not(:disabled):active { transform: scale(.9); }
+.maplibregl-ctrl-group button.txt { width: 40px; min-width: 40px; font-weight: 700; }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: none; }
+:root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); } }
+.mm-btn { position: relative; color: var(--ink); }
+.mm-btn[aria-expanded="true"] { background: var(--accent) !important; color: #fff; }
+.mm-btn svg { width: 21px !important; height: 21px !important; }
+
+/* ---------- unten: Anzeige, Fenster, Hinweise ---------- */
+.readout, .ro-gps { border-radius: 999px; color: var(--ink); }
+.maplibregl-popup-content { border-radius: 26px; }
+.maplibregl-popup-close-button { background: var(--paper-2); }
+.notice { border-left: 0; border-radius: 22px; }
+.notice::before { content: ""; position: absolute; left: 10px; top: 12px; bottom: 12px; width: 4px; border-radius: 4px; background: var(--warn); }
+.menu { border-radius: 22px; padding: 6px; }
+.menu button { border-radius: 14px; }
+.search-win { border-radius: 26px; }
+.disc { background: var(--lg-solid); border-radius: 30px; -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); }
+
+/* ---------- Startseite: Glas über der Karte ---------- */
+.start-card { background-color: var(--lg-dense) !important; background-image: var(--lg-sheen); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); box-shadow: var(--lg-edge), 0 30px 80px rgba(10, 14, 24, .35); border-radius: 34px; color: var(--ink); }
+.start-pick { background: var(--paper-2); color: var(--ink); border-radius: 26px; }
+.start-sub { color: var(--ink-2); }
+
+/* ================= Ebenen: das Menü auf der Karte =================
+ * Ein Glasfenster rechts neben den Kartenknöpfen (am Handy ein Blatt von unten). Zuoberst der Kartentyp, darunter Gruppen nach
+ * Themen. Jede Zeile: Zeichen, Name, rechts ein Schalter. Die Gruppen klappen auf und zu, ihr Kopf zählt, was an ist.
+ * Am Rechner bleibt das Fenster offen, während man die Karte bewegt; der Knopf, das Kreuz oder Escape blenden es aus. */
+.mapmenu {
+  width: 340px; border-radius: 30px; padding: 0; overflow: hidden; display: flex; flex-direction: column; color: var(--ink);
+  animation: lg-pop .32s cubic-bezier(.2, 1.2, .4, 1); transform-origin: top right;
+}
+@keyframes lg-pop { from { opacity: 0; transform: scale(.92) translateY(-6px); } to { opacity: 1; transform: none; } }
+.mm-grab { display: none; }
+.mm-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 12px 6px 20px; }
+.mm-head strong { font: 700 20px/1.2 var(--f-start); letter-spacing: -.02em; }
+.mm-close { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--paper-2); color: var(--ink-2); }
+.mm-close svg { width: 16px; height: 16px; stroke-width: 2.4; }
+.mm-close:hover { background: var(--paper-3); }
+.mm-body { flex: 1 1 auto; min-height: 0; padding: 0 12px 10px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mm-body h3.mm-cap { margin: 8px 8px 8px; font: 600 12.5px var(--f-start); letter-spacing: 0; text-transform: none; color: var(--ink-3); }
+.mm-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; padding: 0 2px; }
+.mm-type { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; color: var(--ink-2); cursor: pointer; }
+.mm-thumb { width: 100%; max-width: 64px; aspect-ratio: 1; border-radius: 16px; background-size: cover; background-position: center; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .15), 0 2px 6px rgba(10, 14, 24, .12); transition: transform .2s cubic-bezier(.3, 1.4, .5, 1); }
+.mm-type:hover:not(:disabled) .mm-thumb { transform: scale(1.04); filter: none; }
+.mm-type[aria-checked="true"] .mm-thumb { box-shadow: 0 0 0 2.5px var(--lg-solid), 0 0 0 5px var(--accent); }
+.mm-type .mm-name { font-size: 11.5px; font-weight: 500; text-align: center; white-space: nowrap; }
+.mm-type[aria-checked="true"] .mm-name { color: var(--accent); font-weight: 700; }
+
+/* Gruppen */
+.mm-body h3.mm-group-h { margin: 14px 0 6px; padding: 0; font: inherit; letter-spacing: 0; text-transform: none; color: inherit; }
+.mm-gh { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 2px 6px; border: 0; border-radius: 12px; background: none; color: var(--ink); cursor: pointer; text-align: left; }
+.mm-gh:hover { background: var(--paper-2); }
+.mm-gic { display: none; }
+.mm-gt { flex: 1; font-size: 15px; font-weight: 700; letter-spacing: -.015em; }
+.mm-count { min-width: 22px; height: 22px; padding: 0 7px; display: inline-grid; place-items: center; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mm-count[hidden] { display: none; }
+.mm-chev svg { width: 18px; height: 18px; color: var(--ink-3); stroke-width: 2.3; transition: transform .25s ease; }
+.mm-gh[aria-expanded="false"] .mm-chev svg { transform: rotate(-90deg); }
+.mm-grid { display: flex !important; flex-direction: column; gap: 0; padding: 4px; border-radius: 20px; background: var(--paper-2); }
+.mm-grid[hidden], .mm-grid.folded { display: none !important; }
+.mm-tile {
+  position: relative; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; width: 100%;
+  min-height: 46px; padding: 6px 8px; border: 0; border-radius: 16px; background: none !important; box-shadow: none !important; color: var(--ink); text-align: left; cursor: pointer;
+}
+.mm-tile[hidden] { display: none; }
+.mm-tile + .mm-tile::before { content: ""; position: absolute; top: 0; left: 50px; right: 8px; height: .5px; background: var(--line); }
+.mm-tile:hover { background: var(--paper-2) !important; }
+.mm-tile:hover::before, .mm-tile:hover + .mm-tile::before { opacity: 0; }
+.mm-tile .mm-ic { flex: none; width: 30px; height: 30px; max-width: none; aspect-ratio: auto; display: grid; place-items: center; border-radius: 9px; background: var(--ink-3) !important; color: #fff !important; box-shadow: none !important; transition: background-color .2s ease; }
+.mm-tile .mm-ic svg { width: 18px; height: 18px; stroke-width: 2.1; }
+.mm-tile[aria-pressed="true"] .mm-ic { background: var(--accent) !important; }
+:root[data-mode="fuss"] .mm-tile[aria-pressed="true"] .mm-ic { background: var(--walk) !important; }
+.mm-tile .mm-name { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500 !important; color: var(--ink) !important; letter-spacing: -.01em; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-sub { flex: none; padding: 1px 7px; border-radius: 999px; background: var(--paper-2); color: var(--ink-3); font-size: 11px; font-weight: 700; }
+.mm-sw { flex: none; position: relative; width: 46px; height: 28px; border-radius: 999px; background: var(--paper-3); transition: background-color .25s ease; }
+.mm-sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .2), 0 0 0 .5px rgba(0, 0, 0, .04); transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.mm-tile[aria-pressed="true"] .mm-sw { background: var(--ios-green); }
+.mm-tile[aria-pressed="true"] .mm-sw::after { transform: translateX(18px); }
+.mm-tile:active .mm-sw::after { width: 30px; }
+.mm-tile[aria-pressed="true"]:active .mm-sw::after { transform: translateX(12px); }
+.mm-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 16px; }
+.mm-slider { margin: 2px 8px 6px 50px; font-size: 13px; }
+.mm-slider input { accent-color: var(--accent); }
+.mm-foot { margin: 0; padding: 8px 20px 14px; border-top: .5px solid var(--line); }
+.mm-foot .linkbtn { color: var(--accent); font-weight: 600; }
+/* am Rechner: neben den Kartenknöpfen, so hoch wie Platz ist */
+@media (min-width: 761px) {
+  .mapmenu { max-height: calc(100dvh - 2 * var(--edge) - 76px); }
+}
+/* am Handy: Blatt von unten */
+@media (max-width: 760px) {
+  .mapmenu { width: auto; max-height: min(82dvh, 720px); border-radius: 30px 30px 0 0; animation: lg-sheet .38s cubic-bezier(.2, 1, .3, 1); transform-origin: bottom center; }
+  @keyframes lg-sheet { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .mm-grab { display: block; width: 38px; height: 5px; margin: 8px auto 0; border-radius: 3px; background: var(--paper-3); }
+  .mm-head { padding-top: 6px; }
+  .mm-tile { min-height: 50px; }
+  .mm-shade:not([hidden]) { background: rgba(0, 0, 0, .22); }
+}
+@media (prefers-reduced-motion: reduce) { .mapmenu, .mm-sw::after, .mm-chev svg { animation: none; transition: none; } }
+
+/* ---------- Einstellungen: der Weg zu den Ebenen ---------- */
+.sec.moved { display: none !important; }
+.layers-cta {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin: 4px 0 12px; padding: 12px 14px; border: 0; border-radius: 20px;
+  background: var(--accent-soft); color: var(--ink); text-align: left; cursor: pointer; font: inherit;
+}
+.layers-cta:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.layers-cta > .ic:first-child { flex: none; width: 34px; height: 34px; padding: 7px; border-radius: 10px; background: var(--accent); color: #fff; stroke-width: 2; }
+.layers-cta span { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.layers-cta b { font-size: 15px; font-weight: 700; }
+.layers-cta small { font-size: 12.5px; color: var(--ink-3); }
+.layers-cta .chev { flex: none; width: 18px; height: 18px; transform: rotate(-90deg); color: var(--ink-3); }
+
+/* ---------- Handy: Tab-Leiste als schwebende Glaskapsel ---------- */
+@media (max-width: 760px) {
+  .rail { left: 10px; right: 10px; height: 64px; border-radius: 999px; padding: 0 5px; }
+  .rail .tabs { flex: 4 1 0; }
+  .rail .tabs button, .rail-more { margin: 5px 1px; border-radius: 999px; min-height: 0; font-size: 10.5px; }
+  .rail-more { margin-top: 5px; }
+  .panel { left: 8px; right: 8px; border-radius: 30px; }
+  .more-menu { right: 12px; }
+  .topbar .search, .mode-btn { height: 48px; }
+  .strip-toggle { border-radius: 999px; }
+  .topbar .search.open { background-color: var(--lg-solid) !important; border-radius: 0; box-shadow: none !important; }
+}
+.readout .disc-btn { color: var(--bad); }

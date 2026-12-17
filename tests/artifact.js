@@ -58,10 +58,10 @@ const OUT = path.join(__dirname, 'out');
     // die Kartenauswahl auf der Karte bietet nur an, was es hier gibt
     await page.click('.mm-btn');
     await page.waitForTimeout(400);
-    const mm = await page.evaluate(() => ({ open: window.AlpiMapMenu.isOpen(), types: document.querySelectorAll('#mapmenu .mm-type').length, heads: Array.from(document.querySelectorAll('#mapmenu h3')).map(h => h.textContent),
+    const mm = await page.evaluate(() => ({ open: window.AlpiMapMenu.isOpen(), types: document.querySelectorAll('#mapmenu .mm-type').length, heads: Array.from(document.querySelectorAll('#mapmenu .mm-gt')).filter(h => !h.closest('h3').hidden).map(h => h.textContent),
       tiles: Array.from(document.querySelectorAll('#mapmenu .mm-tile')).map(t => t.getAttribute('data-id')) }));
-    check('Im Artefakt: die Kartenauswahl bietet die Routen in 3D und die Markierungen an, aber keine fremden Dienste', neu.menu && mm.open && mm.types === 0 && mm.tiles.indexOf('routes3d') === 0 &&
-      !mm.tiles.some(t => /^(as3d|wx3d|wx-|webcams|gps)/.test(t)) && mm.tiles.some(t => /^poi-/.test(t)) && mm.tiles.indexOf('veil') > 0 && mm.heads.join('|') === 'In 3D|Auf der Karte', JSON.stringify(mm));
+    check('Im Artefakt: die Kartenauswahl bietet die Routen in 3D und die Markierungen an, aber keine fremden Dienste', neu.menu && mm.open && mm.types === 0 && mm.tiles.indexOf('routes3d') > 0 &&
+      !mm.tiles.some(t => /^(as3d|wx3d|wx-|webcams|gps)/.test(t)) && mm.tiles.some(t => /^poi-/.test(t)) && mm.tiles.indexOf('veil') > 0 && mm.heads.join('|') === 'Luftfahrt|Karte', JSON.stringify(mm));
     await page.screenshot({ path: path.join(OUT, '61b-artefakt-kartenauswahl.png') });
     await page.keyboard.press('Escape');
     check('Im Artefakt: Escape schliesst die Kartenauswahl', await page.evaluate(() => !window.AlpiMapMenu.isOpen()));
