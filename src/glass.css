@@ -294,3 +294,7 @@ input[type="text"], input[type="search"], input[type="number"], input[type="emai
 .rail, .topbar .search, .mode-btn, .strip, .readout, .ro-gps, .panel, .mapmenu, .menu { text-shadow: 0 0 6px rgba(255, 255, 255, .55); }
 :root[data-theme="dark"] .rail, :root[data-theme="dark"] .topbar .search, :root[data-theme="dark"] .mode-btn, :root[data-theme="dark"] .strip, :root[data-theme="dark"] .readout, :root[data-theme="dark"] .ro-gps, :root[data-theme="dark"] .panel, :root[data-theme="dark"] .mapmenu, :root[data-theme="dark"] .menu { text-shadow: 0 0 6px rgba(0, 0, 0, .5); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.rail, .topbar .search, .mode-btn, .strip, .readout, .ro-gps, .panel, .mapmenu, .menu) { text-shadow: 0 0 6px rgba(0, 0, 0, .5); } }
+
+/* Symbole der Leiste im Stil von SF Symbols: Umriss, gewählt gefüllt (--f füllt die Flächen, --d färbt die Details darin) */
+.rail .tabs button .ic, .rail-more .ic { width: 25px; height: 25px; stroke-width: 1.8; }
+.rail .tabs button[aria-selected="true"] .ic, .rail-more.on .ic, .rail-more[aria-expanded="true"] .ic { --f: currentColor; --d: #fff; stroke-width: 1.8; }
