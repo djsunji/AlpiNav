@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="../vendor/maplibre-gl.css">
 <link rel="stylesheet" href="font.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="glass.css">
 <!-- endbuild:css -->
 </head>
 <body>
@@ -124,7 +125,7 @@
     <button type="button" role="tab" id="tabbtn-plan" data-tab="plan" aria-selected="false" aria-controls="tab-plan"><svg class="ic" aria-hidden="true"><use href="#i-plan"/></svg><span>Route</span></button>
     <button type="button" role="tab" id="tabbtn-flug" data-tab="flug" aria-selected="false" aria-controls="tab-flug"><svg class="ic" aria-hidden="true"><use href="#i-flug"/></svg><span>Flug</span></button>
     <button type="button" role="tab" id="tabbtn-schulen" data-tab="schulen" aria-selected="false" aria-controls="tab-schulen"><svg class="ic" aria-hidden="true"><use href="#i-schulen"/></svg><span>Schulen</span></button>
-    <button type="button" role="tab" id="tabbtn-karte" data-tab="karte" aria-selected="false" aria-controls="tab-karte"><svg class="ic" aria-hidden="true"><use href="#i-karte"/></svg><span>Karte</span></button>
+    <button type="button" role="tab" id="tabbtn-karte" data-tab="karte" aria-selected="false" aria-controls="tab-karte"><svg class="ic" aria-hidden="true"><use href="#i-tune"/></svg><span>Einstellungen</span></button>
     <button type="button" role="tab" id="tabbtn-konto" data-tab="konto" aria-selected="false" aria-controls="tab-konto"><svg class="ic" aria-hidden="true"><use href="#i-konto"/></svg><span>Konto</span></button>
     <button type="button" role="tab" id="tabbtn-info" data-tab="info" aria-selected="false" aria-controls="tab-info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Info</span></button>
   </div>
@@ -135,7 +136,7 @@
 </nav>
 <div id="more-menu" class="menu more-menu" role="menu" aria-label="Weitere Bereiche" hidden>
   <button type="button" role="menuitem" data-go="schulen"><svg class="ic" aria-hidden="true"><use href="#i-schulen"/></svg>Flugschulen</button>
-  <button type="button" role="menuitem" data-go="karte"><svg class="ic" aria-hidden="true"><use href="#i-karte"/></svg>Karte und Ebenen</button>
+  <button type="button" role="menuitem" data-go="karte"><svg class="ic" aria-hidden="true"><use href="#i-tune"/></svg>Einstellungen</button>
   <button type="button" role="menuitem" data-go="konto"><svg class="ic" aria-hidden="true"><use href="#i-konto"/></svg>Konto und gespeicherte Routen</button>
   <button type="button" role="menuitem" data-go="info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>Info und Quellen</button>
   <button type="button" role="menuitem" id="more-theme"><svg class="ic when-light" aria-hidden="true"><use href="#i-moon"/></svg><svg class="ic when-dark" aria-hidden="true"><use href="#i-sun"/></svg>Hell oder dunkel</button>
@@ -421,7 +422,9 @@
 
   <!-- ================= Karte ================= -->
   <section id="tab-karte" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-karte" hidden>
-    <details class="sec" data-sec="k-base">
+    <button id="k-layers" class="layers-cta" type="button"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span><b>Ebenen auf der Karte</b><small>Kartentyp, Flugplätze, GAFOR, Lufträume, Wetter und mehr</small></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+    <p class="note only-artifact" style="margin:0 2px 12px">Im Artefakt gibt es nur das Relief mit mitgeliefertem Gelände, weil hier fremde Kartendienste gesperrt sind. Landeskarte, Luftbild, ICAO-Karte, Lufträume und das Live-Wetter zeigt die <a href="https://djsunji.github.io/AlpiNav/" target="_blank" rel="noopener">Online-Fassung</a> oder die Datei <b>AlpiNav.html</b>.</p>
+    <details class="sec moved" data-sec="k-base" hidden>
       <summary><svg class="ic sec-ic" aria-hidden="true"><use href="#i-map"/></svg><span class="sec-t">Grundkarte</span></summary>
       <div class="sec-b">
         <div class="only-file">
@@ -438,7 +441,7 @@
       </div>
     </details>
 
-    <details class="sec only-file" data-sec="k-air" data-only="luft">
+    <details class="sec only-file moved" data-sec="k-air" data-only="luft" hidden>
       <summary><svg class="ic sec-ic" aria-hidden="true"><use href="#i-karte"/></svg><span class="sec-t">Luftfahrt-Ebenen</span><span class="sec-x" id="k-air-x"></span></summary>
       <div class="sec-b">
         <div id="overlays" class="checks"></div>
@@ -464,7 +467,7 @@
       <div class="sec-b"><div id="webcams-box"></div></div>
     </details>
 
-    <details class="sec" data-sec="k-marks">
+    <details class="sec moved" data-sec="k-marks" hidden>
       <summary><svg class="ic sec-ic" aria-hidden="true"><use href="#i-pin"/></svg><span class="sec-t">Markierungen</span><span class="sec-x" id="k-marks-x"></span></summary>
       <div class="sec-b"><div id="poi-toggles" class="checks"></div></div>
     </details>

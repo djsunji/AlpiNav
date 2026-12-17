@@ -1780,8 +1780,8 @@
   }
 
   /* ---------- Bedienfeld, Bereiche, Darstellung, Hinweis ---------- */
-  var MORE_TABS = ['schulen', 'karte', 'konto', 'info'];          // am Handy hinter «Mehr», damit die Leiste unten mit fünf Knöpfen auskommt
-  var TABS = { gafor: 'GAFOR-Routen', wandern: 'Wandern', wetter: 'Flugwetter', plan: 'Routenplaner', flug: 'Flugmodus', schulen: 'Flugschulen', karte: 'Karte und Ebenen', konto: 'Konto', info: 'Info und Quellen' };
+  var MORE_TABS = ['schulen', 'karte', 'konto', 'info'];          // hinter «Mehr»: die Leiste zeigt nur, was man unterwegs braucht
+  var TABS = { gafor: 'GAFOR-Routen', wandern: 'Wandern', wetter: 'Flugwetter', plan: 'Routenplaner', flug: 'Flugmodus', schulen: 'Flugschulen', karte: 'Einstellungen', konto: 'Konto', info: 'Info und Quellen' };
   function tabTitle(id) { return id === 'wetter' && settings.mode === 'fuss' ? 'Wetter' : TABS[id]; }
   function markTabs() {
     Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) {
@@ -1976,6 +1976,8 @@
       });
     });
     var mt = $('more-theme'); if (mt) mt.addEventListener('click', function () { setTheme(isDark() ? 'light' : 'dark'); });
+    // Einstellungen: der Weg zu den Ebenen, die jetzt alle im Kartenmenü stehen
+    var kl = $('k-layers'); if (kl) kl.addEventListener('click', function () { if (window.AlpiMapMenu) { if (!wide()) setPanel(false); window.AlpiMapMenu.open(); } });
     // Lagebild: am Handy klappt es unter dem Suchfeld auf
     var st = $('strip-toggle');
     if (st) st.addEventListener('click', function () { setStrip(!$('strip').classList.contains('open')); });

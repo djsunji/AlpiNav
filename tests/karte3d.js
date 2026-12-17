@@ -443,10 +443,16 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Ein Klick öffnet die Auswahl neben dem Knopf', m.open && !m.hidden && m.exp === 'true' && m.rect && m.rect[2] < col[0][2] - 30 && m.rect[0] > 600 && m.rect[1] >= 56 && m.rect[3] <= 900, m);
     check('Zuoberst der Kartentyp mit sieben Karten, die Landeskarte ist gewählt', m.types.length === 7 && m.types[0] === 'karte:true' && m.types.filter(t => /:true$/.test(t)).length === 1, m.types);
     check('Die Namen der Karten haben Platz auf einer Zeile', m.names.every(n => n[1] && n[2] < 22), m.names);
-    check('Darunter die Ebenen: in 3D (mit den Flugplätzen), Wetter und live, Wandern und Klettern (mit den Hütten), auf der Karte', Object.keys(m.tiles).join() === 'as3d,routes3d,wx3d,fog,ap3d,wx-radar,wx-wind,wx-obs,turb,webcams,gps,hike,ferrata,huts,poi-airports,poi-peaks,poi-passes,poi-places,poi-gafor,poi-passroutes,veil' &&
+    check('Darunter die Ebenen nach Themen: Luftfahrt, Lufträume, Wetter, Wandern, Karte', Object.keys(m.tiles).join() === 'poi-airports,poi-gafor,poi-passroutes,routes3d,ap3d,ov-heli,ov-glp,as3d,ov-ctr,ov-tma,ov-cta,ov-fiz,wx3d,fog,wx-radar,wx-wind,wx-obs,turb,hike,ferrata,huts,poi-places,poi-peaks,poi-passes,webcams,gps,veil' &&
       m.tiles.as3d && m.tiles.routes3d && !m.tiles.wx3d && !m.tiles.fog && m.tiles.ap3d && !m.tiles['wx-radar'] && !m.tiles.turb && m.tiles.webcams && m.tiles.gps && m.tiles.hike && m.tiles.ferrata && m.tiles.huts && m.tiles.veil, m.tiles);
-    const heads = await page.evaluate(() => Array.from(document.querySelectorAll('#mapmenu .mm-head, #mapmenu h3, #mapmenu h4')).map(n => n.textContent.trim()));
-    check('Die Ebenen stehen unter vier Überschriften', heads.filter(h => /In 3D|Wetter und live|Wandern und Klettern|Auf der Karte/.test(h)).length === 4, heads);
+    const heads = await page.evaluate(() => Array.from(document.querySelectorAll('#mapmenu .mm-gt')).filter(n => !n.closest('h3').hidden).map(n => n.textContent.trim()));
+    check('In der Luft stehen die Ebenen unter vier Überschriften, Wandern ist ausgeblendet', heads.join() === 'Luftfahrt,Lufträume,Wetter,Karte', heads);
+    const counts = await page.evaluate(() => Array.from(document.querySelectorAll('#mapmenu .mm-group-h')).filter(n => !n.hidden).map(n => n.getAttribute('data-group') + ':' + (n.querySelector('.mm-count').hidden ? 0 : +n.querySelector('.mm-count').textContent)));
+    check('Der Kopf jeder Gruppe zählt, was an ist', counts.join() === 'air:5,space:1,wx:0,marks:6', counts);
+    await page.click('.mm-gh[aria-controls="mm-g-space"]');
+    const fold = await page.evaluate(() => ({ grid: getComputedStyle(document.getElementById('mm-g-space')).display, exp: document.querySelector('.mm-gh[aria-controls="mm-g-space"]').getAttribute('aria-expanded'), kept: JSON.parse(localStorage.getItem('alpinav.mmfold') || '{}').space }));
+    await page.click('.mm-gh[aria-controls="mm-g-space"]');
+    check('Eine Gruppe klappt zu und wieder auf, das Gerät merkt es sich', fold.grid === 'none' && fold.exp === 'false' && fold.kept === true, fold);
     await page.waitForTimeout(450);          // das Einblenden abwarten
     await shot(page, 'a6-kartenmenue');
     await page.click('.mm-type[data-bm="luftbild"]');
@@ -466,22 +472,25 @@ const nmea = body => { let s = 0; for (const ch of body) s ^= ch.charCodeAt(0); 
     check('Kachel «Berggipfel» blendet die Markierungen aus und ein', f.a.join() === 'true,true,visible' && f.b.join() === 'false,false,none' && f.c.join() === 'true,true,visible', f);
     f = await flip('webcams', () => [window.AlpiWebcams.state().on, document.getElementById('webcams-on').checked, window.AlpiNavApp.map.getSource('webcams').serialize().data.features.length]);
     check('Kachel «Webcams» blendet die Kamerasymbole aus und ein', f.a.join() === 'true,true,10' && f.b.join() === 'false,false,0' && f.c.join() === 'true,true,10', f);
-    await click(page, '#veil');
+    await page.evaluate(() => window.AlpiNavApp.setVeil(false));
     m = await M();
-    check('Umgekehrt: ein Schalter im Reiter stellt auch die Kachel um', m.tiles.veil === false && m.open, m.tiles.veil);
-    await click(page, '#veil');
+    check('Umgekehrt: wird umgeschaltet, zieht der Schalter mit', m.tiles.veil === false && m.open, m.tiles.veil);
+    await page.evaluate(() => window.AlpiNavApp.setVeil(true));
     await page.keyboard.press('Escape');
     m = await M();
     check('Escape schliesst die Auswahl, der Knopf hat wieder den Fokus', !m.open && m.hidden && m.exp === 'false' && /mm-btn/.test(m.focus), m);
     await page.click('.mm-btn');
     await page.mouse.click(700, 500);
     m = await M();
-    check('Ein Klick daneben schliesst sie ebenfalls', !m.open && m.hidden, m.open);
+    check('Am Rechner bleibt sie offen, während man in die Karte klickt', m.open && !m.hidden, m.open);
+    await page.click('.mm-btn');
+    m = await M();
+    check('Der Knopf blendet sie wieder aus', !m.open && m.hidden && m.exp === 'false', m.open);
     await page.evaluate(() => { window.AlpiNavApp.closePopup(); window.AlpiNavApp.setPanel(false); });
     await page.click('.mm-btn');
     await page.click('#mapmenu .mm-foot button');
     st = await page.evaluate(() => ({ open: window.AlpiMapMenu.isOpen(), panel: window.AlpiNavApp.settings.panel, tab: window.AlpiNavApp.settings.tab }));
-    check('Der Verweis unten führt zu allen Einstellungen im Reiter «Karte»', !st.open && st.panel && st.tab === 'karte', st);
+    check('Der Verweis unten führt zu den Einstellungen', !st.open && st.panel && st.tab === 'karte', st);
 
     // ---------- Kartenbild: Schilder der Routen ----------
     await page.evaluate(() => window.AlpiNavApp.setTab('gafor'));

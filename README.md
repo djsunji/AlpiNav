@@ -27,8 +27,9 @@ Karten, Luftbild, Gelände und Wetter werden beim Betrachten aus dem Internet ge
 | **Info** | Bedienung, Quellen und Lizenzen. |
 
 Die Reiter sind in Abschnitte gegliedert, die sich auf- und zuklappen lassen. Im Titel steht, wie viele Schalter eines
-Abschnitts an sind, und das Gerät merkt sich, was offen war. Am Handy stehen in der Leiste unten GAFOR, Wetter, Route
-und Flug, der Rest liegt unter «Mehr». Aus der Übersicht zeigt die Karte dort nur die Routenlinien, die Wetterpunkte der
+Abschnitts an sind, und das Gerät merkt sich, was offen war. Die Leiste zeigt nur die Hauptbereiche (in der Luft GAFOR,
+Wetter, Route und Flug, zu Fuss Wandern und Wetter); Flugschulen, Einstellungen (früher «Karte»), Konto, Info und Hell
+oder dunkel liegen unter «Mehr», am Rechner wie am Handy. Aus der Übersicht zeigt die Karte dort nur die Routenlinien, die Wetterpunkte der
 Flugplätze und die grossen Orte, alles Weitere erscheint beim Heranzoomen.
 
 **Suchfenster** (oben): ein Feld für alles. Orte und Adressen von swisstopo, Flugplätze, Gipfel, Pässe, Seen, GAFOR- und
@@ -42,8 +43,17 @@ alles wie gewohnt: ein Finger verschiebt, zwei Finger drehen und neigen.
 
 Auf der Karte selbst stehen rechts oben die wichtigsten Knöpfe:
 
-- **Kartenauswahl** (Knopf mit den Ebenen): Kartentyp und Ebenen als Kacheln, wie man es von Google Maps kennt. Am Handy
-  fährt die Auswahl von unten herein. Sie stellt dasselbe um wie die Schalter in den Reitern.
+- **Ebenen** (Knopf mit den Ebenen): der eine Ort für alles, was auf der Karte steht. Zuoberst der Kartentyp, darunter
+  Gruppen nach Themen, jede Zeile mit Schalter: Luftfahrt (Flugplätze, GAFOR-Routen, Passrouten, Routen und Pisten in 3D,
+  Heliports, Gebirgslandeplätze), Lufträume (in 3D, CTR, TMA, CTA, FIZ mit Deckkraft), Wetter (Wolken in 3D, Hochnebel,
+  Regenradar, Höhenwind, Messwerte, Turbulenz), Wandern (Wanderwege, Klettersteige, Hütten) und Karte (Orte, Gipfel, Pässe,
+  Webcams, eigene Position, Ausland abdunkeln). Die Gruppen klappen auf und zu, ihr Kopf zählt, was an ist. Am Rechner
+  bleibt das Fenster offen, während man die Karte bewegt, und verschwindet mit dem Knopf, dem Kreuz oder Escape; am Handy
+  fährt es als Blatt von unten herein.
+
+Die Gestaltung folgt Apples «Liquid Glass» (`src/glass.css`, die letzte Schicht über `app.css`): alles über der Karte ist
+durchscheinendes Glas mit Lichtsaum, Knöpfe sind Kapseln, Schalter wie unter iOS. Bei «Transparenz reduzieren» werden die
+Flächen fast deckend.
 - **Eigene Position**: wird ohne Zutun angezeigt, sobald der Browser den Standort freigibt. Quelle ist der Standort des
   Geräts (Handy, Tablet, Rechner) oder ein GPS-Empfänger mit NMEA-Daten an einem seriellen Anschluss (USB oder Bluetooth,
   Web Serial in Chrome und Edge). Die Baudrate findet die App selber. In der Luft steht das Flugzeugsymbol auf seiner Höhe

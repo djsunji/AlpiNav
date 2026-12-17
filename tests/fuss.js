@@ -668,7 +668,7 @@ const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
     // ---------- Flugschulen ----------
     await jump(page, { center: [7.4995, 46.914], zoom: 9, pitch: 0, bearing: 0 });
-    await page.click('#tabbtn-schulen');
+    await page.click('#tab-more'); await page.click('#more-menu [data-go="schulen"]');
     await page.waitForTimeout(300);
     const sch = () => page.evaluate(() => ({ chips: Array.from(document.querySelectorAll('#schools-box .chip')).map(b => b.querySelector('b').textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')),
       title: document.querySelector('#schools-box .school-ap').textContent, count: document.querySelector('#schools-box .school-ap-head .badge').textContent,
